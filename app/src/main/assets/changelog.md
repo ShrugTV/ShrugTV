@@ -1,5 +1,10 @@
 <!-- Generated from CHANGELOG.md by tools/changelog_app.py; do not edit by hand. -->
 
+## 2.5.1 – 2026-11-28
+
+### Fixed
+- The automated build and tests on GitHub run again: the workflow uses Java 21, which the Robolectric tests need since compileSdk 37.
+
 ## 2.5.0 – 2026-11-27
 
 ### New

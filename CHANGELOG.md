@@ -2,6 +2,11 @@
 
 All notable changes of ShrugTV, newest first. Versions follow [SemVer](https://semver.org).
 
+## 2.5.1 – 2026-11-28
+
+### Fixed
+- The automated build and tests on GitHub run again: the workflow uses Java 21, which the Robolectric tests need since compileSdk 37.
+
 ## 2.5.0 – 2026-11-27
 
 ### New
