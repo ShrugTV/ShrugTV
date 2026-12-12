@@ -1,0 +1,14 @@
+{
+  "id": "com.shrug.shrugtv.webos",
+  "version": "3.0.0",
+  "vendor": "ShrugTV",
+  "type": "native",
+  "main": "shrugtv",
+  "title": "ShrugTV",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#0b0b0e",
+  "splashBackground": "assets/brand/splash.png",
+  "nativeLifeCycleInterfaceVersion": 2,
+  "requiredPermissions": ["media.operation", "media.query", "application.launcher"]
+}

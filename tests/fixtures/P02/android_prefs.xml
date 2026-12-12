@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="pref_stats_style">arcade</string>
+    <boolean name="pref_companion_require_pin" value="false" />
+    <string name="pref_clips_layout">tv</string>
+    <string name="prefs_chat_delay">auto</string>
+    <boolean name="prefs_chat_delay_auto_migrated" value="true" />
+    <string name="pref_app_language">de</string>
+    <boolean name="pref_show_language_row" value="true" />
+    <boolean name="pref_clips_live_preview" value="true" />
+    <boolean name="pref_companion_enabled" value="true" />
+    <boolean name="reset_token_beta_113" value="false" />
+    <string name="pref_clips_count">20</string>
+</map>

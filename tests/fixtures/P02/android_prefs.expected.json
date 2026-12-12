@@ -1,0 +1,13 @@
+{
+  "pref_stats_style": "arcade",
+  "pref_companion_require_pin": false,
+  "pref_clips_layout": "tv",
+  "prefs_chat_delay": "auto",
+  "prefs_chat_delay_auto_migrated": true,
+  "pref_app_language": "de",
+  "pref_show_language_row": true,
+  "pref_clips_live_preview": true,
+  "pref_companion_enabled": true,
+  "reset_token_beta_113": false,
+  "pref_clips_count": "20"
+}

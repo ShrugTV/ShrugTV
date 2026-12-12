@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P28: the send-message field's placeholder. German in every language, as the Android app hard-codes it
+     (PlayerSearchAndMessageOverlay.kt). -->
+<resources>
+    <string name="webos_chat_send_hint" translatable="false">Nachricht an %1$s ...</string>
+</resources>

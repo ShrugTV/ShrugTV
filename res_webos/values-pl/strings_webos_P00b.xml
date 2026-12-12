@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P00b (kernel). Translations other than English and German: review (docs/arch/P00b.md). -->
+<resources>
+    <!-- nav_go() for a route no package registered yet (notported.c); %1$s = route name -->
+    <string name="webos_not_ported_yet">Jeszcze nie przeniesiono: %1$s</string>
+</resources>

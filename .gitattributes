@@ -1,10 +1,12 @@
-# Zeilenenden im Repo grundsaetzlich LF, wie in den anderen Projekt-Repos.
+# LF everywhere (docs/arch/ARCHITECTURE.md 7); binaries untouched
 * text=auto eol=lf
-*.sh   text eol=lf
-*.apk  binary
-*.jar  binary
-*.png  binary
-*.webp binary
-*.so   binary
-*.cmd  text eol=crlf
-*.bat  text eol=crlf
+*.png binary
+*.jpg binary
+*.ttf binary
+*.otf binary
+*.ipk binary
+*.exe binary
+# byte copies of the Android inputs (gen_all.py --check compares them byte for byte)
+tools/android_ref/** -text
+# net recordings: byte copies of the answers, their length header counts every byte (tests/net/README.md)
+tests/net/**/*.http -text

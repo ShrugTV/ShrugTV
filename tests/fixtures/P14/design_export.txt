@@ -1,0 +1,10 @@
+# POST /api/design {"op":"export",...} of ShrugTV 1.61.1 in the emulator (skin shrugtv, no overrides), 2026-12-01:
+# <request body as JSON> TAB <response body>
+{"op": "export", "name": "Abend"}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"Abend\",\"base\":\"shrugtv\",\"values\":{}}"}
+{"op": "export", "name": "  Über <&> \"x\" "}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"Über <&> \\\"x\\\"\",\"base\":\"shrugtv\",\"values\":{}}"}
+{"op": "export", "name": ""}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"ShrugTV\",\"base\":\"shrugtv\",\"values\":{}}"}
+{"op": "export"}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"ShrugTV\",\"base\":\"shrugtv\",\"values\":{}}"}
+{"op": "export", "name": 12}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"12\",\"base\":\"shrugtv\",\"values\":{}}"}
+{"op": "export", "name": "\u0001Tab\tName that is far longer than forty characters in total"}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"TabName that is far longer than forty ch\",\"base\":\"shrugtv\",\"values\":{}}"}
+{"op": "export", "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"base\":\"shrugtv\",\"values\":{}}"}
+{"op": "export", "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀"}	{"ok":true,"json":"{\"shrugtv_theme\":1,\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?\",\"base\":\"shrugtv\",\"values\":{}}"}

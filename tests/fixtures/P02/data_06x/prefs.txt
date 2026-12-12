@@ -1,0 +1,6 @@
+quality=360
+pref_chat=0
+pref_lang=2
+pref_low_latency=1
+pref_prefetch=1
+pref_notification_on=0

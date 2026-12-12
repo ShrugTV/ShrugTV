@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P29 (settings, info pages). Translated by Claude, review (docs/arch/P29.md). -->
+<resources>
+    <!-- the same paragraph of the public edition -->
+    <string name="webos_info_about_public">LG webOS、Android TV、Fire TV 用の非公式 Twitch クライアント：ライブ配信、動画、チャット、チャンネルをリモコンで操作。</string>
+</resources>

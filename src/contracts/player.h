@@ -1,0 +1,80 @@
+/* CONTRACT v1 - owner: P00b, implemented by P26 (live player). Destination: src/contracts/player.h.
+ * What other packages may know about the player, without including its internals:
+ *  - VOD and clip playback plug in as a PlayerMode (P27) registered from a REGISTER_INIT function;
+ *  - the chat view (P28) and the live card (P31) ask for the video rect and their area;
+ *  - stats tracking (P25) listens to EV_PLAYER; hub snapshots come from the mode's fill_hub;
+ *  - features that live inside the player but belong to later packages (live rewind / instant replay / highlights P34,
+ *    ad-break sign P32, multiview P35) plug in as a PlayerExt, so P26 never edits for them and they never edit P26.
+ * Main thread only. */
+#ifndef SHRUG_PLAYER_H
+#define SHRUG_PLAYER_H
+
+#include "types.h"
+#include "model.h"
+#include "keys.h"
+#include "icons.h"
+
+struct HubState;
+
+typedef struct PlayerMode {
+    const char *name;                             /* "live", "vod", "clip" */
+    int  (*accepts)(const Item *it);              /* 1 = this mode plays it */
+    void (*open)(const Item *it, const ItemList *queue, int index, long start_ms);
+    int  (*key)(const KeyEv *k);                  /* 1 = consumed (before the player's common keys) */
+    int  (*tick)(Uint32 now);                     /* 1 = needs redraw */
+    void (*draw)(void);                           /* the mode's overlays (bar, HUD, cards) */
+    void (*close)(void);
+    void (*fill_hub)(struct HubState *s);
+} PlayerMode;
+
+void player_register_mode(const PlayerMode *m);   /* from REGISTER_INIT */
+
+/* Switches what plays inside the open player screen (no new screen): live -> recording at a position (live rewind),
+ * recording -> live, next recording, highlight clip queue. Picks the mode by accepts(), closes the old mode, emits
+ * PEV_ITEM_CHANGED, reopens the chat panel for the new item. Opens the player through nav_go when none is open. */
+void   player_switch(const Item *it, const ItemList *queue, int index, long start_ms);
+/* A mode tells the core that its current item changed by itself (clip queue autoplay, zapping): updates
+ * player_current(), chat panel, hub snapshot, EV_PLAYER PEV_ITEM_CHANGED. */
+void   player_item_changed(const Item *it);
+void   player_close(void);                        /* leaves the player like Back (deep-link rule included) */
+
+/* ---- extensions ---- */
+typedef struct {
+    IconId icon;
+    int    label;                                 /* StrId */
+    int    active, disabled;
+    void (*run)(void);                            /* OK on the button */
+} PlayerBarButton;
+
+typedef struct PlayerExt {
+    const char *name;                             /* "rewind", "replay", "highlights", "adbreak", "multiview" */
+    int  order;                                   /* ascending: key/draw order among extensions */
+    int  (*key)(const KeyEv *k);                  /* before the mode; 1 = consumed (e.g. timeline row focused) */
+    int  (*tick)(Uint32 now);                     /* 1 = needs redraw */
+    void (*draw)(void);                           /* after the mode's overlays (signs, strips) */
+    void (*event)(int pev, const Item *it);       /* PlayerEvent of the current item */
+    /* Extra round buttons of the control bar, inserted at Android's positions by `slot` (player_live.md 3.5). */
+    int  (*bar_buttons)(PlayerBarButton *out, int max, int *slot);
+    /* An extra bar row above the buttons (live rewind timeline): height in px when present, 0 = none. */
+    float (*bar_row_height)(void);
+    void (*bar_row_draw)(Rectf area, int focused);
+} PlayerExt;
+void player_register_ext(const PlayerExt *e);     /* from REGISTER_INIT; NULL members = not used */
+int  player_bar_open(void);                       /* control bar shown (extensions draw their row only then) */
+void player_bar_show(int on);                     /* open/close the control bar (instant replay closes it) */
+
+typedef enum {
+    PEV_OPENED = 1, PEV_CLOSED, PEV_ITEM_CHANGED, PEV_PLAYING, PEV_PAUSED, PEV_CHECKPOINT /* every 60 s of playing */
+} PlayerEvent;                                    /* a of EV_PLAYER; data = const Item* (valid during the call) */
+
+int    player_is_open(void);
+int    player_current(Item *out);                 /* 1 = something plays */
+Rectf  player_video_rect(void);                   /* full screen, or shrunk for the side-by-side chat (170 ms glide) */
+void   player_set_chat_area(Rectf panel, int side_by_side);   /* chat view tells where it is (0x0 = none) */
+Rectf  player_card_area(void);                    /* where the live/raid cards go (next to the chat, player_live.md 5) */
+Rectf  player_video_padding(void);                /* overlays honour videoPadding */
+void   player_notice(const char *text, int ms);   /* hub "notify" while playing (notice card) */
+int    player_multiview(void);                   /* two streams side by side (pl_multi.c) */
+int    player_overlay_open(void);                 /* a player overlay (bar, switcher, menu) is shown */
+
+#endif

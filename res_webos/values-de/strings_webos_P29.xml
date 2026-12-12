@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P29 (settings, info pages). -->
+<resources>
+    <!-- the same paragraph of the public edition -->
+    <string name="webos_info_about_public">Ein inoffizieller Twitch-Client für LG webOS, Android TV und Fire TV: Live-Streams, Videos, Chat und Kanäle, bedienbar mit der Fernbedienung.</string>
+</resources>

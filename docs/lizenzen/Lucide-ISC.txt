@@ -1,5 +1,5 @@
 Lucide (https://lucide.dev), verwendet in ShrugTV: Pfad des Symbols "settings" in
-app/src/main/java/com/shrug/shrugtv/ui/tv/home/HomeIcons.kt.
+tools/android_ref/app/src/main/java/com/shrug/shrugtv/ui/tv/home/HomeIcons.kt.
 
 ISC License
 

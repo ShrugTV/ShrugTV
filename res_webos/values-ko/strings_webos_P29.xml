@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P29 (settings, info pages). Translated by Claude, review (docs/arch/P29.md). -->
+<resources>
+    <!-- the same paragraph of the public edition -->
+    <string name="webos_info_about_public">LG webOS, Android TV, Fire TV용 비공식 Twitch 클라이언트: 라이브 방송, 동영상, 채팅, 채널을 리모컨으로 조작합니다.</string>
+</resources>

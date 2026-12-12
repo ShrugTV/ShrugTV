@@ -1,16 +1,19 @@
 <p align="center"><img src="docs/marke/playstore/feature_graphic_1024x500.png" alt="ShrugTV" width="70%"></p>
 
 <p align="center">
-  <b>Twitch on your TV, made for the remote.</b><br>
+  <b>Twitch on your TV, made for the remote: for LG webOS and for Android TV, Google TV and Fire TV.</b><br>
   Live streams, VODs, clips, chat and your followed channels, with settings you can see changing while you tune them.
 </p>
 
 <p align="center">
+  <img alt="LG webOS" src="https://img.shields.io/badge/LG-webOS-A50034">
   <img alt="Android TV, Google TV, Fire TV" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20TV-Android%208%2B-3DDC84">
   <img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue">
   <img alt="12 languages" src="https://img.shields.io/badge/languages-12-8A5CF6">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-brightgreen">
 </p>
+
+<p align="center"><b><a href="#lg-webos">Install on LG webOS</a> · <a href="#android-tv-google-tv-fire-tv">Install on Android TV, Google TV, Fire TV</a></b></p>
 
 <p align="center"><img src="docs/screenshots/home-screen.jpg" alt="Home screen with hero preview, followed channels and sidebar" width="85%"></p>
 
@@ -20,13 +23,31 @@
 > the documentation and the translations. The author directs the work, tests the app on real TVs and reviews the results, but
 > AI-written code can contain mistakes. Please report anything that looks wrong.
 
-**Contents:** [Why ShrugTV](#why-shrugtv) · [Highlights](#highlights) · [All features](#all-features) · [Remote control](#remote-control) · [Install](#install) · [Settings](#settings-with-a-live-preview) · [Languages](#languages) · [Phone companion](#phone-companion) · [Home Assistant](#home-assistant) · [Build](#build) · [FAQ](#faq) · [Privacy](#privacy) · [Contributing](#contributing) · [Licence](#licence)
+**Contents:** [Platforms](#platforms) · [Why ShrugTV](#why-shrugtv) · [Highlights](#highlights) · [All features](#all-features) · [Remote control](#remote-control) · [Install](#install) · [Settings](#settings-with-a-live-preview) · [Languages](#languages) · [Phone companion](#phone-companion) · [Home Assistant](#home-assistant) · [Build](#build) · [FAQ](#faq) · [Privacy](#privacy) · [Contributing](#contributing) · [Licence](#licence)
 
 ---
 
+> **Version 3 is a rewrite in C** (SDL2): one code base for LG webOS, Android TV and Fire TV. Versions up to 2.5.1 are the
+> Kotlin app. The screenshots are from version 2; version 3 looks the same.
+
+## Platforms
+
+Both packages are built from the same source and have the same pages, settings and features.
+
+| | LG webOS | Android TV, Google TV, Fire TV |
+|---|---|---|
+| **Package** | `com.shrug.shrugtv.webos_<version>_arm.ipk` | `shrugtv-<version>.apk` |
+| **System** | webOS 5 or newer | Android 8 or newer |
+| **Remote** | arrows, or the Magic Remote's pointer and wheel | arrows |
+| **Video** | the TV's own player | ExoPlayer |
+| **New versions** | shown in the Homebrew Channel | on the release page |
+| **In use on** | OLED C3 (webOS 23), every day | Fire TV Stick |
+
+Other models should work but have not been tried: reports are welcome.
+
 ## Why ShrugTV
 
-- **Built for the couch.** Every screen is reachable with arrows, OK and Back. No pointer, no keyboard needed.
+- **Built for the couch.** Every screen is reachable with arrows, OK and Back. No pointer, no keyboard needed; on LG the Magic Remote's pointer works as well.
 - **Fast to switch.** Up/Down in the player step through your followed channels, the same category, recent and top streams without going back to a list.
 - **More than a stream list.** Clips from everyone you follow that play one after the other, your own viewing statistics, a phone as a second remote, Home Assistant.
 - **Yours to style.** Ten skins, and every colour, corner, font and animation can be changed on its own, with a live preview next to the list.
@@ -56,7 +77,7 @@ The statistics page shows what you watched: time with a comparison to the period
 
 ### Switch channels without leaving the player
 
-Up opens a list of your followed channels, the same category, recent and top streams; Up and Down again cycle through the lists, Left and Right step through the channels. Behind a stream the rewind and *Replay* keys jump back and return to live with one key. **Multiview** shows two streams side by side, **Audio only** turns the TV into a radio (with burn-in protection for OLED panels), and **Quiet hours** silence the "is live" notices at night.
+Up opens a list of your followed channels, the same category, recent and top streams; Up and Down again cycle through the lists, Left and Right step through the channels. Behind a stream the rewind and *Replay* keys jump back and return to live with one key. **Multiview** shows two streams side by side with the sound of the one you choose, **Audio only** turns the TV into a radio (with burn-in protection for OLED panels), and **Quiet hours** silence the "is live" notices at night.
 
 ### Chat that fits the screen
 
@@ -68,7 +89,7 @@ Ten skins, and below them every single value: colours, corners, focus style, gla
 
 ### Your phone as a second remote
 
-Open `http://<tv-ip>:8765` on a phone or PC in the same network: a remote with touchpad and keys, the chat with badges, replies and emotes, search, every setting with a keyboard, the log and a version tab with the update check. It is only reachable inside your home network, with or without a PIN.
+Open `http://<tv-ip>:8765` on a phone or PC in the same network: a remote with touchpad and keys, the chat with badges, replies and emotes, search, every setting with a keyboard, the log and a version tab. It is only reachable inside your home network, with or without a PIN.
 
 ### Part of the smart home
 
@@ -88,8 +109,7 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | **Audio only** | Listen without the picture; burn-in protection keeps OLED TVs safe. |
 | **Quiet hours** | Silences "is live" notices at night. |
 | **Skins and settings** | Ten skins, every value on its own, a live preview, a dot on every changed page and *Reset this page*. |
-| **Phone companion** | Remote, chat, search, all settings, own skins, log and updates in a browser on your phone. |
-| **Updates in the app** | Optional daily check; optionally the app downloads the new release, verifies its checksum and hands it to the system installer. |
+| **Phone companion** | Remote, chat, search, all settings, own skins and the log in a browser on your phone. |
 | **Home Assistant** | Publishes what is playing over MQTT and takes a few commands. |
 | **12 languages** | Chosen in the app, independent of the system language. |
 
@@ -98,46 +118,60 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | Key | Does |
 |---|---|
 | **OK** | Opens the control bar |
-| **Menu (≡)** | Opens "More" |
+| **OK, held** | On a card: its menu. In the channel switcher: multiview with that channel |
+| **Menu (≡)** | Opens "More" (LG remotes have no such key: it is a button in the control bar) |
 | **◀ ▶** | Live: previous/next channel. VOD: jump 10 s |
 | **▲** | Channel switcher; ▲ ▼ again switch the list |
 | **Channel ± / ⏮ ⏭** | Switch channel as well |
-| **Info** | Shows the stream statistics |
-| **Captions** | Toggles the chat |
 | **⏩** | Jumps back to live |
-| **Yellow** | Audio only |
+| **Magic Remote** (LG) | The pointer moves the focus, pressing the wheel is OK, turning it is ▲ ▼ |
 
 Keys can differ slightly between remotes; every setting page has a short guide with the keys that matter there.
 
 ## Install
 
-### Fire TV, Android TV and Google TV with the Downloader app (no PC needed)
+Both packages are on the [release page](https://github.com/ShrugTV/ShrugTV/releases/latest), with their checksums in
+`SHA256SUMS`. To build your own see [Build](#build).
 
-1. Install **Downloader** (by AFTVnews) from the TV's app store.
-2. Allow it to install apps: on Fire TV *Settings → My Fire TV → Developer options → Install unknown apps → Downloader → On*
-   (on Android TV and Google TV the system asks the first time).
-3. Open Downloader, enter the code **`4727814`** (or the address `aftv.news/4727814`) and press *Go*.
-4. When the download is done, choose *Install*, then *Open*.
+### LG webOS
 
-The code always points to the newest release. To update, run it again, or switch on *Settings → App → Check for updates* and
-*Install updates in the app*: the update card then has an *Install now* button. The app downloads the release, checks its
-SHA-256 and opens the system installer, where you confirm; the first time you also have to allow *Install unknown apps*
-for ShrugTV. Installing never happens without that confirmation. The app keeps its settings because every release
-is signed with the same key. Releases are also listed on the [release page](https://github.com/ShrugTV/shrugtv/releases).
+**With the [Homebrew Channel](https://www.webosbrew.org)** (recommended, it also shows new versions):
 
-### With adb
+1. In the Homebrew Channel open the settings, choose *Add repository* and enter
+   `https://github.com/ShrugTV/ShrugTV/releases/latest/download/apps.json`
+2. Go back to the list, open *ShrugTV* and choose *Install*. When a new version is out, the same page offers *Update*.
 
-Download `shrugtv-<version>.apk` from the [latest release](https://github.com/ShrugTV/shrugtv/releases/latest),
-enable developer options and network debugging on the TV, then:
+With a shell on the TV you do not have to type the address:
 
-```bash
+```
+luna-send-pub -n 1 'luna://com.webos.applicationManager/launch' '{"id":"org.webosbrew.hbchannel","params":{"launchMode":"addRepository","url":"https://github.com/ShrugTV/ShrugTV/releases/latest/download/apps.json"}}'
+```
+
+**With LG's Developer Mode** (no root; LG ends the session after a while unless you extend it, and removes the apps with it):
+set the TV up as [LG describes](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app), then
+
+```
+ares-install com.shrug.shrugtv.webos_<version>_arm.ipk
+```
+
+This way has not been tried yet.
+
+### Android TV, Google TV, Fire TV
+
+1. On the TV allow ADB debugging in the developer options.
+2. On a computer in the same network:
+
+```
 adb connect <tv-ip>:5555
 adb install -r shrugtv-<version>.apk
 ```
 
-### Build it yourself
+Or open `https://github.com/ShrugTV/ShrugTV/releases/latest/download/shrugtv.apk` with an app like *Downloader* on the TV.
 
-See [Build](#build).
+Version 3 is an **update** of 2.x: sign-in, settings, favourites, watched recordings, statistics and paired phones stay.
+There is no way back to 2.x without uninstalling. The APK holds 32-bit code (`armeabi-v7a`, `x86`).
+
+### Sign in
 
 **Sign in** with *Login (Code)*: the TV shows a code and a QR code, you approve on your phone at `twitch.tv/activate`.
 Your password is never typed on the TV.
@@ -178,7 +212,7 @@ Open `http://<tv-ip>:8765` on a phone or PC in the same network (*Settings → C
 - a **remote** with touchpad and keys, and the volume of the stream,
 - the **chat** with badges, replies and emotes, and a search for channels and categories,
 - **every setting** with a keyboard, own skins, saving and restoring your settings as a file, and the order of the home rows,
-- the **log** of the app and a **version tab** with the update check.
+- the **log** of the app and a **version tab**.
 
 It is only reachable inside your home network; a PIN is optional and a list of remembered devices can be cleared at any time.
 
@@ -188,24 +222,44 @@ Switch on *Settings → Connections → Home Assistant (MQTT)* and enter your br
 
 ## Build
 
-Requirements: JDK 17 and the Android SDK (platform 36).
+The tools are Python 3 without extra packages and run on **Windows**; they call compilers you put into `%LOCALAPPDATA%\webos-sdk`
+(or the folder in `WEBOS_SDK`), each archive unpacked as it is:
 
-```bash
-./gradlew :app:testDebugUnitTest      # unit tests
-./gradlew :app:assembleDebug          # debug APK in app/build/outputs/apk/debug/
+| Folder | What | For |
+|---|---|---|
+| `.` | [Zig](https://ziglang.org) 0.17.1 for Windows | everything |
+| `.` | `arm-webos-linux-gnueabi_sdk-buildroot` of [openlgtv/buildroot-nc4](https://github.com/openlgtv/buildroot-nc4) | LG webOS, curl headers |
+| `ffmpeg` | FFmpeg 6.1.2 source (only the headers are used) | LG webOS |
+| `desktop` | SDL2 2.32.10, SDL2_ttf 2.24.0, SDL2_image 2.8.12, MinGW development packages | tests and the Windows program |
+| `android` | the sources of the same three, curl 8.17.0, Mbed TLS 3.6.5 | Android |
+
+Android also needs the Android SDK with build tools, a platform (API 34 to 36), NDK r30, and a JDK (Android Studio's is found by itself).
+ExoPlayer's libraries are fetched on the first build and checked against their SHA-256.
+
+```
+python tools/build.py test             # unit tests
+python tools/build.py pc               # the app as a Windows program, without a picture
+python tools/build.py                  # LG webOS: dist/*.ipk
+python tools/build_android.py --no-probe   # Android TV and Fire TV: dist/android/*.apk
 ```
 
 Signing in needs **your own Twitch application**: register one at [dev.twitch.tv](https://dev.twitch.tv/console)
-(type "Public", OAuth redirect URL `http://localhost`) and give the client ID to the build, either as the
-environment variable `TWITCH_CLIENT_ID` or in `local.properties`:
+(type "Public", OAuth redirect URL `http://localhost`) and set its client ID as the environment variable `TWITCH_CLIENT_ID`
+when you build. `python tools/build.py tv --no-client-id` builds without it; sign-in and the Twitch API do not work then.
 
-```properties
-twitch.clientId=your_client_id
-```
+The APK is signed with the keystore in `SHRUG_KEYSTORE` (password in `SHRUG_KEYSTORE_PW`), else with
+`%LOCALAPPDATA%\Android\shrugtv-c.jks` (password `android`), else with a throwaway key. Android only installs an update that is
+signed with the same key: your own build does not install over a release, uninstall that first.
 
-Without it the app builds but sign-in and the Twitch API do not work. A release build needs the client ID
-and, to be signed, `keystore.file` and `keystore.password` (or `SHRUGTV_KEYSTORE`, `SHRUGTV_KEYSTORE_PW`) in
-`local.properties` or the environment; without a keystore the release APK stays unsigned.
+### How it is made
+
+| Folder | What |
+|---|---|
+| `src/app`, `src/ui`, `src/gfx`, `src/screens` | the loop, the widgets, the drawing on SDL2 and the pages |
+| `src/twitch`, `src/chat`, `src/play` | the Twitch requests, chat with emotes, starting and preparing streams |
+| `src/sys` | what differs per platform: `media_webos.c` (the TV's own media service), `media_android.c` with `android/java` (ExoPlayer), `media_desktop.c` |
+| `res_webos`, `tools/android_ref` | texts in twelve languages, the settings tree and the icons; `tools/gen_*.py` turns them into C at build time |
+| `tests` | unit tests, one program per `test_*.c` |
 
 ## FAQ
 
@@ -213,30 +267,30 @@ and, to be signed, `keystore.file` and `keystore.password` (or `SHRUGTV_KEYSTORE
 
 **Does it need a Twitch account?** To follow channels and chat, yes. Sign-in uses Twitch's device-code flow.
 
-**Which devices work?** Android TV, Google TV and Fire TV with Android 8 or newer, controlled with a normal remote.
+**Which devices work?** LG TVs with webOS 5 or newer, and Android TV, Google TV and Fire TV with Android 8 or newer; see [Platforms](#platforms).
+
+**Is it in the LG Content Store, on Google Play or in the Amazon Appstore?** No. You install the package yourself, see [Install](#install).
 
 **Where do the clips come from, and why does a clip have no chat?** From Twitch, for the channels you follow. A clip has no chat of its own; the app looks up the video it was cut from and replays that chat. When that video has expired (they last a few weeks), the clip plays without chat and the *Recording* button is dimmed.
 
-**Are my statistics sent anywhere?** No. They stay in a database on the TV, are not part of backups and can be deleted on the page.
+**Are my statistics sent anywhere?** No. They stay in a file on the TV, are not part of backups and can be deleted on the page.
 
-**Is my data sent anywhere?** Only to Twitch, the optional update check and update download (GitHub, both off by default) and, for emotes, to the emote services you see in chat (7TV, BTTV, FFZ). Statistics never leave the TV.
+**Is my data sent anywhere?** Only to Twitch and, for emotes, to the emote services you see in chat (7TV, BTTV, FFZ). Statistics never leave the TV.
 
 **Why does sign-in fail in my own build?** The build has no Twitch client ID; see [Build](#build).
 
-**Is this code written by AI?** To a large part, yes, see the note at the top. The result is covered by unit tests and used daily on a Fire TV; bugs are still possible, issues and pull requests are welcome.
+**Is this code written by AI?** To a large part, yes, see the note at the top. The result is covered by unit tests and used daily on an LG TV; bugs are still possible, issues and pull requests are welcome.
 
 **The text in my language looks off.** Please open an issue or a pull request; see [Languages](#languages).
 
 ## Privacy
 
-No telemetry, no analytics, no crash reporter. Viewing statistics stay in a local database and are not part of
-backups. The optional update check (off by default, Settings → App) asks `api.github.com` for the newest release once a day;
-GitHub sees your IP address, nothing is downloaded or installed. The phone companion is only reachable inside your home network. Details: [PRIVACY.md](PRIVACY.md), also in the
+No telemetry, no analytics, no crash reporter. Viewing statistics stay on the TV and are not part of backups. The phone companion is only reachable inside your home network. Details: [PRIVACY.md](PRIVACY.md), also in the
 app under Settings → About ShrugTV.
 
 ## Changes
 
-See [CHANGELOG.md](CHANGELOG.md); the same text is the "Changes" page in the app.
+See [CHANGELOG.md](docs/changelog.md); the same text is the "Changes" page in the app.
 
 ## Contributing
 

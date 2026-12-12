@@ -1,20 +1,10 @@
-# Gradle and Android Studio
-.gradle/
-.kotlin/
 build/
-local.properties
+.gradle/
 .idea/
-*.iml
-captures/
-.externalNativeBuild/
-.cxx/
+dist/
+__pycache__/
+local.properties
 
 # Signing keys and credentials never go into Git
 *.jks
 *.keystore
-keystore.properties
-secrets.properties
-
-# Binaries
-*.apk
-*.aab

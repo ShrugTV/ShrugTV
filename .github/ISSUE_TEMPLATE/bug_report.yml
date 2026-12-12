@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [LG webOS, Fire TV, Android TV or Google TV, Phone page in the browser, Build]
+    validations: {required: true}
+  - type: input
+    id: device
+    attributes:
+      label: Device and system version
+      placeholder: LG OLED C3, webOS 23 / Fire TV Stick 4K, Fire OS 7
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Settings → About ShrugTV
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, what happened, what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (optional)
+      description: From the phone page, "Log". Never paste your Twitch access token.

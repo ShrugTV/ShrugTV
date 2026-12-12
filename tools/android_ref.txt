@@ -1,0 +1,26 @@
+# Pinned Android inputs of the generators (docs/arch/ARCHITECTURE.md 5).
+# tools/android_ref/ holds byte copies of these files at the commit below, so neither the TV build nor a package agent
+# needs a checkout of the Kotlin app. Since that app is frozen (2026-12-12) this is our own source: edit it here.
+# Check:   python tools/gen_all.py --check (copies vs. this list; with --android <checkout> also vs. the commit).
+commit 25f65b4a17cfed47410c7bf27b27c56647c1cabc
+
+# strings, arrays, plurals, colours and styles of all 12 languages (gen_strings, gen_prefs, gen_settings, theme)
+app/src/main/res/values*/*.xml
+# homelab edition overlay (data-15: homelab, decided by the author 2026-12-01)
+app/src/homelab/res/values*/*.xml
+# public edition overlay (res_webos/edition.txt "oss", tools/publish.py): imprint and texts
+app/src/oss/res/values*/*.xml
+# settings tree and the preference schema
+app/src/main/res/xml/settings.xml
+app/src/main/java/com/shrug/shrugtv/prefs/Prefs.kt
+# the lists behind the PF_* flags (ADVANCED_KEYS, SECRET_KEYS, hiddenPages/hiddenKeys, inBackup, guarded, KEEP), cr_P02.md 1
+app/src/main/java/com/shrug/shrugtv/ui/tv/settings/SettingsModel.kt
+app/src/main/java/com/shrug/shrugtv/ui/tv/settings/PageChanges.kt
+app/src/main/java/com/shrug/shrugtv/companion/SettingsApi.kt
+# vector drawables (gen_icons)
+app/src/main/res/drawable/*.xml
+# Media3 player icons and the HomeIcons paths (gen_icons --render/--check), cr_P05.md 1
+app/src/main/res/drawable-anydpi/*.xml
+app/src/main/java/com/shrug/shrugtv/ui/tv/home/HomeIcons.kt
+# companion route list (gen_registry checks REGISTER_HTTP paths against it)
+app/src/main/java/com/shrug/shrugtv/companion/CompanionServer.kt

@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">ShrugTV</string>
+    <string name="array_chat_background_opacity_default">60% (default)</string>
+    <string name="array_display_chat_emote_size">Auto, scales with the font</string>
+    <string name="array_display_chat_emote_size_bigger">Auto, scales with font (bigger)</string>
+    <string name="array_display_chat_emote_size_normal">Auto, scales with font (normal)</string>
+    <string name="dialogtitle_filtering_separate_by">case sensitive, separate the names by semicolon</string>
+    <string name="display_notification_anim_fade_in">Fade in</string>
+    <string name="display_notification_anim_none">None</string>
+    <string name="display_notification_anim_slide_in">Slide in</string>
+    <string name="display_notification_anim_slide_up">Slide up</string>
+    <string name="display_notification_anim_zoom_in">Zoom in</string>
+    <string name="movie" translatable="false">Movie</string>
+    <string name="pref_filter_default" translatable="false" />
+    <string name="pref_filter_users_summary">Hides messages by user name</string>
+    <string name="pref_filter_words_summary">Hides messages by used words</string>
+    <string name="pref_notification_font_size">Text size</string>
+    <string name="pref_notification_type_title">Type</string>
+    <string name="pref_summary_Notification">"You can 'Favorite' channels inside the app. With that, they will appear in front of the 'Followed channel' section, also you can filter notifications for these, selected channels only."</string>
+    <string name="pref_summary_autorefresh">After you have watched a stream or recording, or looked at a category or channel, for the set X minutes, the page below it (home screen or category) reloads when you close it</string>
+    <string name="pref_summary_clear_vod_history">Clears the list of recordings you watched. The resume points of the recordings stay.</string>
+    <string name="pref_summary_double_tap_back">To prevent accidental closes</string>
+    <string name="pref_summary_filter_tip">"'Filter categories' will also filter out individual streams that play with that category"</string>
+    <string name="pref_summary_filtering_exclude">"These items will be filtered out, and won't show up in any lists"</string>
+    <string name="pref_summary_live_notification">Notifies while ShrugTV is open when a followed streamer goes live.</string>
+    <string name="pref_summary_live_notification3">"If 'Test notification' shows nothing (it should), check if Notifications are ON for this app. Android settings -> Apps -> Downloaded Apps section -> ShrugTV. Notifications should be turned ON."</string>
+    <string name="pref_tip">Tip:</string>
+    <string name="settings_guide">Guide</string>
+    <string name="settings_guide_show">Show the guide</string>
+    <string name="pref_title_Live_Notification">Notification</string>
+    <string name="pref_title_Notification">Notifications</string>
+    <string name="pref_title_accent_color">Accent color</string>
+    <string name="pref_title_auto_refresh">Auto refresh</string>
+    <string name="pref_title_chatsettings">Chat</string>
+    <string name="pref_title_clear_vod_history">Clear recording history</string>
+    <string name="pref_title_default_VOD_video_quality">Default quality for recordings</string>
+    <string name="pref_title_default_video_quality">Default Stream video quality</string>
+    <string name="pref_title_double_tap_back">Press BACK twice to close the Stream</string>
+    <string name="pref_title_filter">Chat filter</string>
+    <string name="pref_title_filter_categories">Filter categories</string>
+    <string name="pref_title_filter_channels">Filter channels</string>
+    <string name="pref_title_filter_reruns">Filter reruns</string>
+    <string name="pref_title_filtering">Hide on home</string>
+    <string name="pref_title_filtering_exclude">Exclude</string>
+    <string name="pref_title_appearance">Appearance</string>
+    <string name="pref_title_languagestream">Stream languages</string>
+    <string name="pref_title_notification_animation">Animation style</string>
+    <string name="pref_title_notification_duration">Duration</string>
+    <string name="pref_title_notification_position">Position</string>
+    <string name="pref_title_root_title">Settings</string>
+    <string name="pref_title_row_visibility">Rows</string>
+    <string name="pref_title_show_incoming_raid_notification">Show incoming raid notification</string>
+    <string name="pref_title_stream_preview_quality">Preview quality</string>
+    <string name="pref_title_use_filtering">Use filters</string>
+    <string name="pref_title_vod_history">Recording history</string>
+    <string name="settings_notification_type_detailed">Detailed</string>
+    <string name="settings_notification_type_minimal">Minimal</string>
+    <string name="settings_summaryOFF_chat_show_subscriptions">Subscription messages are hidden</string>
+    <string name="settings_summaryON_chat_show_subscriptions">Subscription messages appear in the chat</string>
+    <string name="settings_summary_chat_recent_messages">"This loads historical messages from each channel you join using 'https://recent-messages.robotty.de' 3rd party service. Turning this ON, you accept this and Opt-In to this feature."</string>
+    <string name="settings_summary_chat_show_timestamp">Time of day in live chat (24 hours), position in recordings</string>
+    <string name="settings_title_chat_background_opacity">Chat background opacity</string>
+    <string name="settings_title_chat_default_position">Default chat position</string>
+    <string name="settings_title_chat_default_width">Default chat width</string>
+    <string name="settings_title_chat_delay">Chat delay</string>
+    <string name="settings_title_chat_reply_chars">Length of the answered message</string>
+    <string name="settings_summary_chat_reply_chars">Above a reply the chat shows the message it answers, up to this many characters (with the name), then cuts it with "…". Applies to new messages.</string>
+    <!-- %1$d = step of Left/Right -->
+    <string name="settings_number_hint">Left / Right change the number in steps of %1$d, OK opens the keypad to type it.</string>
+    <string name="settings_title_chat_height">Chat height</string>
+    <string name="settings_title_chat_vertical">Chat placement (when not full height)</string>
+    <string name="settings_title_chat_emote_size">Default Emote size</string>
+    <string name="settings_title_chat_font_size">Text size</string>
+    <string name="settings_title_chat_deleted_style">Deleted messages</string>
+    <string name="settings_title_chat_join_chat">Chat (main switch)</string>
+    <string name="settings_title_chat_recent_messages">"Show 'recent messages'"</string>
+    <string name="settings_title_chat_show_chat_on_playback">Show chat when playback starts</string>
+    <string name="settings_title_chat_show_gif">Show Animated GIFs</string>
+    <string name="settings_title_chat_show_gifted_subs">Show Gifted subs in the chat</string>
+    <string name="settings_title_chat_layout">Chat layout</string>
+    <string name="chat_layout_side_by_side">Next to the video</string>
+    <string name="chat_layout_overlay">Over the video</string>
+    <string name="chat_layout_transparent">Transparent, latest messages only</string>
+    <string name="settings_title_chat_highlight_words">Highlight words</string>
+    <string name="settings_summary_chat_highlight_words">Marks these words in chat messages</string>
+    <string name="settings_title_chat_highlight_users">Highlight users</string>
+    <string name="settings_summary_chat_highlight_users">Marks messages of these users, e.g. friends</string>
+    <string name="settings_dialog_chat_highlight">case insensitive, separate by comma</string>
+    <string name="settings_title_chat_show_prime">Show Prime sub icon</string>
+    <string name="settings_title_chat_show_subscriptions">Show Subscription messages in chat</string>
+    <string name="settings_title_chat_show_timestamp">Show Timestamp</string>
+    <string name="summary_request_draw_over_permission">"'Duration' and 'Animation style' needs extra permission to function"</string>
+    <string name="summary_rowvisibilty_past_broadcast">"Only shows videos from 'Favorited ⭐' channels"</string>
+    <string name="test_detailed_title">This is a detailed notification: the title of the stream goes here, and a long title wraps onto a second line.</string>
+    <string name="title_activity_login" translatable="false">LoginActivity</string>
+    <string name="title_request_draw_over_permission">Request draw over apps permission</string>
+    <string name="settings_player_keys_tip">OK opens the control bar · ≡ (menu) opens \"More\" · ◀ ▶ switch the channel (live) or jump 10 s (recording) · ▲ channel switcher (▲ ▼ again switch the list) · channel ± and ⏮ ⏭ switch too · Info shows the statistics · Captions toggles the chat · ⏩ jumps back to live · \"Highlights\" in the bar shows the top clips of the live stream.</string>
+    <string name="settings_player_controls_timeout">Hide the control bar after</string>
+    <string name="settings_player_timeout_5">5 seconds</string>
+    <string name="settings_player_timeout_8">8 seconds</string>
+    <string name="settings_player_timeout_15">15 seconds</string>
+    <string name="settings_player_timeout_30">30 seconds</string>
+    <string name="settings_player_info_corner">Channel info top left</string>
+    <string name="settings_player_info_corner_summary">Profile picture, viewers, uptime, category and title while the control bar is open</string>
+    <string name="settings_player_bar_labels">Names in the control bar</string>
+    <string name="settings_player_bar_labels_highlighted">Only under the highlighted button (more buttons fit)</string>
+    <string name="settings_player_bar_labels_all">Under every button</string>
+    <string name="settings_switcher_screen">Channel switcher</string>
+    <string name="settings_switcher_screen_summary">Which lists Up/Down step through</string>
+    <string name="settings_switcher_category">Lists</string>
+    <string name="settings_switcher_tip">Up in the player opens the channel switcher. With "Up/Down switch the channel list" on, every further Up shows the next list and Down the previous one; Down on the first list closes it. Switch off the lists you never use: they are skipped. If all are off, "Followed" stays. Applies to the next time you open the switcher.</string>
+    <string name="settings_switcher_updown">Up/Down switch the channel list</string>
+    <string name="settings_switcher_updown_summary">In the channel switcher, Up shows the next list (followed, same category, same category in your language, recently watched, top streams, top in your language) and Down the previous one; Left/Right browse the cards. Off: the lists are buttons</string>
+    <string name="settings_player_back_to_live">Offer "Back to live"</string>
+    <string name="settings_player_audio_only_screen">Dark screen in "Audio only"</string>
+    <string name="settings_player_audio_only_screen_summary">With the quality "Audio only" (or the yellow key) the picture is replaced by a black screen with the clock, channel and title, which moves every minute. Off: plain black</string>
+    <string name="settings_player_burn_in">Burn-in protection</string>
+    <string name="settings_player_burn_in_summary">Clock, chat and info corner drift slowly by a few pixels (for OLED TVs)</string>
+    <string name="settings_player_rest_after">Rest screen after a pause</string>
+    <string name="settings_player_burn_in_tip">Audio only: pick "Audio only" in the quality menu or press the yellow key; OK returns to the picture, the chat stays usable. Rest screen: a long pause turns the screen dark with clock and channel in changing places; any key continues.</string>
+    <string-array name="display_player_rest_after">
+        <item>Never</item>
+        <item>After 5 minutes</item>
+        <item>After 10 minutes</item>
+        <item>After 30 minutes</item>
+    </string-array>
+    <string-array name="value_player_rest_after" translatable="false">
+        <item>0</item>
+        <item>5</item>
+        <item>10</item>
+        <item>30</item>
+    </string-array>
+    <string name="settings_player_live_rewind">Rewind live streams (recording)</string>
+    <string name="settings_player_self_heal">Reload a stuck stream</string>
+    <string name="settings_player_replay">"Replay" button</string>
+    <string name="settings_player_replay_summary">In live streams the bar shows "Replay" right after "Quality": it jumps back a little (into the recording if needed) and returns to live by itself once that part has played. "Live", switching the channel or seeking end it early.</string>
+    <string name="settings_player_replay_seconds">Replay length</string>
+    <string name="settings_player_self_heal_summary">If the picture buffers or stands still for 10 seconds while it should play, the stream is loaded again (live at the live edge, recordings at the same spot), at most three times; then the error shows. Ad breaks do not count.</string>
+    <string name="settings_player_live_rewind_summary">Up on the control bar selects a timeline from the start of the stream; left/right on it jump back into the recording Twitch makes during the broadcast, with its chat and categories. "Live" returns. Off: only the short live window can be rewound.</string>
+    <string name="settings_player_back_to_live_summary">More than 30 s behind the live edge (e.g. after a pause): grey LIVE with the delay and a "Live" button in the control bar</string>
+    <string name="settings_player_end_of_stream">When a live stream ends</string>
+    <string name="settings_player_end_countdown">Switch to the next followed live channel after 15 s</string>
+    <string name="settings_player_end_suggest">Only suggest the next channel (OK switches)</string>
+    <string name="settings_player_end_off">Do nothing</string>
+    <string name="settings_player_raid_summary">When the channel raids another one, a card offers to follow: OK joins, Back stays</string>
+    <string name="settings_chat_layout_tip">Choose where the chat goes under Chat → Layout → "Chat layout": next to the video (nothing is covered), over the video, or transparent. In the player, the "Chat layout" button in the control bar switches between next to the video and over the video with one press; "More" → "Adjust chat" changes layout, width and side live with ◀ ▶.</string>
+    <string name="settings_chat_highlight_tip">Separate words or user names with commas, case does not matter. Words get a background, messages of these users (and of the streamer, moderators or VIPs if switched on) a bar on the left and a light background, all in the highlight colour. Mentions of your own name are always marked.</string>
+    <string name="settings_mqtt_category">Home Assistant (MQTT)</string>
+    <string name="settings_mqtt_connection_category">Connection</string>
+    <string name="settings_mqtt_tip">Connects ShrugTV to Home Assistant through your MQTT broker (e.g. Mosquitto): enter address, user and password and switch it on; the TV then appears under Settings → Devices → MQTT with status, controls and events for automations. Active while ShrugTV is open and 2 minutes after. Without TLS (ssl://) the password travels unencrypted.</string>
+    <string name="settings_mqtt_enabled">Connect to Home Assistant</string>
+    <string name="settings_mqtt_url">Broker address</string>
+    <string name="settings_mqtt_url_summary">e.g. 192.168.0.10 or tcp://broker.lan:1883 (ssl://…:8883 for TLS)</string>
+    <string name="settings_mqtt_user">User</string>
+    <string name="settings_mqtt_password">Password</string>
+    <string name="settings_mqtt_password_summary">Stored separately and not included in backups</string>
+    <string name="settings_mqtt_device_name">Device name</string>
+    <string name="settings_mqtt_device_name_summary">How this TV is called in Home Assistant, e.g. Living room; also gives the device id. Empty: the model name.</string>
+    <string name="settings_mqtt_commands">Allow control from Home Assistant</string>
+    <string name="settings_mqtt_commands_summary">Play/pause, channel, chat, volume, notices (e.g. doorbell with camera picture). Off: Home Assistant only sees what is playing.</string>
+    <string name="settings_mqtt_status">Connection status</string>
+    <string name="settings_mqtt_status_summary">Shows whether ShrugTV is connected to the broker</string>
+    <string name="settings_mqtt_status_value">MQTT: %1$s</string>
+    <string name="settings_mqtt_identity_category">Topics and identity</string>
+    <string name="settings_mqtt_identity_tip">How this TV shows up on the broker: topics &lt;topic prefix>/&lt;device id>/state, …/cmd/… and …/event; the id comes from the device name. Give every TV its own name (a clash gets a short code added). When the name or a prefix changes, ShrugTV removes the old entities itself. Tip: a broker user of its own, limited to these topics.</string>
+    <string name="settings_mqtt_topic_prefix">Topic prefix</string>
+    <string name="settings_mqtt_topic_prefix_summary">Start of every topic, default shrugtv. Letters, digits, _ - and /; names of other systems (zigbee2mqtt, tasmota, homeassistant …) are refused and shrugtv is used</string>
+    <string name="settings_mqtt_advanced">Advanced</string>
+    <string name="settings_mqtt_advanced_summary">Topic prefix and discovery prefix – usually nothing to change</string>
+    <string name="settings_mqtt_advanced_tip">Only needed for special broker setups. ShrugTV writes only below its own topic prefix and its own discovery entries (shrugtv_&lt;device id&gt;), so other MQTT devices are never touched; several TVs work without changing anything here.</string>
+    <string name="settings_mqtt_discovery_prefix">Discovery prefix</string>
+    <string name="settings_mqtt_discovery_prefix_summary">Only change it if Home Assistant was set up with another one (default homeassistant)</string>
+    <string name="settings_mqtt_interval">Update interval</string>
+    <string name="settings_mqtt_interval_summary">How often uptime and recording position are sent while something plays; changes are sent at once anyway</string>
+    <string name="settings_mqtt_entities_category">Entities in Home Assistant</string>
+    <string name="settings_mqtt_entities_tip">Choose which entities Home Assistant gets. Switching a group off removes its entities from Home Assistant cleanly, switching it on brings them back. In the browser settings each group shows how many entities it has.</string>
+    <string name="settings_mqtt_entities_info">What is playing</string>
+    <string name="settings_mqtt_entities_info_summary">Status, channel, title, category, viewers, uptime</string>
+    <string name="settings_mqtt_entities_avatar">Channel picture</string>
+    <string name="settings_mqtt_entities_avatar_summary">Profile picture of the channel that is playing</string>
+    <string name="settings_mqtt_entities_preview">Stream preview</string>
+    <string name="settings_mqtt_entities_preview_summary">Snapshot of the stream, Twitch refreshes it every few minutes</string>
+    <string name="settings_mqtt_entities_followed">Followed channels</string>
+    <string name="settings_mqtt_entities_followed_summary">Two sensors with the channels you follow and who is live (title, game, viewers) as attributes, for a dynamic dashboard; the topic is updated every minute while the app is open</string>
+    <string name="settings_mqtt_entities_events">Events</string>
+    <string name="settings_mqtt_entities_events_summary">Raid, stream ended, followed channel live, ad break – for automations</string>
+    <string-array name="settings_mqtt_interval_names">
+        <item>10 seconds</item>
+        <item>30 seconds</item>
+        <item>1 minute</item>
+        <item>5 minutes</item>
+    </string-array>
+    <string name="settings_companion_category">Phone &amp; browser</string>
+    <string name="settings_companion_tip">Phone as remote and keyboard, no app: switch it on, choose \"Connect a phone\" and scan the QR code in the same Wi-Fi. The phone shows what plays, controls the TV, writes in the chat and sends channels. In a computer browser (address and PIN at the QR code) you change every setting and watch the live log. Paired devices reconnect by themselves.</string>
+    <string name="settings_companion_enabled">Phone companion</string>
+    <string name="settings_companion_pair">Connect a phone</string>
+    <string name="settings_companion_pair_summary">Shows a QR code and a PIN for the phone</string>
+    <string name="settings_companion_chat">Allow chat from the phone</string>
+    <string name="settings_companion_chat_summary">Messages are sent with the Twitch account of this TV</string>
+    <string name="settings_companion_settings">Allow settings from the browser</string>
+    <string name="settings_companion_settings_summary">Connected phones and computers can change all settings of this app</string>
+    <string name="settings_companion_skin">TV skin on the phone page</string>
+    <string name="settings_companion_skin_summary">The phone and browser page wears the colours of the skin you picked on the TV and follows when you change it; off: the page keeps its own dark or light look</string>
+    <string name="settings_companion_log">Log in the browser</string>
+    <string name="settings_companion_log_summary">Tab "Log": ShrugTV\'s own log, live, with filters, search and export for bug reports. Tokens and passwords are always removed.</string>
+    <string name="settings_companion_disconnect">Forget all devices</string>
+    <string name="settings_companion_disconnect_summary">Every phone and computer has to scan the QR code or enter the PIN again</string>
+    <string name="settings_companion_require_pin">Ask for the PIN</string>
+    <string name="settings_companion_require_pin_summary">On: a phone or computer must be paired once with the QR code or PIN. Off (default): every device in your home network opens the page at the address straight away and may use the remote, the chat with the Twitch account of this TV and, if allowed below, all settings. Never reachable from outside your network.</string>
+    <string name="settings_companion_remember">Remember connected devices</string>
+    <string name="settings_companion_remember_summary">Phones and computers paired once reconnect by themselves, also after a restart, without a new code</string>
+    <string name="settings_companion_devices_summary">Remembered phones and computers, when they were last used; remove single devices</string>
+    <string name="companion_devices_title">Connected devices</string>
+    <string name="companion_devices_hint">These phones and computers connect without a code. OK on a device and OK again removes it; it then needs the QR code or PIN again.</string>
+    <string name="companion_devices_empty">No devices remembered yet. Connect one with "Connect a phone".</string>
+    <string name="companion_devices_seen">Last used %1$s · paired %2$s</string>
+    <string name="companion_devices_confirm">Press OK again to remove this device</string>
+    <string name="settings_chat_look_category">Look</string>
+    <string name="settings_chat_look_tip">Makes the chat easier to read from the sofa (like the 7TV browser extension): name colours (as chosen, made readable, or all in the accent colour), alternating row backgrounds, a thin line between messages, compact spacing for more messages on the screen, and badges on or off. Changes apply to the next channel you open.</string>
+    <string name="settings_clock_summary">Shows the time at the top right while the control bar of the player is open. Format and date below; the world clocks have no effect yet.</string>
+    <string name="settings_vod_chapters">Recording categories</string>
+    <string name="settings_vod_chapters_summary">Marks the categories (games) of a recording on the timeline and adds buttons and keys (channel up/down, next/previous) to jump to the next or previous one. Pressing left/right again and again seeks in growing steps.</string>
+    <string name="settings_chat_vod_chat">Chat for recordings</string>
+    <string name="settings_chat_vod_chat_summary">Shows the chat of a recording (VOD) while it plays, in step with the picture. Read only.</string>
+    <string name="settings_chat_alternate">Alternating rows</string>
+    <string name="settings_chat_alternate_summary">Every second message on a slightly lighter background</string>
+    <string name="settings_chat_separators">Separator lines</string>
+    <string name="settings_chat_separators_summary">A thin line between messages</string>
+    <string name="settings_chat_name_colors">Name colours</string>
+    <string name="settings_chat_merge_repeats">Merge identical messages</string>
+    <string name="settings_chat_merge_repeats_summary">When many people send the same text (e.g. \"!100\"), the first line stays and shows \"×12\" instead of twelve lines. Case and spaces do not count; the counter keeps going while the text repeats within the chosen time. Applies from the next chat start.</string>
+    <string name="settings_chat_animation">New messages</string>
+    <string name="settings_chat_animation_summary">How a new message comes in: older lines slide up and the new one fades in, only fade in, or a hard cut as before. Applies from the next chat start.</string>
+    <string name="settings_chat_compact">Compact chat</string>
+    <string name="settings_chat_compact_summary">Less space between lines and messages</string>
+    <string name="settings_chat_show_badges">Show badges</string>
+    <string name="settings_chat_show_badges_summary">Off: no badges before the names (moderator, subscriber, 7TV …)</string>
+    <string name="settings_chat_emotes_category">Emotes and 7TV</string>
+    <string name="settings_chat_emotes_tip">Which emotes the chat shows besides Twitch\'s own: 7TV, BetterTTV and FrankerFaceZ (fewer = faster start). Zero-width emotes such as hats sit on the emote before them. 7TV name colours, badges and personal emotes come from 7TV\'s live service, for chatters who use 7TV. Changes apply to the next channel you open.</string>
+    <string name="settings_chat_emotes_7tv">Emotes from 7TV</string>
+    <string name="settings_chat_emotes_7tv_summary">Channel and global 7TV emotes</string>
+    <string name="settings_chat_emotes_bttv">Emotes from BetterTTV</string>
+    <string name="settings_chat_emotes_bttv_summary">Channel and global BTTV emotes</string>
+    <string name="settings_chat_emotes_ffz">Emotes from FrankerFaceZ</string>
+    <string name="settings_chat_emotes_ffz_summary">Channel and global FFZ emotes</string>
+    <string name="settings_chat_zero_width">Zero-width emotes</string>
+    <string name="settings_chat_zero_width_summary">Overlay emotes (hats, rain, masks) over the emote before them</string>
+    <string name="settings_chat_7tv_paints">7TV name colours</string>
+    <string name="settings_chat_7tv_paints_summary">Names in the colour gradients that 7TV users chose</string>
+    <string name="settings_chat_7tv_badges">7TV badges</string>
+    <string name="settings_chat_7tv_badges_summary">Badges of 7TV supporters and staff after the Twitch badges</string>
+    <string name="settings_chat_7tv_personal">Personal 7TV emotes</string>
+    <string name="settings_chat_7tv_personal_summary">Emotes that 7TV subscribers may use in every channel</string>
+    <string name="settings_chat_highlights_category">Highlights</string>
+    <string name="settings_chat_highlight_broadcaster">Highlight the streamer</string>
+    <string name="settings_chat_highlight_broadcaster_summary">Messages of the streamer with a bar and background</string>
+    <string name="settings_chat_highlight_mods">Highlight moderators</string>
+    <string name="settings_chat_highlight_mods_summary">Messages of moderators with a bar and background</string>
+    <string name="settings_chat_highlight_vips">Highlight VIPs</string>
+    <string name="settings_chat_highlight_vips_summary">Messages of VIPs with a bar and background</string>
+    <string name="settings_chat_highlight_color">Highlight colour</string>
+    <string name="settings_chat_highlight_color_summary">For highlighted words, users and roles</string>
+    <string name="settings_chat_history_category">Chat history</string>
+    <string name="settings_chat_history_tip">Shows the last messages from before you opened the channel, so the chat is not empty at the start. They come from the third-party service recent-messages.robotty.de, which keeps the recent messages of public Twitch channels; switching it on sends the channel name there. Off by default.</string>
+    <string-array name="settings_chat_highlight_color_names">
+        <item>Purple</item>
+        <item>Red</item>
+        <item>Orange</item>
+        <item>Yellow</item>
+        <item>Green</item>
+        <item>Blue</item>
+    </string-array>
+</resources>

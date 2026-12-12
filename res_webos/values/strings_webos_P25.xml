@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P25 (statistics page). Android writes these as literals in Kotlin (StatsPrefs.kt
+     formatDuration, StatsActivity.kt, StatsStyles.kt), the same in every language, so they are not translatable here
+     either: every language shows what Android shows (docs/arch/P25.md). -->
+<resources>
+    <!-- formatDuration / formatShortDuration (StatsPrefs.kt:108-122) -->
+    <string name="webos_stats_under_minute" translatable="false">&lt; 1 min</string>
+    <string name="webos_stats_minutes" translatable="false">%1$d min</string>
+    <string name="webos_stats_hours_minutes" translatable="false">%1$d h %2$02d min</string>
+    <string name="webos_stats_colon" translatable="false">%1$d:%2$02d h</string>
+    <string name="webos_stats_decimal" translatable="false">%1$.1f h</string>
+    <string name="webos_stats_seconds" translatable="false">%1$d s</string>
+    <!-- figures and joins of the page -->
+    <string name="webos_stats_none" translatable="false">–</string>
+    <string name="webos_stats_percent" translatable="false">%1$d %%</string>
+    <string name="webos_stats_up" translatable="false">▲ %1$s</string>
+    <string name="webos_stats_down" translatable="false">▼ %1$s</string>
+    <string name="webos_stats_pair" translatable="false">%1$s · %2$s</string>
+    <string name="webos_stats_join" translatable="false">%1$s\u0020\u0020\u0020·\u0020\u0020\u0020%2$s</string>
+    <string name="webos_stats_name_count" translatable="false">%1$s %2$d</string>
+    <string name="webos_stats_ratio" translatable="false">%1$d/%2$d</string>
+    <string name="webos_stats_hour" translatable="false">%1$02d:00</string>
+    <string name="webos_stats_month_year" translatable="false">%1$s %2$d</string>
+    <string name="webos_stats_day_name" translatable="false">%1$s %2$d %3$s</string>
+    <string name="webos_stats_clip_average" translatable="false">Ø %1$s</string>
+    <string name="webos_stats_share_line" translatable="false">%1$d %% %2$s · %3$s %4$s · %5$s %6$s</string>
+    <string name="webos_stats_prev" translatable="false">◀</string>
+    <string name="webos_stats_next" translatable="false">▶</string>
+    <!-- highscore look (StatsStyles.kt:359-434) -->
+    <string name="webos_stats_arc_player" translatable="false">1P ▶\uFE0E %1$s</string>
+    <string name="webos_stats_arc_credit" translatable="false">CREDIT 01</string>
+    <string name="webos_stats_arc_place_1" translatable="false">1ST</string>
+    <string name="webos_stats_arc_place_2" translatable="false">2ND</string>
+    <string name="webos_stats_arc_place_3" translatable="false">3RD</string>
+    <string name="webos_stats_arc_place_4" translatable="false">4TH</string>
+    <string name="webos_stats_arc_place_5" translatable="false">5TH</string>
+    <string name="webos_stats_arc_place_6" translatable="false">6TH</string>
+</resources>

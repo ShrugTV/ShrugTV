@@ -6,11 +6,11 @@ The same text is in the app under Settings → About ShrugTV → Privacy.
 
 ## Who is responsible
 
-The operator named in the [imprint](app/src/oss/res/values/imprint.xml) (also shown in the app under Settings → About ShrugTV → Imprint), for the app as distributed from this repository. The app has no server of its own.
+The operator named in the [imprint](tools/android_ref/app/src/oss/res/values/imprint.xml) (also shown in the app under Settings → About ShrugTV → Imprint), for the app as distributed from this repository. The app has no server of its own.
 
 ## Stored on this device
 
-Your Twitch sign-in (access token), your settings, favourites, watch progress of videos, the watch statistics (which channels you watched, when and for how long; kept 25 months, in a database that is not part of backups, deleted on the Statistics page) and a local error log. Nothing of it leaves the device. Signing out removes the sign-in; clearing the app data in the system settings removes everything.
+Your Twitch sign-in (access token), your settings, favourites, watch progress of videos, the watch statistics (which channels you watched, when and for how long; kept 25 months, not part of backups, deleted on the Statistics page) and a local error log. Nothing of it leaves the device. Signing out removes the sign-in; clearing the app data in the system settings removes everything.
 
 ## Twitch
 
@@ -22,7 +22,7 @@ To show third-party emotes in the chat, the app loads emote lists and images fro
 
 ## Only when you switch it on
 
-Chat history: recent-messages.robotty.de supplies the last chat messages of a channel. Home Assistant: the app connects to the MQTT broker you enter. Phone page: the app opens a small web page in your home network. All three are off until you enable them in the settings. Update check (public version): the app asks api.github.com for the newest release; GitHub sees your IP address. It is off until you enable it. Install updates (optional): when you tap "Install now", the app downloads the release file from GitHub.
+Chat history: recent-messages.robotty.de supplies the last chat messages of a channel. Home Assistant: the app connects to the MQTT broker you enter. Phone page: the app opens a small web page in your home network. All three are off until you enable them in the settings.
 
 ## Your rights
 

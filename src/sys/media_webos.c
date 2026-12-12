@@ -1,0 +1,965 @@
+/* Video on the TV: com.webos.media over luna-service2, shown on an SDL exported window. Only in the webOS build. */
+#include "app.h"
+#include "events.h"
+#include "health.h"
+#include "hlsbridge.h"
+#include "jobs.h"
+#include "media.h"
+#include "net.h"
+#include "playlist.h"
+#include "quality.h"
+#include "sj.h"
+
+#include <SDL2/SDL.h>
+#include <glib.h>
+#include <luna-service2/lunaservice.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+/*
+ * webOS 5 and later: SDL creates an "exported window" (a video plane under the app's graphics), and
+ * com.webos.media loads the HLS playlist into it with the window's id. The app draws transparent pixels where
+ * the video shows. The payload follows the webOS media API ("load" with uri, type and option.windowId);
+ * whether the C3 (webOS 23) takes it exactly like this is still to be checked on the TV.
+ *
+ * The control API of media.h v1 (P18, player_vod.md 13.1, player_live.md 22.3) uses calls and events of the public
+ * webOS media API that are NOT measured on the C3 yet; each is marked [assumption] and logged like the existing
+ * "media:" lines, so the TV session of P37 can confirm or correct it:
+ *   pause / play / seek {"position":ms} / setPlayRate {"playRate":r,"audioOutput":true} / setVolume {"volume":pct};
+ *   subscription events "currentTime" (ms), "sourceInfo" (duration in ms, the video size), "videoInfo",
+ *   "bufferingStart", "paused", "endOfStream".
+ * A start position is a seek once the load completed (an unknown "load" option could make the TV refuse the load).
+ */
+
+static LSHandle *ls;
+static GMainLoop *loop;
+static char app[128];
+static char window_id[64];
+static char media_id[128];
+static char error_text[160];
+static int state = MEDIA_IDLE;
+static unsigned generation;
+/* A zap waits for the old pipeline's unload: loading at once left the new one at 10 % buffer for good, the decoder
+ * still taken by the old one (measured on the C3, 2026-11-30). */
+static char pending_url[4400];
+static long pending_start = -1;
+static Uint32 unload_sent_at;
+static int unloading;
+/* The stream loaded last, when, and how often it was loaded again because it did not start */
+static char loaded_url[4400];
+static Uint32 load_sent_at;
+static int reloads;
+
+/* control state (P18) */
+static int is_live = 1;             /* media_play: live; media_play_at: a recording or clip */
+static int user_paused;             /* the "play" repeats of the load path must not undo a pause */
+static int ever_played;             /* this load reached "playing" once (a later bufferingStart is a rebuffer) */
+static long start_at = -1;          /* seek here once the load completed */
+static long ev_pos = -1;            /* last "currentTime" (ms) */
+static Uint32 ev_pos_at;
+static long seek_target = -1;       /* reported as the position until an event reaches it (player_vod 4.5) */
+static long dur_ms = -1;
+static float rate = 1.0f;
+static int volume = 100;
+static int muted;                   /* the preview on the pages */
+static int slot2 = -1;              /* the bridge slot of the second video: main's stop and play leave it alone */
+static int keep_last;
+static Rectf window = { 0, 0, SCREEN_W, SCREEN_H };
+static int video_w, video_h;
+static double video_fps;
+static int bridge_slot = -1;        /* the bridge slot the loaded URL comes from, -1 direct */
+static long range_left_ms = -1;     /* last bufferRange.remainingTime (whole seconds from the TV) */
+/* A recording through the bridge's remux: the TV sees a stream from the segment that holds the
+ * start, so positions are offset by vod_base_s; a seek starts the bridge anew there (worker) and loads its stream */
+static int vod_bridge;
+static double vod_base_s;
+static long vod_total_ms = -1;
+static long vod_seek_ms = -1;       /* reported as the position until the new stream plays */
+static unsigned vod_seek_gen;
+static int vod_seek_busy;
+
+static void fail(const char *what)
+{
+    snprintf(error_text, sizeof error_text, "%s", what);
+    state = MEDIA_ERROR;
+    fprintf(stderr, "media: %s\n", what);
+}
+
+void media_force_error(const char *why) { fail(why && why[0] ? why : "error"); }
+
+/*
+ * The app's lifecycle with the system: appinfo.json says nativeLifeCycleInterfaceVersion 2,
+ * and an app that never calls registerApp is killed and started anew on every launch of its id (a channel start
+ * from Home Assistant was a cold start with a new pid each time, measured on the C3 2026-12-10). Registered, the
+ * running app gets {"event":"relaunch","parameters":{...}} and switches in place (EV_LAUNCH, launch.c), and
+ * {"event":"close"} quits it through the normal way out (stores and position saved). Runs on the luna loop thread.
+ */
+static bool on_app_event(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h; (void)ctx;
+    const char *p = LSMessageGetPayload(msg);
+    if (!p) return true;
+    Sj *o = sj_parse(p);
+    const char *ev = o && o->type == SJ_OBJ ? sj_str(o, "event") : "";
+    fprintf(stderr, "lifecycle: %s %.200s\n", ev[0] ? ev : "answer", p);
+    if (!strcmp(ev, "relaunch")) {
+        char *copy = strdup(p);
+        if (copy) app_emit(EV_LAUNCH, 0, copy, free);
+    } else if (!strcmp(ev, "close")) {
+        app_quit();
+    }
+    sj_free(o);
+    return true;
+}
+
+static void register_app(void)
+{
+    LSError err;
+    LSErrorInit(&err);
+    if (!LSCall(ls, "luna://com.webos.applicationManager/registerApp", "{}", on_app_event, NULL, NULL, &err)) {
+        fprintf(stderr, "lifecycle: registerApp: %s\n", err.message ? err.message : "?");
+        LSErrorFree(&err);
+    }
+}
+
+/*
+ * Called before SDL_Init: SDL registers the app's own name with luna when it starts first ("a service name that
+ * already exists"), and names below it are refused ("Invalid permissions"). An anonymous handle registers but
+ * com.webos.media answers its load with "Message status unknown" (all measured on the C3, 2026-11-30).
+ */
+int media_init(const char *app_id)
+{
+    snprintf(app, sizeof app, "%s", app_id);
+    loop = g_main_loop_new(NULL, FALSE);
+    char names[3][160];
+    snprintf(names[0], sizeof names[0], "%s", app_id);
+    snprintf(names[1], sizeof names[1], "%s-media", app_id);
+    names[2][0] = 0;
+    for (int i = 0; i < 3; i++) {
+        LSError err;
+        LSErrorInit(&err);
+        const char *name = names[i][0] ? names[i] : NULL;
+        if (LSRegister(name, &ls, &err) && LSGmainAttach(ls, loop, &err)) {
+            fprintf(stderr, "media: luna registered as %s\n", name ? name : "(anonymous)");
+            if (i == 0) register_app();     /* only the app's own name may register its lifecycle */
+            bridge_init();
+            return 0;
+        }
+        fprintf(stderr, "media: luna register as %s failed: %s\n", name ? name : "(anonymous)",
+                err.message ? err.message : "?");
+        LSErrorFree(&err);
+        ls = NULL;
+    }
+    return -1;
+}
+
+
+/* The payload with each URL shortened by net_log_url: a direct recording's URL carries a signed path
+ * */
+static void log_payload(const char *method, const char *payload)
+{
+    char out[512];
+    size_t o = 0;
+    const char *p = payload ? payload : "";
+    while (*p && o + 1 < sizeof out) {
+        if (!strncmp(p, "http", 4) && strstr(p, "://") && (size_t)(strstr(p, "://") - p) <= 5) {
+            size_t e = strcspn(p, "\"\\ ");
+            char u[512], lu[64];
+            size_t k = e < sizeof u - 1 ? e : sizeof u - 1;
+            memcpy(u, p, k);
+            u[k] = 0;
+            net_log_url(u, lu, sizeof lu);
+            size_t l = strlen(lu);
+            if (o + l + 1 >= sizeof out) break;
+            memcpy(out + o, lu, l);
+            o += l;
+            p += e;
+            continue;
+        }
+        out[o++] = *p++;
+    }
+    out[o] = 0;
+    fprintf(stderr, "media: %s %s\n", method, out);
+}
+static void call_on(LSHandle *on, const char *method, const char *payload, LSFilterFunc cb, void *ctx)
+{
+    if (!on) { fail("no luna connection"); return; }
+    char uri[96];
+    snprintf(uri, sizeof uri, "luna://com.webos.media/%s", method);
+    LSError err;
+    LSErrorInit(&err);
+    log_payload(method, payload);
+    if (!LSCall(on, uri, payload, cb, ctx, NULL, &err)) {
+        fprintf(stderr, "media: %s: %s\n", method, err.message ? err.message : "?");
+        LSErrorFree(&err);
+    }
+}
+
+static void call(const char *method, const char *payload, LSFilterFunc cb, void *ctx)
+{
+    call_on(ls, method, payload, cb, ctx);
+}
+
+static void call_media(const char *method, LSFilterFunc cb, void *ctx)
+{
+    char p[256];
+    snprintf(p, sizeof p, "{\"mediaId\":\"%s\"}", media_id);
+    call(method, p, cb, ctx);
+}
+
+/* A control call with one more member; the answer is only logged (P37 reads what the C3 says) */
+static bool on_answer(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h;
+    fprintf(stderr, "media: %s answer %.300s\n", (const char *)ctx, LSMessageGetPayload(msg));
+    return true;
+}
+
+static void call_media_with(const char *method, const char *member)
+{
+    if (!media_id[0]) return;
+    char p[320];
+    if (member) snprintf(p, sizeof p, "{\"mediaId\":\"%s\",%s}", media_id, member);
+    else snprintf(p, sizeof p, "{\"mediaId\":\"%s\"}", media_id);
+    call(method, p, on_answer, (void *)method);
+}
+
+static void send_volume(void)
+{
+    char m[32];
+    snprintf(m, sizeof m, "\"volume\":%d", muted ? 0 : volume);
+    call_media_with("setVolume", m);
+}
+
+/* ---- position ---- */
+
+static long now_pos(void)
+{
+    if (seek_target >= 0) return seek_target;
+    if (ev_pos < 0) return -1;
+    long p = ev_pos;
+    /* between the events: interpolated with the play rate, so a 500 ms timeline moves smoothly */
+    if (state == MEDIA_PLAYING) p += (long)((float)(SDL_GetTicks() - ev_pos_at) * rate);
+    if (!is_live && !vod_bridge && dur_ms > 0 && p > dur_ms) p = dur_ms;   /* a remuxed recording: its sourceInfo length is no end */
+    return p;
+}
+
+static void apply_window(void)
+{
+    if (!window_id[0]) return;
+    SDL_Rect src = { 0, 0, SCREEN_W, SCREEN_H };
+    SDL_Rect dst = { (int)(window.x + 0.5f), (int)(window.y + 0.5f), (int)(window.w + 0.5f), (int)(window.h + 0.5f) };
+    SDL_webOSSetExportedWindow(window_id, &src, &dst);
+}
+
+/* Duration and video size from "sourceInfo": the C3 names the list "programInfo", duration in ms (a clip 40000, a
+ * recording fetched as HLS 0, the bridge's stream a number without meaning; those two have their own length) */
+static void take_source_info(const Sj *si)
+{
+    const Sj *prog = sj_at(sj_get(si, "programInfo"), 0);
+    if (!prog) prog = sj_at(sj_get(si, "programs"), 0);
+    long long d = sj_ll(prog, "duration", -1);
+    if (d <= 0) d = sj_ll(si, "duration", -1);
+    if (d > 0) dur_ms = (long)d;
+    const Sj *vs = sj_at(sj_get(prog ? prog : si, "video_streams"), 0);
+    if (vs) {
+        video_w = (int)sj_ll(vs, "width", video_w);
+        video_h = (int)sj_ll(vs, "height", video_h);
+        video_fps = sj_dbl(vs, "frame_rate", video_fps);
+    }
+}
+
+static bool on_event(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h;
+    if ((unsigned)(uintptr_t)ctx != generation) return true;
+    const char *p = LSMessageGetPayload(msg);
+    Sj *o = sj_parse(p);
+    int has_time = o && sj_has(o, "currentTime");
+    /* currentTime and bufferRange come several times a second: not logged (90 % of a log) */
+    if (!has_time && !(o && sj_has(o, "bufferRange"))) {
+        int n = (int)strcspn(p, "\r\n");
+        fprintf(stderr, "media: event %.*s\n", n < 300 ? n : 300, p);
+    }
+    int load_completed = o ? sj_has(o, "loadCompleted") : strstr(p, "loadCompleted") != NULL;
+    int buffering_end = o ? sj_has(o, "bufferingEnd") : strstr(p, "bufferingEnd") != NULL;
+    int buffering_start = o ? sj_has(o, "bufferingStart") : strstr(p, "bufferingStart") != NULL;
+    int playing = o ? sj_has(o, "playing") : strstr(p, "\"playing\"") != NULL;
+    int paused = o ? sj_has(o, "paused") : strstr(p, "\"paused\"") != NULL;
+    int ended = o ? sj_has(o, "endOfStream") : strstr(p, "endOfStream") != NULL;
+    int error = o ? sj_has(o, "error") && strstr(p, "errorCode") != NULL : strstr(p, "\"error\"") && strstr(p, "errorCode");
+    /* A play sent before the load completed can be lost (seen with the bridge, which loads slower): repeat it, unless
+     * the user paused meanwhile */
+    if (load_completed) {
+        if (start_at >= 0) {
+            char m[48];
+            snprintf(m, sizeof m, "\"position\":%ld", start_at);
+            call_media_with("seek", m);
+            seek_target = start_at;
+            start_at = -1;
+        }
+        if (rate != 1.0f && !vod_bridge) {
+            char m[64];
+            snprintf(m, sizeof m, "\"playRate\":%.2f,\"audioOutput\":true", (double)rate);
+            call_media_with("setPlayRate", m);
+        }
+        if (volume != 100 || muted) send_volume();
+        if (!user_paused) call_media("play", NULL, NULL);
+        else if (vod_bridge) state = MEDIA_PAUSED;   /* a seek while paused stays paused, as on Android */
+    }
+    /* Seen on the C3: buffer full, "bufferingEnd", but no "playing" when the play came while it still buffered */
+    if (buffering_end && state != MEDIA_PLAYING && !user_paused) call_media("play", NULL, NULL);
+    if (playing) {
+        state = MEDIA_PLAYING;
+        ever_played = 1;
+        reloads = 0;                /* the bridge's URL stays the same across seeks: count per failed start only */
+        if (vod_bridge) {
+            vod_seek_ms = -1;
+            double b = bridge_slot >= 0 ? bridge__vod_base(bridge_slot) : -1;
+            if (b >= 0) vod_base_s = b;
+            /* the C3 sends no currentTime for the remuxed stream: the position runs from here (now_pos) */
+            if (ev_pos < 0) ev_pos = 0;
+        } else if (!is_live) {
+            /* a recording the TV fetches itself (fMP4): no currentTime either, it plays from 0 or from the seek below.
+             * Without a position the stall watch saw it frozen and gave up after three reloads (2026-12-12) */
+            if (ev_pos < 0 && seek_target < 0) ev_pos = 0;
+        } else if (ev_pos < 0 && bridge_slot >= 0) {
+            /* nor for the live bridge: it plays from the first fragment sent; live offset, buffer and the chat delay
+             * need the position */
+            double f = bridge__served_from(bridge_slot);
+            if (f >= 0) ev_pos = (long)(f * 1000.0);
+        }
+        if (ev_pos >= 0) ev_pos_at = SDL_GetTicks();
+        fprintf(stderr, "time %u: playing\n", SDL_GetTicks());
+    } else if (error && strstr(p, "setPlayRate Failure")) {
+        /* the stream plays on at normal speed: no playback error */
+        if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
+        rate = 1.0f;
+        fprintf(stderr, "media: the TV refuses another speed for this stream\n");
+    } else if (error) {
+        fail("playback error");
+    } else if (ended && (is_live || vod_bridge) && bridge_slot >= 0 && bridge__live_streaming(bridge_slot)) {
+        /* The C3 reports endOfStream for the bridge's endless live.mp4 while the bridge still sends and the buffer
+         * keeps growing (seen 1.5 to 3 s after a neighbour prefetch, 2026-12-08): no end, the stream plays on
+         *. A real end comes with EXT-X-ENDLIST, which sets the bridge's "ended" first. */
+        fprintf(stderr, "media: endOfStream ignored, bridge %d still streaming\n", bridge_slot);
+    } else if (ended) {
+        /* player_live-v1 / player_vod-2: the end of a stream or recording is no error */
+        if (ev_pos >= 0) ev_pos = now_pos();
+        state = MEDIA_ENDED;
+        fprintf(stderr, "media: end of stream\n");
+    } else if (paused && user_paused) {
+        if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
+        state = MEDIA_PAUSED;
+    } else if (buffering_start && ever_played && state == MEDIA_PLAYING) {
+        if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
+        state = MEDIA_LOADING;      /* a rebuffer: the stall watch counts it */
+    }
+    if (o && sj_has(o, "seekDone") && seek_target >= 0 && !is_live && !vod_bridge) {
+        ev_pos = seek_target;
+        ev_pos_at = SDL_GetTicks();
+        seek_target = -1;
+    }
+    if (has_time) {
+        long t = (long)sj_ll(o, "currentTime", -1);
+        if (t >= 0) {
+            /* the position moves again after a rebuffer: playing, whatever events the TV left out */
+            if (state == MEDIA_LOADING && ever_played && !user_paused && ev_pos >= 0 && t > ev_pos + 200)
+                state = MEDIA_PLAYING;
+            ev_pos = t;
+            ev_pos_at = SDL_GetTicks();
+            static Uint32 vod_logged;
+            if (vod_bridge && SDL_GetTicks() - vod_logged > 10000) {
+                vod_logged = SDL_GetTicks();
+                fprintf(stderr, "media: recording at %ld ms (stream %ld ms)\n", t + (long)(vod_base_s * 1000.0), t);
+            }
+            if (seek_target >= 0 && (t >= seek_target - 1500 && t <= seek_target + 5000)) seek_target = -1;
+        }
+    }
+    if (o && sj_has(o, "bufferRange")) {
+        long left = (long)sj_ll(sj_get(o, "bufferRange"), "remainingTime", -1);
+        range_left_ms = left >= 0 ? left * 1000 : -1;
+    }
+    if (o && sj_has(o, "sourceInfo")) take_source_info(sj_get(o, "sourceInfo"));
+    if (o && sj_has(o, "videoInfo")) {
+        const Sj *vi = sj_get(o, "videoInfo");
+        video_w = (int)sj_ll(vi, "width", video_w);
+        video_h = (int)sj_ll(vi, "height", video_h);
+        video_fps = sj_dbl(vi, "frameRate", video_fps);
+    }
+    sj_free(o);
+    return true;
+}
+
+static bool on_loaded(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h;
+    if ((unsigned)(uintptr_t)ctx != generation) return true;
+    const char *p = LSMessageGetPayload(msg);
+    Sj *o = sj_parse(p);
+    const char *id = sj_str(o, "mediaId");
+    fprintf(stderr, "media: load answer %.400s\n", p);
+    if (!id[0]) {
+        fail("load refused");
+    } else {
+        snprintf(media_id, sizeof media_id, "%s", id);
+        call_media("subscribe", on_event, ctx);
+        call_media("notifyForeground", NULL, NULL);
+        if (muted) send_volume();       /* before the first play: the preview must not be heard for a moment */
+        if (!user_paused) call_media("play", NULL, NULL);
+    }
+    sj_free(o);
+    return true;
+}
+
+static void load(const char *hls_url, long start_ms);
+
+static bool on_unloaded(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h; (void)msg; (void)ctx;
+    unloading = 0;
+    if (pending_url[0]) {
+        static char url[4400];
+        snprintf(url, sizeof url, "%s", pending_url);
+        long start = pending_start;
+        pending_url[0] = 0;
+        load(url, start);
+    }
+    return true;
+}
+
+static void stop_except(int keep_slot);
+static char window2_id[64];
+
+static void play(const char *hls_url, long start_ms, int live)
+{
+    is_live = live;
+    user_paused = 0;
+    if (live) rate = 1.0f;
+    if (media_id[0] || unloading) {
+        /* Something plays or is being unloaded: load once the TV has let it go. The bridge that serves the new URL
+         * (a prepared neighbour) keeps running: halting it left the TV loading a live.mp4 nobody served, 5 s until
+         * the watchdog (measured on the C3, 2026-12-09) */
+        if (media_id[0]) stop_except(bridge__slot_of(hls_url));
+        snprintf(pending_url, sizeof pending_url, "%s", hls_url);
+        pending_start = start_ms;
+        state = MEDIA_LOADING;
+        return;
+    }
+    load(hls_url, start_ms);
+}
+
+void media_play(const char *hls_url) { play(hls_url, -1, 1); }
+void media_play_at(const char *hls_url, long start_ms) { play(hls_url, start_ms, 0); }
+
+static void load(const char *hls_url, long start_ms)
+{
+    generation++;
+    if (!window_id[0]) {
+        const char *id = SDL_webOSCreateExportedWindow(0);
+        if (!id) { fail("no video window"); return; }
+        snprintf(window_id, sizeof window_id, "%s", id);
+        fprintf(stderr, "media: exported window %s\n", window_id);
+    }
+    apply_window();
+
+    static char uri[4400], payload[5000];
+    sj_escape(hls_url, uri, sizeof uri);
+    snprintf(payload, sizeof payload,
+             "{\"uri\":\"%s\",\"type\":\"media\",\"payload\":{\"option\":{\"appId\":\"%s\",\"windowId\":\"%s\","
+             "\"mediaTransportType\":\"%s\"}}}", uri, app, window_id,
+             /* the bridge's endless fMP4 and clips (MP4) are plain URIs, Twitch's own playlists are HLS; only the path
+              * counts, a ".mp4" inside the token is no file (uncovered-9) */
+             pl_is_file_url(hls_url) ? "URI" : "HLS");
+    state = MEDIA_LOADING;
+    error_text[0] = 0;
+    ever_played = 0;
+    ev_pos = -1;
+    range_left_ms = -1;
+    seek_target = -1;
+    dur_ms = -1;
+    video_w = video_h = 0;
+    video_fps = 0;
+    /* a recording whose stream is still live starts at its live end by itself: 0 has to be asked for (#535) */
+    start_at = start_ms > 0 ? start_ms : !is_live && bridge__vod_direct_growing(hls_url) ? 0 : -1;
+    bridge_slot = bridge__slot_of(hls_url);
+    if (bridge_slot >= 0) bridge__set_playing(bridge_slot);
+    vod_bridge = 0;
+    if (!is_live && bridge_slot >= 0 && bridge__vod_base(bridge_slot) >= 0) {
+        /* the bridge already starts at the position: no seek after the load */
+        vod_bridge = 1;
+        vod_base_s = bridge__vod_base(bridge_slot);
+        double t = bridge__vod_total(bridge_slot);
+        vod_total_ms = t > 0 ? (long)(t * 1000.0) : -1;
+        start_at = -1;
+    }
+    if (strcmp(loaded_url, hls_url) != 0) reloads = 0;
+    snprintf(loaded_url, sizeof loaded_url, "%s", hls_url);
+    load_sent_at = SDL_GetTicks();
+    fprintf(stderr, "time %u: load\n", SDL_GetTicks());
+    call("load", payload, on_loaded, (void *)(uintptr_t)generation);
+}
+
+/* A master playlist usher refused (bridge_resolve returns -status) gives no URL but "!http <status>":
+ * nothing to load, playstart.c reads the status (404 offline: the message at once; 401/403: once more with a new token).
+ * Any other failure hands the master itself to the TV, as before. */
+void media_prepare(const char *master_url, char *out, int n, int ahead, int slot)
+{
+    int rc = bridge_resolve(master_url, out, n, ahead, slot);
+    if (rc <= -400) snprintf(out, (size_t)n, "!http %d", -rc);
+    else if (rc != 0) snprintf(out, (size_t)n, "%s", master_url);
+}
+
+void media_release(int slot) { bridge_halt(slot); }
+
+void media_set_quality(int max_height)
+{
+    quality_set_current(max_height);
+    bridge_set_quality(max_height);
+}
+
+void media_stop(void) { stop_except(-1); }
+
+static void stop_except(int keep_slot)
+{
+    for (int i = 0; i < 2; i++) if (i != keep_slot && i != slot2) bridge_halt(i);
+    pending_url[0] = 0; /* Back while a zap waits: nothing starts after the unload */
+    if (media_id[0]) {
+        unloading = 1;
+        unload_sent_at = SDL_GetTicks();
+        call_media("unload", on_unloaded, NULL);
+    }
+    media_id[0] = 0;
+    state = MEDIA_IDLE;
+    user_paused = 0;
+    ev_pos = -1;
+    range_left_ms = -1;
+    seek_target = -1;
+    generation++;
+    vod_seek_gen++;                 /* a seek still running is dropped */
+    vod_seek_busy = 0;
+    vod_seek_ms = -1;
+    vod_bridge = 0;
+}
+
+static void vod_seek(long ms);
+
+void media_pump(void)
+{
+    if (loop) while (g_main_context_iteration(g_main_loop_get_context(loop), FALSE)) { }
+    /*
+     * Not playing 5 s after the load: load the same stream again (twice at most). About 1 start in 6 through the
+     * bridge stayed at "bufferingStart" with 20 s buffered and never played; the same stream started at once in the
+     * other five (measured on the C3, 2026-11-30). The bridge keeps running, so the second load is quick. A user
+     * pause during the load is no hang.
+     */
+    if (state == MEDIA_LOADING && !ever_played && !user_paused && media_id[0] && !unloading && reloads < 2 &&
+        !vod_seek_busy &&
+        SDL_GetTicks() - load_sent_at > 5000 && vod_bridge) {
+        /* a remuxed recording: the bridge starts anew at the same place (the TV once took a seek's stream without
+         * ever answering loadCompleted) */
+        reloads++;
+        long at = vod_seek_ms >= 0 ? vod_seek_ms : media_position_ms();
+        fprintf(stderr, "media: recording not playing after 5 s, starting the bridge again at %ld ms (%d)\n", at, reloads);
+        vod_seek(at < 0 ? 0 : at);
+    } else if (state == MEDIA_LOADING && !ever_played && !user_paused && media_id[0] && !unloading && reloads < 2 &&
+        !vod_seek_busy &&
+        SDL_GetTicks() - load_sent_at > 5000) {
+        reloads++;
+        fprintf(stderr, "media: not playing after 5 s, loading again (%d)\n", reloads);
+        snprintf(pending_url, sizeof pending_url, "%s", loaded_url);
+        pending_start = start_at;
+        unloading = 1;
+        unload_sent_at = SDL_GetTicks();
+        call_media("unload", on_unloaded, NULL);
+        media_id[0] = 0;
+        generation++;
+    }
+    /* No answer to the unload within 3 s: load anyway rather than wait forever */
+    if (unloading && SDL_GetTicks() - unload_sent_at > 3000) {
+        fprintf(stderr, "media: no unload answer, loading anyway\n");
+        on_unloaded(NULL, NULL, NULL);
+    }
+}
+
+int media_state(void) { return state; }
+const char *media_error(void) { return error_text; }
+int media_shows_video(void) { return 1; }
+
+void media_quit(void)
+{
+    media2_stop();
+    media_stop();
+    media_pump();
+    if (window2_id[0]) SDL_webOSDestroyExportedWindow(window2_id);
+    window2_id[0] = 0;
+    if (window_id[0]) SDL_webOSDestroyExportedWindow(window_id);
+    window_id[0] = 0;
+}
+
+/* ---- control API of media.h v1 ---- */
+
+void media_pause(void)
+{
+    user_paused = 1;
+    if (!media_id[0]) return;
+    if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
+    call_media_with("pause", NULL);
+    if (state == MEDIA_PLAYING) state = MEDIA_PAUSED;
+}
+
+void media_resume(void)
+{
+    user_paused = 0;
+    if (!media_id[0]) return;
+    call_media("play", NULL, NULL);
+    if (state == MEDIA_PAUSED) {
+        ev_pos_at = SDL_GetTicks();
+        state = MEDIA_PLAYING;   /* "playing" confirms it; a rebuffer shows as bufferingStart */
+    }
+}
+
+typedef struct { int slot; long ms; unsigned gen; int ok; char url[200]; } VodSeek;
+
+static void vod_seek_run(void *ud)
+{
+    VodSeek *v = ud;
+    v->ok = bridge__vod_reseek(v->slot, v->ms, v->url, sizeof v->url) == 0;
+}
+
+static void vod_seek_done(void *ud, int dropped)
+{
+    VodSeek *v = ud;
+    if (!dropped && v->gen == vod_seek_gen) {
+        vod_seek_busy = 0;
+        if (!v->ok) {
+            fail("seek failed");
+        } else if (media_id[0] || unloading) {
+            /* the old stream's pipeline goes first (a zap's rule); the bridge was already started anew */
+            snprintf(pending_url, sizeof pending_url, "%s", v->url);
+            pending_start = -1;
+            if (media_id[0]) {
+                unloading = 1;
+                unload_sent_at = SDL_GetTicks();
+                call_media("unload", on_unloaded, NULL);
+                media_id[0] = 0;
+            }
+            generation++;
+        } else {
+            load(v->url, -1);
+        }
+    }
+    free(v);
+}
+
+static void vod_seek(long ms)
+{
+    if (vod_total_ms > 0 && ms > vod_total_ms) ms = vod_total_ms;
+    fprintf(stderr, "media: recording seek to %ld ms through the bridge\n", ms);
+    vod_seek_ms = ms;
+    vod_seek_gen++;
+    vod_seek_busy = 1;
+    generation++;                   /* the old stream's events (its end) count no more */
+    ev_pos = -1;                    /* the new stream's time starts at its own 0 */
+    state = user_paused ? MEDIA_PAUSED : MEDIA_LOADING;   /* paused: no stall watch while it waits */
+    VodSeek *v = calloc(1, sizeof *v);
+    if (!v) return;
+    v->slot = bridge_slot;
+    v->ms = ms;
+    v->gen = vod_seek_gen;
+    /* a newer seek replaces one still queued */
+    if (!jobs_submit(JP_PLAY, 0, "media-vod-seek", vod_seek_run, vod_seek_done, v)) { free(v); vod_seek_busy = 0; }
+}
+
+void media_seek(long ms)
+{
+    if (ms < 0) ms = 0;
+    if (vod_bridge && !is_live && bridge_slot >= 0) { vod_seek(ms); return; }
+    if (is_live && bridge_slot >= 0) {
+        /* live.mp4 cannot be seeked ("seekable":false); a seek target would freeze the counted position */
+        fprintf(stderr, "media: no seek in the live bridge stream\n");
+        return;
+    }
+    if (!is_live && dur_ms > 0 && ms > dur_ms) ms = dur_ms;
+    if (!media_id[0]) {
+        /* still loading: the seek becomes the start position */
+        if (pending_url[0]) pending_start = ms;
+        else start_at = ms;
+        return;
+    }
+    char m[48];
+    snprintf(m, sizeof m, "\"position\":%ld", ms);
+    call_media_with("seek", m);
+    seek_target = ms;
+    if (state == MEDIA_ENDED) state = user_paused ? MEDIA_PAUSED : MEDIA_LOADING;
+}
+
+/* The C3 answers setPlayRate with error 701 for the bridge's endless live.mp4 (every value, with and without audio,
+ * 2026-12-12); HLS fetched by the TV itself takes it. */
+int media_can_rate(void) { return !vod_bridge; }
+
+void media_set_rate(float r)
+{
+    if (vod_bridge) r = 1.0f;
+    rate = r < 0.25f ? 0.25f : r > 2.0f ? 2.0f : r;
+    if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
+    char m[64];
+    if (vod_bridge) return;
+    snprintf(m, sizeof m, "\"playRate\":%.2f,\"audioOutput\":true", (double)rate);
+    call_media_with("setPlayRate", m);
+}
+
+long media_position_ms(void)
+{
+    if (state == MEDIA_IDLE) return -1;
+    if (vod_bridge && !is_live) {
+        if (vod_seek_ms >= 0) return vod_seek_ms;
+        long p = now_pos();
+        return p < 0 ? -1 : p + (long)(vod_base_s * 1000.0);
+    }
+    return now_pos();
+}
+
+long media_duration_ms(void)
+{
+    if (is_live) return -1;
+    if (vod_bridge && bridge_slot >= 0) {
+        double t = bridge__vod_total(bridge_slot);   /* grows with the recording of a stream that is still live */
+        if (t > 0) vod_total_ms = (long)(t * 1000.0);
+    }
+    if (!vod_bridge && dur_ms <= 0 && loaded_url[0]) {
+        double t = bridge__vod_direct_total(loaded_url);
+        if (t > 0) return (long)(t * 1000.0);
+    }
+    return vod_bridge ? vod_total_ms : dur_ms;
+}
+
+/* Through the bridge: the wall clock minus the program date of what plays (media time 0 of the bridge's stream is
+ * its first fragment's EXT-X-PROGRAM-DATE-TIME). [assumption: "currentTime" is the media time of the stream] Direct
+ * playlists and passed-through fMP4: unknown until P37 measures what the TV reports. */
+long media_live_offset_ms(void)
+{
+    if (!is_live || bridge_slot < 0 || state == MEDIA_IDLE) return -1;
+    long pos = now_pos();
+    double pdt0 = bridge__pdt_at_zero(bridge_slot);
+    if (pos < 0 || pdt0 <= 0) return -1;
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    double now = (double)tv.tv_sec + tv.tv_usec / 1e6;
+    double off = (now - (pdt0 + pos / 1000.0)) * 1000.0;
+    return off < 0 ? 0 : (long)off;
+}
+
+long media_buffered_ms(void)
+{
+    if (state == MEDIA_IDLE) return -1;
+    long pos = now_pos();
+    double until = bridge_slot >= 0 ? bridge__ready_until(bridge_slot) : -1;
+    /* the bridge knows its fragments to the ms; otherwise (direct HLS, a recording) what the TV reports */
+    if (pos < 0 || until < 0 || vod_bridge) return range_left_ms;
+    double b = until * 1000.0 - pos;
+    return b < 0 ? 0 : (long)b;
+}
+
+int media_stats(char *out, int n)
+{
+    if (!out || n <= 0) return 0;
+    if (state == MEDIA_IDLE) { out[0] = 0; return 0; }
+    double br = bridge_slot >= 0 ? bridge__bitrate(bridge_slot) : -1;
+    int k = snprintf(out, (size_t)n, "width=%d;height=%d;fps=%.0f;buffer=%ld;dropped=-1;path=%s;%s%.0f%s", video_w,
+                     video_h, video_fps, media_buffered_ms(), bridge_slot >= 0 ? "bridge" : "direct",
+                     br > 0 ? "bitrate=" : "", br > 0 ? br : 0.0, br > 0 ? ";" : "");
+    return k < 0 ? 0 : k >= n ? n - 1 : k;
+}
+
+void media_set_window(Rectf r)
+{
+    window = r;
+    apply_window();
+}
+
+void media_set_volume(int pct)
+{
+    volume = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+    send_volume();
+}
+
+void media_set_muted(int on)
+{
+    if (muted == (on != 0)) return;
+    muted = on != 0;
+    send_volume();
+}
+
+int media_has_picture(void) { return ever_played && media_id[0] && state != MEDIA_IDLE && state != MEDIA_ERROR; }
+void media_stop_but(int slot) { stop_except(slot); }
+
+int media_volume(void) { return volume; }
+
+/* player_live-v4: keeping the last picture between two loads. The measured C3 rule (unload first, then load) leaves
+ * no way to keep it yet; the flag is stored for the P37 experiment (load without unload on the same exported window
+ * once the decoder hand-over is understood). */
+void media_keep_last_frame(int on)
+{
+    keep_last = on != 0;
+    fprintf(stderr, "media: keep last frame %s (not applied on the TV yet, P37)\n", keep_last ? "on" : "off");
+}
+
+/* PC only by contract; the TV build ignores it */
+void media_sim(int what) { (void)what; }
+
+int media_live_seekable(void) { return bridge_slot < 0; }
+
+/* ---- the second video of multiview: a pipeline and an exported window of its own ----
+ * Simpler than the first: live only, no position, no pause. The player stops and starts it. */
+static char media2_id[128];
+static int state2 = MEDIA_IDLE;
+static unsigned generation2;
+static int volume2;
+static Rectf window2;
+
+int media2_supported(void) { return 1; }
+
+/*
+ * The second player has a luna connection of its own: com.webos.media keeps one playing pipeline per client and drops
+ * the first when the same client loads a second (measured on the C3, 2026-12-12). The role every native app gets
+ * allows names below com.webos.media.client. Never an anonymous handle: its load restarts umediaserver.
+ */
+static LSHandle *ls2(void)
+{
+    static LSHandle *h;
+    static int tried;
+    if (tried) return h;
+    tried = 1;
+    char name[64];
+    snprintf(name, sizeof name, "com.webos.media.client.shrugtv%d", (int)getpid());
+    LSError err;
+    LSErrorInit(&err);
+    if (!LSRegister(name, &h, &err) || !LSGmainAttach(h, loop, &err)) {
+        fprintf(stderr, "media2: luna register as %s failed: %s\n", name, err.message ? err.message : "?");
+        LSErrorFree(&err);
+        h = NULL;
+    }
+    return h;
+}
+
+static void call2(const char *method, const char *member, LSFilterFunc cb, void *ctx)
+{
+    if (!media2_id[0]) return;
+    char p[320];
+    snprintf(p, sizeof p, "{\"mediaId\":\"%s\"%s%s}", media2_id, member ? "," : "", member ? member : "");
+    call_on(ls2(), method, p, cb, ctx);
+}
+
+static bool on_event2(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h;
+    if ((unsigned)(uintptr_t)ctx != generation2) return true;
+    const char *p = LSMessageGetPayload(msg);
+    Sj *o = sj_parse(p);
+    if (!o) return true;
+    if (!sj_has(o, "currentTime") && !sj_has(o, "bufferRange")) {
+        int n = (int)strcspn(p, "\r\n");
+        fprintf(stderr, "media2: event %.*s\n", n < 300 ? n : 300, p);
+    }
+    if (sj_has(o, "loadCompleted") || (sj_has(o, "bufferingEnd") && state2 != MEDIA_PLAYING)) {
+        media2_set_volume(volume2);
+        call2("play", NULL, NULL, NULL);
+    }
+    if (sj_has(o, "playing")) state2 = MEDIA_PLAYING;
+    else if (sj_has(o, "error") && strstr(p, "errorCode")) state2 = MEDIA_ERROR;
+    sj_free(o);
+    return true;
+}
+
+static bool on_loaded2(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h;
+    const char *p = LSMessageGetPayload(msg);
+    fprintf(stderr, "media2: load answer %.400s\n", p);
+    Sj *o = sj_parse(p);
+    const char *id = sj_str(o, "mediaId");
+    if ((unsigned)(uintptr_t)ctx != generation2) {
+        /* stopped while it loaded: the pipeline nobody wants any more goes at once */
+        if (id[0]) {
+            char u[200];
+            snprintf(u, sizeof u, "{\"mediaId\":\"%s\"}", id);
+            call_on(ls2(), "unload", u, NULL, NULL);
+        }
+    } else if (!id[0]) {
+        state2 = MEDIA_ERROR;
+    } else {
+        snprintf(media2_id, sizeof media2_id, "%s", id);
+        call2("subscribe", NULL, on_event2, ctx);
+        media2_set_volume(volume2);
+        call2("play", NULL, NULL, NULL);
+    }
+    sj_free(o);
+    return true;
+}
+
+static void apply_window2(void)
+{
+    if (!window2_id[0]) return;
+    SDL_Rect src = { 0, 0, SCREEN_W, SCREEN_H };
+    SDL_Rect dst = { (int)(window2.x + 0.5f), (int)(window2.y + 0.5f), (int)(window2.w + 0.5f), (int)(window2.h + 0.5f) };
+    SDL_webOSSetExportedWindow(window2_id, &src, &dst);
+}
+
+void media2_play(const char *hls_url, Rectf r, int volume_pct)
+{
+    media2_stop();
+    generation2++;
+    window2 = r;
+    volume2 = volume_pct;
+    state2 = MEDIA_LOADING;
+    if (!window2_id[0]) {
+        const char *id = SDL_webOSCreateExportedWindow(0);
+        if (!id || !id[0] || !strcmp(id, window_id)) {
+            fprintf(stderr, "media2: no second video window\n");
+            state2 = MEDIA_ERROR;
+            return;
+        }
+        snprintf(window2_id, sizeof window2_id, "%s", id);
+        fprintf(stderr, "media2: exported window %s\n", window2_id);
+    }
+    apply_window2();
+    slot2 = bridge__slot_of(hls_url);
+    static char uri[4400], payload[5000];
+    sj_escape(hls_url, uri, sizeof uri);
+    snprintf(payload, sizeof payload,
+             "{\"uri\":\"%s\",\"type\":\"media\",\"payload\":{\"option\":{\"appId\":\"%s\",\"windowId\":\"%s\","
+             "\"mediaTransportType\":\"%s\",\"avSink\":{\"videoSink\":{\"type\":\"sub_video\"},\"audioSink\":{\"type\":\"mixing_sound\"}}}}}",
+             uri, app, window2_id, pl_is_file_url(hls_url) ? "URI" : "HLS");
+    call_on(ls2(), "load", payload, on_loaded2, (void *)(uintptr_t)generation2);
+}
+
+void media2_stop(void)
+{
+    if (media2_id[0]) call2("unload", NULL, NULL, NULL);
+    media2_id[0] = 0;
+    generation2++;
+    state2 = MEDIA_IDLE;
+    if (slot2 >= 0) bridge_halt(slot2);
+    slot2 = -1;
+}
+
+int media2_state(void) { return state2; }
+
+void media2_set_window(Rectf r)
+{
+    window2 = r;
+    apply_window2();
+}
+
+void media2_set_volume(int pct)
+{
+    volume2 = pct;
+    char m[32];
+    snprintf(m, sizeof m, "\"volume\":%d", pct);
+    call2("setVolume", m, on_answer, "setVolume2");
+}

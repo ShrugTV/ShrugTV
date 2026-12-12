@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P12 (overlays). Values other than English and German: Android's android.R.string.ok
+     from memory of AOSP, review (docs/arch/P12.md). -->
+<resources>
+    <!-- the guide dialog's button: android.R.string.ok of the system (settings.md 4.6) -->
+    <string name="webos_dialog_ok">OK</string>
+</resources>

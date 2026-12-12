@@ -1,0 +1,29 @@
+# pref_custom_skins texts and what CustomSkins.parse (Gson 2.x) makes of them: "<n> <json>", n = entries kept.
+# Written by hand from CustomSkins.kt L52-L75 and Gson's JsonElement rules (getAsString, getAsJsonObject), 2026-12-01.
+# Android's own JSON (Gson toString of List<CustomSkin>):
+2 [{"id":"custom_a1","name":"Mein Abend","base":"nord","values":{"pref_theme_accent":"#FF7A45","pref_theme_corners":"0"}},{"id":"custom_min3kao0","name":"Teal Dracula","base":"dracula","values":{"pref_theme_accent":"#00B8A9","pref_theme_glass":"0"}}]
+# blank, broken, not an array
+0 
+0 not json
+0 {"id":"custom_a","name":"x"}
+0 [{"id":"custom_a","name":"x"}
+# a bad id or an empty name drops the entry, the rest stays
+1 [{"id":"evil","name":"x","base":"nord"},{"id":"custom_b","name":"B"}]
+1 [{"id":"custom_c","name":"   "},{"id":"custom_d","name":"D","base":"nowhere","values":{}}]
+1 [{"name":"no id"},{"id":"custom_e","name":"E"}]
+# Gson throws -> the whole list is empty: a non-object entry, a null id/name/base, values that are no object
+0 [{"id":"custom_f","name":"F"},5]
+0 [{"id":"custom_g","name":"G"},{"id":null,"name":"x"}]
+0 [{"id":"custom_h","name":null}]
+0 [{"id":"custom_i","name":"I","base":null}]
+0 [{"id":"custom_j","name":"J","values":[]}]
+0 [{"id":"custom_k","name":"K","values":null}]
+0 [{"id":{"x":1},"name":"K"}]
+# getAsString of a one-element array or a number works
+1 [{"id":["custom_l"],"name":"L"}]
+0 [{"id":"custom_m","name":["a","b"]}]
+1 [{"id":"custom_n","name":12}]
+# a bad id is checked before the name: its null name does not throw
+1 [{"id":"evil","name":null},{"id":"custom_o","name":"O"}]
+# at most 10 entries
+10 [{"id":"custom_1","name":"1"},{"id":"custom_2","name":"2"},{"id":"custom_3","name":"3"},{"id":"custom_4","name":"4"},{"id":"custom_5","name":"5"},{"id":"custom_6","name":"6"},{"id":"custom_7","name":"7"},{"id":"custom_8","name":"8"},{"id":"custom_9","name":"9"},{"id":"custom_10","name":"10"},{"id":"custom_11","name":"11"}]

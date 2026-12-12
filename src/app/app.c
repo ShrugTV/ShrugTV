@@ -1,0 +1,972 @@
+/*
+ * The kernel loop (docs/arch/ARCHITECTURE.md 3): boot, the frame scheduler, timers, the cross-thread post/event bus,
+ * lifecycle and the perf counters. The screen is drawn only when something asked for it (app_dirty, app_dirty_at,
+ * app_animating, a screen's tick, a testdrive shot); while nothing moves the loop sleeps until the next deadline,
+ * at most 1000 ms, so an idle screen costs 0 frames (the 109 % CPU lesson of 0.6.x, theme-G19).
+ */
+#include "app.h"
+#include "anim.h"
+#include "clock.h"
+#include "events.h"
+#include "focus.h"
+#include "fsutil.h"
+#include "gfx.h"
+#include "img.h"
+#include "jobs.h"
+#include "keys.h"
+#include "log.h"
+#include "media.h"
+#include "net.h"
+#include "playstart.h"
+#include "preview.h"
+#include "prefs.h"
+#include "reg.h"
+#include "scr.h"
+#include "store.h"
+#include "text.h"
+#include "toast.h"
+#ifdef SHRUG_DESKTOP
+#include "testdrive.h"
+#endif
+
+#include <SDL2/SDL_image.h>
+#include <SDL2/SDL_ttf.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <unistd.h>
+#include <time.h>
+#endif
+
+#define APP_ID "com.shrug.shrugtv.webos"
+#ifndef SHRUG_VERSION
+#define SHRUG_VERSION "3.0.0"
+#endif
+#define MAX_SLEEP_MS 1000
+#define MEDIA_POLL_MS 100   /* loop wake-up while a medium is open (Luna answers do not wake it) */
+#define TIMERS 64
+#define LISTENERS 128
+
+static SDL_threadID main_tid;
+static SDL_Renderer *renderer;
+static Uint32 now_cached;
+static int quitting, dirty, in_draw, anim_req, animating;
+static Uint32 dirty_at;            /* 0 = none */
+static Uint32 wake_event;          /* SDL user event type that only wakes the loop */
+static int foreground = 1;
+static Uint32 hidden_since;
+
+static PerfStats perf;
+static SDL_SpinLock perf_lock;
+
+/* ---- small helpers ---- */
+
+static int due(Uint32 now, Uint32 t) { return (Sint32)(now - t) >= 0; }
+
+static void wake(void)
+{
+    if (!wake_event || !SDL_WasInit(SDL_INIT_EVENTS)) return;
+    SDL_Event e;
+    memset(&e, 0, sizeof e);
+    e.type = wake_event;
+    SDL_PushEvent(&e);
+}
+
+/* ---- paths, version ---- */
+
+const char *app_data_dir(void)
+{
+    static char dir[700];
+    if (dir[0]) return dir;
+#ifdef SHRUG_DESKTOP
+    /* Test runs may use their own folder (cr_P00a.md 3), so they never touch the developer's sign-in */
+    const char *env = getenv("SHRUG_DATA_DIR");
+    if (env && *env) {
+        size_t n = strlen(env);
+        snprintf(dir, sizeof dir, "%s%s", env, env[n - 1] == '/' || env[n - 1] == '\\' ? "" : "/");
+        return dir;
+    }
+    char *p = SDL_GetPrefPath("ShrugTV", "shrugtv-webos");
+    snprintf(dir, sizeof dir, "%s", p ? p : "./");
+    SDL_free(p);
+#else
+    /* In the TV's jail HOME is the app's own folder; SDL's pref path below it is not created there */
+    snprintf(dir, sizeof dir, "%s/", getenv("HOME") ? getenv("HOME") : ".");
+#endif
+    return dir;
+}
+
+const char *app_asset_dir(void)
+{
+    static char dir[700];
+    if (dir[0]) return dir;
+#ifdef SHRUG_ANDROID
+    /* SDL_RWFromFile takes a relative path from the APK, not from the folder android_main.c extracted the assets to
+     * and runs in: an absolute path */
+    char cwd[600];
+    snprintf(dir, sizeof dir, "%s/assets/", getcwd(cwd, sizeof cwd) ? cwd : ".");
+    return dir;
+#endif
+    char *base = SDL_GetBasePath();
+    snprintf(dir, sizeof dir, "%sassets/", base ? base : "./");
+    SDL_free(base);
+    return dir;
+}
+
+const char *app_version(void) { return SHRUG_VERSION; }
+
+int app_is_tv(void)
+{
+#ifdef SHRUG_DESKTOP
+    return 0;
+#else
+    return 1;
+#endif
+}
+
+void app_quit(void)
+{
+    quitting = 1;
+    wake();
+}
+
+Uint32 app_now(void) { return now_cached ? now_cached : now_ms(); }
+
+/* ---- frames ---- */
+
+void app_dirty(void) { dirty = 1; }
+
+void app_dirty_at(Uint32 when_ms)
+{
+    if (!dirty_at || (Sint32)(when_ms - dirty_at) < 0) dirty_at = when_ms ? when_ms : 1;
+}
+
+void app_animating(void) { anim_req = 1; }
+int  app_in_draw(void) { return in_draw; }
+
+/* ---- timers ---- */
+
+static struct { AppTimer id; Uint32 at, period; void (*fn)(void *); void *ud; } timers[TIMERS];
+static AppTimer next_timer_id;
+
+static AppTimer add_timer(Uint32 delay, Uint32 period, void (*fn)(void *), void *ud)
+{
+    ASSERT_MAIN();
+    for (int i = 0; i < TIMERS; i++) {
+        if (timers[i].id) continue;
+        if (++next_timer_id <= 0) next_timer_id = 1;
+        timers[i].id = next_timer_id;
+        timers[i].at = app_now() + delay;
+        timers[i].period = period;
+        timers[i].fn = fn;
+        timers[i].ud = ud;
+        return timers[i].id;
+    }
+    fprintf(stderr, "app: no free timer\n");
+    return 0;
+}
+
+AppTimer app_timer(Uint32 delay_ms, void (*fn)(void *ud), void *ud) { return add_timer(delay_ms, 0, fn, ud); }
+AppTimer app_every(Uint32 period_ms, void (*fn)(void *ud), void *ud)
+{
+    return add_timer(period_ms, period_ms ? period_ms : 1, fn, ud);
+}
+
+void app_timer_cancel(AppTimer t)
+{
+    for (int i = 0; t && i < TIMERS; i++)
+        if (timers[i].id == t) timers[i].id = 0;
+}
+
+static void run_timers(Uint32 now)
+{
+    for (int i = 0; i < TIMERS; i++) {
+        if (!timers[i].id || !due(now, timers[i].at)) continue;
+        AppTimer id = timers[i].id;
+        void (*fn)(void *) = timers[i].fn;
+        void *ud = timers[i].ud;
+        if (timers[i].period) timers[i].at = now + timers[i].period;
+        else timers[i].id = 0;
+        fn(ud);
+        (void)id;
+    }
+}
+
+/* Milliseconds until the earliest timer or dirty_at, capped */
+static Uint32 next_deadline(Uint32 now, Uint32 cap)
+{
+    Uint32 best = cap;
+    for (int i = 0; i < TIMERS; i++) {
+        if (!timers[i].id) continue;
+        Sint32 d = (Sint32)(timers[i].at - now);
+        if (d <= 0) return 0;
+        if ((Uint32)d < best) best = (Uint32)d;
+    }
+    if (dirty_at) {
+        Sint32 d = (Sint32)(dirty_at - now);
+        if (d <= 0) return 0;
+        if ((Uint32)d < best) best = (Uint32)d;
+    }
+    return best;
+}
+
+/* ---- cross-thread: posts, sync calls, events ---- */
+
+typedef struct Post {
+    struct Post *next;
+    void (*fn)(void *);
+    void *ud;
+    /* app_call_sync */
+    SDL_sem *done;
+    int abandoned, ran;
+    /* app_emit */
+    int ev, a;
+    void *data;
+    void (*free_fn)(void *);
+    int is_event;
+} Post;
+
+static SDL_mutex *post_lock;
+static Post *post_head, *post_tail;
+
+static void enqueue(Post *p)
+{
+    SDL_LockMutex(post_lock);
+    if (post_tail) post_tail->next = p;
+    else post_head = p;
+    post_tail = p;
+    SDL_UnlockMutex(post_lock);
+    wake();
+}
+
+void app_post(void (*fn)(void *ud), void *ud)
+{
+    Post *p = calloc(1, sizeof *p);
+    if (!p) return;
+    p->fn = fn;
+    p->ud = ud;
+    enqueue(p);
+}
+
+int app_call_sync(void (*fn)(void *ud), void *ud, Uint32 timeout_ms)
+{
+    if (app_is_main_thread() || !post_lock) return -1;
+    Post *p = calloc(1, sizeof *p);
+    if (!p) return -1;
+    p->fn = fn;
+    p->ud = ud;
+    p->done = SDL_CreateSemaphore(0);
+    if (!p->done) { free(p); return -1; }
+    enqueue(p);
+    int rc = SDL_SemWaitTimeout(p->done, timeout_ms);
+    SDL_LockMutex(post_lock);
+    int ran = p->ran;
+    if (rc != 0 && !ran) p->abandoned = 1;   /* the main thread frees it and skips fn */
+    SDL_UnlockMutex(post_lock);
+    if (rc != 0 && !ran) return -1;
+    SDL_DestroySemaphore(p->done);
+    free(p);
+    return 0;
+}
+
+static struct { int handle, ev; AppListener fn; void *ud; } listeners[LISTENERS];
+static int next_listener;
+
+int app_listen(int ev, AppListener fn, void *ud)
+{
+    ASSERT_MAIN();
+    for (int i = 0; i < LISTENERS; i++) {
+        if (listeners[i].handle) continue;
+        listeners[i].handle = ++next_listener;
+        listeners[i].ev = ev;
+        listeners[i].fn = fn;
+        listeners[i].ud = ud;
+        return listeners[i].handle;
+    }
+    return 0;
+}
+
+void app_unlisten(int handle)
+{
+    for (int i = 0; handle && i < LISTENERS; i++)
+        if (listeners[i].handle == handle) listeners[i].handle = 0;
+}
+
+void app_emit(int ev, int a, void *data, void (*free_fn)(void *))
+{
+    Post *p = calloc(1, sizeof *p);
+    if (!p) { if (free_fn) free_fn(data); return; }
+    p->is_event = 1;
+    p->ev = ev;
+    p->a = a;
+    p->data = data;
+    p->free_fn = free_fn;
+    enqueue(p);
+}
+
+/* Cold start stages in the log, from the start of app_run: "boot <ms> ms: <stage>" */
+static Uint64 boot_t0;
+static int boot_first_frame = 1, boot_home_ready = 1;
+
+static void boot_mark(const char *stage)
+{
+    Uint64 d = SDL_GetPerformanceCounter() - boot_t0;
+    fprintf(stderr, "boot %u ms: %s\n", (unsigned)(d * 1000 / SDL_GetPerformanceFrequency()), stage);
+}
+
+/* "Page ready" in the log: a screen that comes on top has its content once no JP_VISIBLE
+ * job of its own (group = Screen.gen) is queued or running - jobs of other screens and reloads behind a shown list
+ * (JP_BACKGROUND) do not count; before #521 every JP_VISIBLE job counted, so "page player ready" measured what home
+ * still loaded - and is ready once no picture of the last drawn frame is loading either. Looked at after each frame
+ * and in each idle pass: "page <name> content <ms> ms (jobs <max>)", then "page <name> ready <ms> ms (jobs <max>,
+ * images <max>)", measured from enter (or from coming back on top); after PAGE_GIVE_UP_MS it logs what is still open
+ * and stops watching. */
+enum { PAGE_GIVE_UP_MS = 20000, PAGE_POLL_MS = 20 };
+static struct {
+    unsigned gen;
+    int watching, content;
+    Uint32 t0;
+    Uint64 frame0;
+    int max_jobs, max_imgs;
+    const char *name;
+} page;
+
+/* Frames per page: when another screen comes on top, the one before gets
+ * "frames <name>: <n>, draw avg/max <us>, present avg/max <us>, calls avg <n>". draw = CPU time of the draw pass,
+ * present = SDL_RenderPresent (on the TV the GPU work and the wait for it land there). */
+static struct { Uint32 n, draw_max, present_max, chained, late, heavy, texts; Uint64 draw_sum, present_sum, calls_sum; } fstat;
+
+static void fstat_add(Uint32 draw_us, Uint32 present_us, Uint32 calls)
+{
+    fstat.n++;
+    fstat.draw_sum += draw_us;
+    fstat.present_sum += present_us;
+    fstat.calls_sum += calls;
+    if (draw_us > fstat.draw_max) fstat.draw_max = draw_us;
+    if (present_us > fstat.present_max) fstat.present_max = present_us;
+}
+
+/* A late frame: drawn right after the one before (gap under 4 ms: an animation or a scroll) and shown more than SLOW_US
+ * after it, so at least one vsync was missed. Logs "slow frame <page>: step <us> draw <us> present <us>, gap <ms>,
+ * uploads <n> (<KB>), textures <n>, texts <n>, glyphs <n>, decodes <n>, calls <n>", at most SLOW_MAX lines per page,
+ * and "frames <page>: <late> late of <n> in a row, <heavy> heavy of <m> after a pause" when the page goes; heavy =
+ * the first frame after a pause (a key press) with draw + present over SLOW_US; texts = text textures composed inside
+ * draw passes (a warm pass composes them after the frame instead). draw +
+ * present alone
+ * says little on the TV: the wait for the free buffer lands in the first render target switch or in present. */
+enum { SLOW_US = 22000, SLOW_MAX = 12 };
+static Uint32 slow_logged;
+
+static void fstat_flush(const char *name)
+{
+    slow_logged = 0;
+    if (fstat.n)
+        fprintf(stderr, "frames %s: %u, draw avg %u max %u us, present avg %u max %u us, calls avg %u\n", name ? name : "?",
+                (unsigned)fstat.n, (unsigned)(fstat.draw_sum / fstat.n), (unsigned)fstat.draw_max,
+                (unsigned)(fstat.present_sum / fstat.n), (unsigned)fstat.present_max, (unsigned)(fstat.calls_sum / fstat.n));
+    if (fstat.n)
+        fprintf(stderr, "frames %s: %u late of %u in a row, %u heavy of %u after a pause, %u texts composed while drawing\n",
+                name ? name : "?", (unsigned)fstat.late, (unsigned)fstat.chained, (unsigned)fstat.heavy,
+                (unsigned)(fstat.n - fstat.chained), (unsigned)fstat.texts);
+    memset(&fstat, 0, sizeof fstat);
+}
+
+static void page_watch(Uint32 now, int drawn)
+{
+    Screen *top = nav_top();
+    if (!top) return;
+    if (top->gen != page.gen) {
+        if (page.gen) fstat_flush(page.name);
+        int fresh = (Uint32)(now - top->entered_at) < 200;
+        page.gen = top->gen;
+        page.watching = 1;
+        page.content = 0;
+        page.t0 = fresh ? top->entered_at : now;
+        /* called right after a frame: that frame already showed the new screen and asked for its pictures */
+        page.frame0 = drawn ? perf.frames - 1 : perf.frames;
+        page.max_jobs = page.max_imgs = 0;
+        page.name = top->def && top->def->name ? top->def->name : "?";
+    }
+    if (!page.watching || perf.frames <= page.frame0) return;
+    int jobs = jobs_group_pending(top->gen, JP_VISIBLE);
+    int imgs = img_waiting();
+    if (jobs > page.max_jobs) page.max_jobs = jobs;
+    if (imgs > page.max_imgs) page.max_imgs = imgs;
+    Uint32 ms = now - page.t0;
+    if (!jobs && !page.content) {
+        fprintf(stderr, "page %s content %u ms (jobs %d)\n", page.name, (unsigned)ms, page.max_jobs);
+        page.content = 1;
+    }
+    if (!jobs && !imgs) {
+        fprintf(stderr, "page %s ready %u ms (jobs %d, images %d)\n", page.name, (unsigned)ms, page.max_jobs, page.max_imgs);
+        page.watching = 0;
+    } else if (ms >= PAGE_GIVE_UP_MS) {
+        fprintf(stderr, "page %s not ready after %u ms (jobs %d, images %d open)\n", page.name, (unsigned)ms, jobs, imgs);
+        page.watching = 0;
+    }
+}
+
+static void run_posts(void)
+{
+    /* Only what was queued before this pass: a post that posts again runs in the next pass */
+    SDL_LockMutex(post_lock);
+    Post *p = post_head;
+    post_head = post_tail = NULL;
+    SDL_UnlockMutex(post_lock);
+    while (p) {
+        Post *next = p->next;
+        if (p->is_event) {
+            if (p->ev == EV_HOME_READY && boot_home_ready) { boot_home_ready = 0; boot_mark("home ready"); }
+            for (int i = 0; i < LISTENERS; i++)
+                if (listeners[i].handle && listeners[i].ev == p->ev) listeners[i].fn(p->ev, p->a, p->data, listeners[i].ud);
+            nav_broadcast(p->ev, p->a, p->data);
+            if (p->free_fn) p->free_fn(p->data);
+            free(p);
+        } else if (p->done) {
+            SDL_LockMutex(post_lock);
+            int skip = p->abandoned;
+            SDL_UnlockMutex(post_lock);
+            if (skip) {
+                SDL_DestroySemaphore(p->done);
+                free(p);
+            } else {
+                p->fn(p->ud);
+                SDL_LockMutex(post_lock);
+                p->ran = 1;
+                int late = p->abandoned;
+                SDL_UnlockMutex(post_lock);
+                if (late) { SDL_DestroySemaphore(p->done); free(p); }
+                else SDL_SemPost(p->done);   /* the caller frees it */
+            }
+        } else {
+            if (p->fn) p->fn(p->ud);
+            free(p);
+        }
+        p = next;
+    }
+}
+
+/* ---- lifecycle ---- */
+
+int    app_foreground(void) { return foreground; }
+Uint32 app_background_since(void) { return foreground ? 0 : hidden_since; }
+
+static void set_foreground(int on)
+{
+    if (on == foreground) return;
+    foreground = on;
+    hidden_since = on ? 0 : app_now();
+    app_emit(EV_FOREGROUND, on, NULL, NULL);
+    app_dirty();
+}
+
+void app_restart_ui(void)
+{
+    ASSERT_MAIN();
+    while (nav_depth() > 0) nav_pop();
+    nav_go(NAV_HOME, NULL);
+}
+
+/* ---- threads ---- */
+
+int app_is_main_thread(void) { return main_tid && SDL_ThreadID() == main_tid; }
+
+void app_thread_violation(const char *file, int line)
+{
+    fprintf(stderr, "app: main-thread-only call from another thread at %s:%d\n", file, line);
+    fflush(stderr);
+#ifdef SHRUG_DESKTOP
+    abort();
+#endif
+}
+
+/* ---- perf ---- */
+
+/* Resident memory for the stats overlay and the debug page; was never filled, so they showed 0 MB */
+static void sample_rss(void)
+{
+    static Uint32 at;
+    Uint32 now = SDL_GetTicks();
+    if (at && now - at < 1000) return;
+    at = now;
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc;
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) perf.rss_bytes = pmc.WorkingSetSize;
+#else
+    FILE *f = fopen("/proc/self/statm", "r");
+    if (!f) return;
+    unsigned long size = 0, resident = 0;
+    if (fscanf(f, "%lu %lu", &size, &resident) == 2) perf.rss_bytes = (size_t)resident * (size_t)sysconf(_SC_PAGESIZE);
+    fclose(f);
+#endif
+}
+
+const PerfStats *app_perf(void)
+{
+    sample_rss();
+    return &perf;
+}
+PerfStats *app_perf_mut(void) { return &perf; }
+
+void app_perf_add(Uint64 *counter, Uint64 n)
+{
+    SDL_AtomicLock(&perf_lock);
+    *counter += n;
+    SDL_AtomicUnlock(&perf_lock);
+}
+
+void app_perf_reset(void)
+{
+    SDL_AtomicLock(&perf_lock);
+    memset(&perf, 0, sizeof perf);
+    SDL_AtomicUnlock(&perf_lock);
+}
+
+/* ---- the loop ---- */
+
+/* A hang outside the draw pass: "slow frame" only sees draw and present, so a step of the loop
+ * that blocks the main thread (a pump, a timer, a post) was invisible - the splash then closes late without a trace.
+ * "stall <step>: <ms> ms at boot <ms> ms", at most STALL_MAX lines a run. */
+enum { STALL_MS = 50, STALL_MAX = 40 };
+static unsigned stalls;
+
+static void stall_check(Uint64 *t, const char *step)
+{
+    Uint64 now = SDL_GetPerformanceCounter(), fq = SDL_GetPerformanceFrequency();
+    Uint32 ms = (Uint32)((now - *t) * 1000 / fq);
+    if (ms >= STALL_MS && stalls < STALL_MAX) {
+        stalls++;
+        fprintf(stderr, "stall %s: %u ms at boot %u ms\n", step, (unsigned)ms, (unsigned)((now - boot_t0) * 1000 / fq));
+    }
+    *t = now;
+}
+
+static void handle_event(const SDL_Event *e)
+{
+    switch (e->type) {
+    case SDL_QUIT: quitting = 1; break;
+    case SDL_KEYDOWN: case SDL_KEYUP: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
+    case SDL_MOUSEMOTION:
+        keys_feed_sdl(e);
+        break;
+    case SDL_TEXTINPUT: nav_text(e->text.text); break;
+    case SDL_WINDOWEVENT:
+        if (e->window.event == SDL_WINDOWEVENT_HIDDEN || e->window.event == SDL_WINDOWEVENT_MINIMIZED) set_foreground(0);
+        else if (e->window.event == SDL_WINDOWEVENT_SHOWN || e->window.event == SDL_WINDOWEVENT_RESTORED) set_foreground(1);
+        app_dirty();
+        break;
+    case SDL_APP_WILLENTERBACKGROUND: set_foreground(0); break;
+    case SDL_APP_DIDENTERFOREGROUND: set_foreground(1); break;
+    case SDL_RENDER_TARGETS_RESET: case SDL_RENDER_DEVICE_RESET: app_dirty(); break;
+    default: break;
+    }
+}
+
+static void draw_frame(void)
+{
+    static Uint64 last_present;
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    PerfStats before = perf;
+    in_draw = 1;
+    gfx_begin_frame();
+    nav_draw();
+    toast_draw();
+    gfx_end_frame();
+    in_draw = 0;
+    Uint32 us = (Uint32)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
+    perf.last_frame_us = us;
+    if (us > perf.max_frame_us) perf.max_frame_us = us;
+#ifdef SHRUG_DESKTOP
+    td_after_draw(renderer);
+#endif
+    Uint64 tp = SDL_GetPerformanceCounter();
+    SDL_RenderPresent(renderer);
+    Uint64 tend = SDL_GetPerformanceCounter();
+    Uint32 pus = (Uint32)((tend - tp) * 1000000 / SDL_GetPerformanceFrequency());
+    fstat_add(us, pus, perf.frame_draw_calls);
+    Uint64 fq = SDL_GetPerformanceFrequency();
+    Uint32 gap_us = last_present ? (Uint32)((t0 - last_present) * 1000000 / fq) : 1000000;
+    Uint32 step_us = last_present ? (Uint32)((tend - last_present) * 1000000 / fq) : 0;
+    int chained = gap_us < 4000;     /* drawn right after the frame before: an animation or a scroll */
+    if (chained) fstat.chained++;
+    fstat.texts += (Uint32)(perf.text_renders - before.text_renders);
+    /* after a pause nothing waits for a vsync before the draw: a draw + present over SLOW_US is work alone, the first
+     * frame after a key press shows that late */
+    int heavy = !chained && us + pus > SLOW_US;
+    if (heavy) fstat.heavy++;
+    int late = chained && step_us > SLOW_US;
+    if (late) fstat.late++;
+    late |= heavy;
+    if (late && slow_logged < SLOW_MAX) {
+        slow_logged++;
+        Screen *top = nav_top();
+        fprintf(stderr, "slow frame %s: step %u draw %u present %u us, gap %u ms, uploads %u (%u KB), textures %u, texts %u, "
+                "glyphs %u, decodes %u, calls %u\n", top && top->def ? top->def->name : "?", (unsigned)step_us, (unsigned)us, (unsigned)pus,
+                last_present ? (unsigned)((t0 - last_present) * 1000 / SDL_GetPerformanceFrequency()) : 0,
+                (unsigned)(perf.tex_uploads - before.tex_uploads),
+                (unsigned)((perf.tex_upload_bytes - before.tex_upload_bytes) / 1024),
+                (unsigned)(perf.tex_creations - before.tex_creations),
+                (unsigned)(perf.text_renders - before.text_renders),
+                (unsigned)(perf.glyph_renders - before.glyph_renders),
+                (unsigned)(perf.img_decodes - before.img_decodes), (unsigned)perf.frame_draw_calls);
+    }
+    last_present = tend;
+    perf.frames++;
+    if (boot_first_frame) { boot_first_frame = 0; boot_mark("first frame"); }
+    text_trim();
+    /* a frame of the splash alone must not forget the focus of home below: its button grew in again with every warm
+     * pass, and that kept the hidden home drawing 20 times a second until the splash went */
+    if (!nav_cover_only()) focus_gc();
+}
+
+static void loop(void)
+{
+    while (!quitting) {
+        Uint32 now = now_ms();
+        Uint32 timeout = dirty || animating ? 0 : next_deadline(now, MAX_SLEEP_MS);
+        /* The TV's media answers (load, loadCompleted, playing) arrive in media_pump, and nothing wakes the loop for
+         * them: while a stream loads, look every 10 ms instead of sleeping up to a second */
+        if (timeout > 10 && media_state() == MEDIA_LOADING) timeout = 10;
+        /* With a medium open the answers go on (endOfStream, bufferingStart, error, currentTime): at most 100 ms late
+         * instead of waiting for the next 1 s timer when the picture rests (point 7) */
+        else if (timeout > MEDIA_POLL_MS && media_state() != MEDIA_IDLE) timeout = MEDIA_POLL_MS;
+        /* a page being watched: look often enough that its "ready" time is right to about a frame */
+        if (page.watching && timeout > PAGE_POLL_MS) timeout = PAGE_POLL_MS;
+#ifdef SHRUG_DESKTOP
+        /* a script steps on wall time (wait, key timing): look at it often, draw only when asked */
+        if (td_active() && timeout > 10) timeout = 10;
+#endif
+        SDL_Event e;
+        int have = timeout ? SDL_WaitEventTimeout(&e, (int)timeout) : SDL_PollEvent(&e);
+        perf.loops++;
+        now_cached = now = now_ms();
+        Uint64 st = SDL_GetPerformanceCounter();
+        while (have) {
+            handle_event(&e);
+            have = SDL_PollEvent(&e);
+        }
+        stall_check(&st, "events");
+#ifdef SHRUG_DESKTOP
+        if (td_active()) {
+            int q = 0;
+            td_step(&q);
+            if (q) quitting = 1;
+        }
+        st = SDL_GetPerformanceCounter();   /* a script's own steps (shots, waits) are not the app's */
+#endif
+        run_posts();
+        stall_check(&st, "posts");
+        jobs_pump();
+        stall_check(&st, "jobs_pump");
+        img_pump();
+        stall_check(&st, "img_pump");
+        media_pump();
+        stall_check(&st, "media_pump");
+        run_timers(now);
+        stall_check(&st, "timers");
+        keys_tick(now);
+        if (nav_tick(now)) dirty = 1;
+        stall_check(&st, "screen ticks");
+        if (toast_tick(now)) dirty = 1;
+        if (ps_tick(now)) dirty = 1;
+        if (preview_tick(now)) dirty = 1;
+        stall_check(&st, "toast, playstart");
+        if (dirty_at && due(now, dirty_at)) { dirty = 1; dirty_at = 0; }
+        if (!nav_depth()) quitting = 1;   /* the last screen closed: like Android finishing the activity */
+        int want = dirty || animating;
+#ifdef SHRUG_DESKTOP
+        if (td_wants_frame()) want = 1;
+#endif
+        if (!want || quitting) {
+            page_watch(now, 0);
+            continue;
+        }
+        dirty = 0;
+        anim_req = 0;
+        draw_frame();
+        animating = anim_req || anim_active();
+        page_watch(now_ms(), 1);
+    }
+}
+
+static void boot_inits(void)
+{
+    for (int i = 0; i < reg_n_inits; i++) {
+        if (reg_inits[i].fn() != 0) {
+            fprintf(stderr, "app: init %s failed\n", reg_inits[i].name);
+            exit(1);
+        }
+    }
+}
+
+/* ---- boot ----
+ * Plain data the first frames need, read by a thread while media, window and renderer come up (about 60-80 ms on the
+ * C3): the Inter fonts (fonts.c), the emoji index (emoji.c) and, only into the system's file cache, the saved home
+ * screen and the logo. No SDL object is made there. Declared here: text.h is P04's contract. */
+void fonts_preload(void);
+void emoji_preload(void);
+
+static void read_ahead(const char *path)
+{
+    SDL_RWops *rw = SDL_RWFromFile(path, "rb");
+    if (!rw) return;
+    static char buf[64 * 1024];
+    while (SDL_RWread(rw, buf, 1, sizeof buf) == sizeof buf) {}
+    SDL_RWclose(rw);
+}
+
+static int boot_preload(void *ud)
+{
+    (void)ud;
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    char p[800];
+    snprintf(p, sizeof p, "%sicons/shrugtv_logo_320.png", app_asset_dir());   /* the splash's logo (icons.c) */
+    read_ahead(p);
+    snprintf(p, sizeof p, "%shome.bin", app_data_dir());                     /* the saved home screen (store.c) */
+    read_ahead(p);
+    fonts_preload();
+    emoji_preload();
+    fprintf(stderr, "boot: preload thread done in %u ms\n",
+            (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000 / SDL_GetPerformanceFrequency()));
+    return 0;
+}
+
+/* Milliseconds from the process start to now, -1 when unknown: the loader and the C runtime before app_run (TV:
+ * /proc/self/stat starttime against /proc/uptime, 10 ms steps) */
+static long since_process_start(void)
+{
+#ifdef _WIN32
+    FILETIME c, x, k, u, now;
+    if (!GetProcessTimes(GetCurrentProcess(), &c, &x, &k, &u)) return -1;
+    GetSystemTimeAsFileTime(&now);
+    ULARGE_INTEGER a, b;
+    a.LowPart = c.dwLowDateTime; a.HighPart = c.dwHighDateTime;
+    b.LowPart = now.dwLowDateTime; b.HighPart = now.dwHighDateTime;
+    return b.QuadPart >= a.QuadPart ? (long)((b.QuadPart - a.QuadPart) / 10000) : -1;
+#else
+    char buf[1024];
+    FILE *f = fopen("/proc/self/stat", "r");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    char *p = strrchr(buf, ')');          /* comm may hold spaces: count the fields after it */
+    if (!p) return -1;
+    unsigned long long start = 0;
+    int field = 2;
+    for (p++; *p && field < 22; p++)
+        if (*p == ' ') {
+            field++;
+            if (field == 22) start = strtoull(p + 1, NULL, 10);
+        }
+    if (field != 22) return -1;
+    double up = 0;
+    f = fopen("/proc/uptime", "r");
+    if (!f) return -1;
+    int ok = fscanf(f, "%lf", &up) == 1;
+    fclose(f);
+    long hz = sysconf(_SC_CLK_TCK);
+    if (!ok || hz <= 0) return -1;
+    double ms = up * 1000.0 - (double)start * 1000.0 / (double)hz;
+    return ms < 0 ? 0 : (long)ms;
+#endif
+}
+
+/* argv[1] of app_run: the launch parameters webOS hands a native app (cr_P16.md 2; P37 measures the TV side) */
+static const char *launch_params;
+
+const char *app_launch_params(void) { return launch_params; }
+
+/* ---- relaunch ----
+ * Registered with the system (media_webos.c), the app is no longer killed on a new launch, but the system does not
+ * bring its window back either: it stays behind the launcher (measured on the C3, 2026-12-11). The app raises itself. */
+static SDL_Window *app_win;
+
+static void raise_on_launch(int ev, int a, void *data, void *ud)
+{
+    (void)ev; (void)a; (void)data; (void)ud;
+    if (!app_win) return;
+    SDL_ShowWindow(app_win);
+    SDL_RestoreWindow(app_win);
+    SDL_RaiseWindow(app_win);
+    fprintf(stderr, "lifecycle: window raised\n");
+}
+
+/* ---- quit watchdog ----
+ * The way out after the loop logs each step with its time; a step that takes over QUIT_LIMIT_MS ends the process
+ * hard with its name in the log, so a stuck shutdown never keeps the app (or a test drive) alive. */
+enum { QUIT_LIMIT_MS = 8000 };
+static const char *volatile quit_at;
+static volatile Uint32 quit_since, quit_t0;
+
+static int quit_watch(void *ud)
+{
+    (void)ud;
+    for (;;) {
+        SDL_Delay(100);
+        const char *at = quit_at;
+        if (!at) return 0;
+        if (SDL_GetTicks() - quit_since > QUIT_LIMIT_MS) {
+            fprintf(stderr, "quit: stuck in %s for %u ms, ending hard\n", at, (unsigned)(SDL_GetTicks() - quit_since));
+            fflush(stderr);
+            _Exit(3);
+        }
+    }
+}
+
+static void quit_step(const char *name)
+{
+    Uint32 now = SDL_GetTicks();
+    if (quit_at && now - quit_since >= 50)
+        fprintf(stderr, "quit: %s took %u ms\n", quit_at, (unsigned)(now - quit_since));
+    if (!name) fprintf(stderr, "quit: done in %u ms\n", (unsigned)(now - quit_t0));
+    quit_since = now;
+    quit_at = name;
+}
+
+static void quit_watch_start(void)
+{
+    quit_t0 = quit_since = SDL_GetTicks();
+    quit_at = "start";
+    SDL_Thread *t = SDL_CreateThread(quit_watch, "quitwatch", NULL);
+    if (t) SDL_DetachThread(t);
+}
+
+int app_run(int argc, char **argv)
+{
+    boot_t0 = SDL_GetPerformanceCounter();
+    long pre_ms = since_process_start();   /* first, so the log rotation below does not count */
+    launch_params = argc > 1 && argv[1] && argv[1][0] ? argv[1] : NULL;
+    main_tid = SDL_ThreadID();
+    SDL_SetMainReady();
+#ifndef SHRUG_DESKTOP
+    /* The TV sends a native app's output to /dev/null: keep the run's in HOME/shrugtv.log, and the runs before it in
+     * HOME/logs/shrugtv.<1..LOG_RUNS>.log (1 = the last one), for tools/tvdiag.py */
+    {
+        enum { LOG_RUNS = 30 };
+        const char *home = getenv("HOME") ? getenv("HOME") : "/tmp";
+        char log_path[600], a[640], b[640];
+        snprintf(log_path, sizeof log_path, "%s/shrugtv.log", home);
+        snprintf(a, sizeof a, "%s/logs", home);
+        fs_mkdirs(a);
+        for (int i = LOG_RUNS; i >= 1; i--) {
+            snprintf(a, sizeof a, "%s/logs/shrugtv.%d.log", home, i);
+            if (i == LOG_RUNS) { remove(a); continue; }
+            snprintf(b, sizeof b, "%s/logs/shrugtv.%d.log", home, i + 1);
+            rename(a, b);
+        }
+        snprintf(a, sizeof a, "%s/logs/shrugtv.1.log", home);
+        rename(log_path, a);
+        tvdiag_trim_logs(home);
+        if (freopen(log_path, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
+        time_t t = time(NULL);
+        struct tm tm;
+        char when[32];
+        gmtime_r(&t, &tm);
+        strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tm);
+        fprintf(stderr, "run start %s version %s pid %d\n", when, app_version(), (int)getpid());
+    }
+#endif
+    if (pre_ms >= 0) fprintf(stderr, "boot -%ld ms: process start (before app_run)\n", pre_ms);
+    post_lock = SDL_CreateMutex();
+    log_init(app_data_dir());
+    (void)now_ms();
+    prefs_load(app_data_dir());
+    char ca[800];
+    snprintf(ca, sizeof ca, "%scacert.pem", app_asset_dir());
+    net_init(ca);
+    jobs_init();
+    boot_mark("prefs, net, jobs");
+    launch_early(launch_params);
+    /* app_asset_dir and app_data_dir are filled above (their static buffers are not filled twice from two threads) */
+    {
+        SDL_Thread *bt = SDL_CreateThread(boot_preload, "bootload", NULL);
+        if (bt) SDL_DetachThread(bt);
+    }
+
+#if defined(SHRUG_ANDROID)
+    /* Android: SDL's GLES2 renderer is the default; Back arrives as SDLK_AC_BACK. SDL would keep
+     * the screen on for good; ShrugPlayer does it while a picture plays */
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+#elif !defined(SHRUG_DESKTOP)
+    SDL_SetHint(SDL_HINT_WEBOS_ACCESS_POLICY_KEYS_BACK, "true");
+#else
+    /* OpenGL is closest to the TV's GLES; Windows' default Direct3D 9 drew only black here (measured 2026-11-30) */
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+#endif
+    /* Before SDL: only a luna handle under the app's own id may talk to com.webos.media, and SDL takes that name
+     * for itself when it starts first (measured on the C3, 2026-11-30). media_init also loads the bridge
+     * (bridge_init) on the TV. */
+    media_init(APP_ID);
+    boot_mark("media");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    wake_event = SDL_RegisterEvents(1);
+    if (wake_event == (Uint32)-1) wake_event = 0;
+#ifdef SHRUG_DESKTOP
+    /* PC test build: a window at two thirds of the TV's size, the picture scaled down; with a test script hidden and
+     * at full size, drawn by SDL_RENDER_DRIVER (default software) so screenshots read back reliably (cr_P00a.md 2) */
+    int scripted = td_init();
+    if (scripted) {
+        const char *drv = getenv("SDL_RENDER_DRIVER");
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, drv && *drv ? drv : "software");
+    }
+    SDL_Window *win = scripted
+        ? SDL_CreateWindow("ShrugTV (test)", 0, 0, SCREEN_W, SCREEN_H, SDL_WINDOW_HIDDEN)
+        : SDL_CreateWindow("ShrugTV (PC test)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720,
+                           SDL_WINDOW_RESIZABLE);
+#else
+#ifdef SHRUG_ANDROID
+    /* An alpha channel: where the core punches alpha 0 the video surface under SDL's shows through (media_android.c) */
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+#endif
+    SDL_Window *win = SDL_CreateWindow("ShrugTV", 0, 0, SCREEN_W, SCREEN_H, SDL_WINDOW_FULLSCREEN);
+#endif
+    if (!win) { fprintf(stderr, "SDL window: %s\n", SDL_GetError()); return 1; }
+    renderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!renderer) { fprintf(stderr, "SDL renderer: %s\n", SDL_GetError()); return 1; }
+    SDL_RenderSetLogicalSize(renderer, SCREEN_W, SCREEN_H);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    TTF_Init();
+    IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
+    gfx_init(renderer);
+    boot_mark("window, renderer");
+    app_win = win;
+    app_listen(EV_LAUNCH, raise_on_launch, NULL);
+    boot_inits();
+    boot_mark("inits");
+
+    now_cached = now_ms();
+    nav_go(NAV_SPLASH, NULL);
+    dirty = 1;
+    loop();
+
+    quit_watch_start();
+    quit_step("quit hooks");
+    for (int i = 0; i < reg_n_quits; i++) reg_quits[i].fn();
+    quit_step("screens");
+    while (nav_depth() > 0) nav_pop();
+    quit_step("ps_stop");
+    ps_stop();
+    /* A screen that closes saves its last state (the recording's position): the quit hooks above wrote the stores
+     * before that, and the debounce timer never fires after the loop */
+    quit_step("store_flush");
+    store_flush();
+    quit_step("media_quit");
+    media_quit();
+    quit_step("prefs_flush");
+    prefs_flush();
+    quit_step("jobs_quit");
+    jobs_quit();
+    quit_step(NULL);                /* before SDL_Quit: it resets SDL_GetTicks */
+    SDL_Quit();
+    /* Everything is on disk now (store_flush, prefs_flush, io_quit in jobs_quit). Leave without exit(): its atexit
+     * handlers (libcurl, OpenSSL, the C runtime) would run while detached workers may still sit in a request, and a
+     * PC test drive once hung there for 15 h after PASS. */
+    fflush(stdout);
+    fflush(stderr);
+    _Exit(0);
+}

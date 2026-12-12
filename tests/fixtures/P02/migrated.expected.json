@@ -1,0 +1,15 @@
+{
+  "prefs_video_quality_v3": "2",
+  "prefs_VOD_video_quality_v3": "2",
+  "pref_show_chat": false,
+  "pref_app_language": "de",
+  "pref_low_latency": true,
+  "pref_prefetch": false,
+  "pref_show_Followed": false,
+  "pref_show_FollowedChannels": true,
+  "pref_show_top_games": true,
+  "pref_show_top_streamers": false,
+  "pref_chat_recent_messages": true,
+  "pref_notification_on": false,
+  "legacy_note": "a=b"
+}
