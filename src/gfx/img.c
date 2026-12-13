@@ -893,6 +893,10 @@ void img_pump(void)
             }
             e->tex = t;
             e->st = E_READY;
+            /* counts as used by the last frame: at 0 it was the LRU's first victim, so with a full cache trim() below
+             * freed every new picture right after its upload and the screen asked for it again, without end
+             * */
+            e->used_frame = f;
             total_bytes += e->bytes;
             if (e->live) stale_pending = 1;
             /* asked for in the last drawn frame -> the screen shows it: redraw; a preload or a picture scrolled

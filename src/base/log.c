@@ -34,7 +34,7 @@
 #endif
 
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.0.0"
+#define SHRUG_VERSION "3.0.1"
 #endif
 
 /* from utf.c (cr_P06.md 1) */

@@ -1,5 +1,10 @@
 <!-- Generated from docs/changelog.md by tools/gen_changelog.py; do not edit by hand. -->
 
+## 3.0.1 – 2026-12-13
+
+### Fixed
+- After a few minutes new pictures stopped appearing: badges and emotes in the chat, channel pictures and every preview in the channel row. Once the picture memory was full, the app dropped each new picture instead of the oldest one.
+
 ## 3.0.0 – 2026-12-12
 
 ### New

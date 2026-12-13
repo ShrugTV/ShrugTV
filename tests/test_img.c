@@ -748,6 +748,31 @@ static void test_lru(void)
     frame();
 }
 
+/* A full cache, every old picture drawn once: a new picture on screen stays and the oldest goes. It was the new one
+ * that went, right in the pump that uploaded it, so nothing new showed any more. */
+static void test_lru_full(void)
+{
+    ImgReq rq = { 8, 8, 0, 0, 0, IMG_TICK_NONE, 13, 1 };
+    char url[64];
+    img_clear_cache();
+    img_set_budget(3 * 256);
+    for (int i = 0; i < 6; i++) {
+        snprintf(url, sizeof url, "https://x.test/full%d.jpg", i);
+        img_get(url, &rq);
+        settle();
+        CHECK(img_get(url, &rq).state == IMG_READY);
+        frame();
+        frame();
+        frame();
+    }
+    CHECK(perf.img_bytes <= 3 * 256);
+    CHECK(img_get("https://x.test/full5.jpg", &rq).state == IMG_READY);
+    CHECK(img_get("https://x.test/full0.jpg", &rq).state == IMG_LOADING);
+    settle();
+    img_set_budget(48 << 20);
+    frame();
+}
+
 static void test_crossfade(void)
 {
     ImgReq hero = { 8, 8, 0, 0, 150, IMG_TICK_NONE, 12, 1 };
@@ -893,6 +918,7 @@ int main(void)
     test_workers();
     test_disk();
     test_lru();
+    test_lru_full();
     test_crossfade();
     test_full_table();
     printf("test_img: %s\n", failures ? "FAILED" : "ok");

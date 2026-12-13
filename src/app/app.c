@@ -44,7 +44,7 @@
 
 #define APP_ID "com.shrug.shrugtv.webos"
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.0.0"
+#define SHRUG_VERSION "3.0.1"
 #endif
 #define MAX_SLEEP_MS 1000
 #define MEDIA_POLL_MS 100   /* loop wake-up while a medium is open (Luna answers do not wake it) */
