@@ -499,7 +499,7 @@ static void pf_pictures(const ItemList *l)
         rq.w = (int)lroundf(w);
         rq.h = (int)lroundf(hc);
         rq.radius = rad(10);
-        item_pic_url(it->thumb, 800, 450, url, sizeof url);
+        item_card_pic_url(it->thumb, rq.w, rq.h, url, sizeof url);
         img_preload(url, &rq);
         got++;
 #ifdef SHRUG_DESKTOP

@@ -11,8 +11,12 @@ r"""Builds the native (C) ShrugTV for LG webOS and packs it as an .ipk, on Windo
   python tools/build.py pc [--no-run]      the PC test build: build/pc/shrugtv.exe from the same sources, started at
                                            once (no picture: media_desktop.c checks the playlist instead)
   python tools/build.py test [--only test_x,test_y]   the unit tests (tests/test_*.c) as Windows programs, run at once
+                                           and side by side, each linked with tests/timeres.c (1 ms timer)
                                            (SHRUG_PC_OUT=<dir> puts a plain pc/drive build there instead of build/pc;
                                            a running build/pc/shrugtv.exe stops a plain build before it deletes)
+  python tools/build.py win [--no-run|--pack]  the Windows app: the PC build with a picture,
+                                           media_windows.c over libmpv, into build/win/; --pack: also the Chocolatey
+                                           package dist/windows/shrugtv.<version>.nupkg
   python tools/build.py pc|test --pkg P20  isolated build of one package (docs/arch/ARCHITECTURE.md 6, 8): the HEAD
                                            snapshot (build/snap/<commit>/) plus only P20's working-tree files in
                                            build/pc-P20/tree/, output, Zig cache and the compiled objects (obj/,
@@ -22,6 +26,14 @@ r"""Builds the native (C) ShrugTV for LG webOS and packs it as an .ipk, on Windo
   python tools/build.py drive --pkg P20 [script.td]   runs tests/drive/P20/*.td against that build (testdrive,
                                            software renderer, SHRUG_FAKE_NOW, net replay from tests/net/<folder of
                                            the script>/); shots in build/pc-P20/shots/
+
+  python tools/build.py pc|test --pkg P00b+P24   a combination: the files of all of them, in build/pc-P00b+P24/
+                                           (ids sorted, every combination its own tree and lock)
+  python tools/build.py test --pkg X --with-pc   also "pc --no-run" from the same tree and generators (one call,
+                                           the pre-commit hook)
+  ... --pkg X --skip-passed                skips "pc --no-run" or "test" when the same tree passed already
+                                           (build/pass/<key>.<cmd>; key: HEAD, the package's file contents, tools/),
+                                           for the pre-commit hook
 
 Parallel agents: a package build holds build/pc-<pkg>/.lock (a second build of the same package waits); snapshots
 are exported to a .tmp folder and renamed (retried; an equal one published first wins) and pruned to the newest 8.
@@ -196,6 +208,7 @@ class Ctx:
 
     def __init__(self, target, pkg=None, tree=None, out=None):
         self.target, self.pkg = target, pkg
+        self.windows = False                  # the Windows app (cmd win): the PC build with a picture
         self.tree = tree or ROOT
         self.out = out or (OUT if target == 'tv' else PC_OUT)
         self.gen = os.path.join(ROOT, 'build', 'tv-gen') if target == 'tv' and not pkg else \
@@ -405,11 +418,81 @@ def lock_owner(path):
         return 0
 
 
+def pkg_ids(pkg):
+    """The package ids of "P24+P00b" in a fixed order, so both spellings share one tree and one lock."""
+    return sorted(set(pkg.split('+')))
+
+
 def pkg_out(pkg):
-    """build/pc-<pkg>, and for every combination "A+B" the one shared build/pc-multi. The lock must sit there too: it
-    sat in build/pc-A+B, so two different combinations (two pre-commit hooks of parallel agents) emptied each other's
-    tree mid-build (PermissionError on build/pc-multi/tree and missing test inputs, 2026-12-11)."""
-    return os.path.join(ROOT, 'build', 'pc-' + (pkg if '+' not in pkg else 'multi'))
+    """build/pc-<pkg>, for a combination build/pc-<ids sorted>+...: every combination has its own tree and lock. All of
+    them shared build/pc-multi, so five parallel agents waited for each other's pre-commit run
+    (2-3 min each, 2026-12-11). Lock and tree must sit in the same folder: when they did not, two
+    combinations emptied each other's tree mid-build. Idle trees are pruned like the package trees (prune_pkg_trees)."""
+    return os.path.join(ROOT, 'build', 'pc-' + '+'.join(pkg_ids(pkg)))
+
+
+PASS_DIR = os.path.join(ROOT, 'build', 'pass')
+PASS_KEEP_DAYS = 3
+
+
+def tools_digest():
+    """The generators and build scripts in tools/ shape the binary and the tests, and they come from the working tree
+    in every build (gen_all.py, build.py itself)."""
+    h = hashlib.sha256()
+    for f in sorted(glob.glob(os.path.join(HERE, '*.py')) + [os.path.join(HERE, 'packages.json')]):
+        h.update(os.path.basename(f).encode() + b'\0')
+        with open(f, 'rb') as fh:
+            h.update(hashlib.sha256(fh.read()).digest())
+    return h.hexdigest()
+
+
+def tree_key(commit, pkg, files, removed):
+    """The key of one package build: HEAD, the package, the bytes of every overlaid file (files: rel -> path to read),
+    the removed paths and tools/. Same key, same tree, same result."""
+    h = hashlib.sha256(('%s\0%s\0%s\0' % (commit, '+'.join(pkg_ids(pkg)), tools_digest())).encode())
+    for rel in sorted(files):
+        with open(files[rel], 'rb') as fh:
+            h.update(rel.encode() + b'\0' + hashlib.sha256(fh.read()).digest())
+    for rel in sorted(removed):
+        h.update(b'-' + rel.encode() + b'\0')
+    return h.hexdigest()[:32]
+
+
+def pkg_overlay(pkg, commit):
+    """The working-tree files of pkg that go over the HEAD snapshot (rel paths), and its committed files that are gone."""
+    mine = pkg_matcher(pkg)
+    files = [rel for rel in git('ls-files', '-co', '--exclude-standard').splitlines()
+             if mine(rel) and os.path.isfile(os.path.join(ROOT, rel))]
+    removed = [rel for rel in git('ls-tree', '-r', '--name-only', commit).splitlines()
+               if mine(rel) and not os.path.exists(os.path.join(ROOT, rel))]
+    return files, removed
+
+
+def current_key(pkg):
+    """tree_key of what a build of pkg would take right now, without copying anything."""
+    commit = git('rev-parse', 'HEAD').strip()
+    files, removed = pkg_overlay(pkg, commit)
+    return tree_key(commit, pkg, {rel: os.path.join(ROOT, rel) for rel in files}, removed)
+
+
+def pass_mark(key, cmd):
+    return os.path.join(PASS_DIR, '%s.%s' % (key, cmd))
+
+
+def record_pass(key, cmd):
+    """Marks a passed "pc --no-run" or "test" of a package tree. The pre-commit hook asks for it (--skip-passed): an
+    agent tests its package and commits right after, and the hook built and tested the same tree a second time, about
+    3 min per commit. Marks older than PASS_KEEP_DAYS are deleted."""
+    os.makedirs(PASS_DIR, exist_ok=True)
+    with open(pass_mark(key, cmd), 'w', encoding='ascii') as f:
+        f.write('%d\n' % time.time())
+    now = time.time()
+    for m in os.listdir(PASS_DIR):
+        try:
+            if now - os.path.getmtime(os.path.join(PASS_DIR, m)) > PASS_KEEP_DAYS * 86400:
+                os.remove(os.path.join(PASS_DIR, m))
+        except OSError:
+            pass
 
 
 class PkgLock:
@@ -466,48 +549,46 @@ class PkgLock:
             pass
 
 
-def package_tree(pkg):
-    """build/pc-<pkg>/tree: the HEAD snapshot plus only <pkg>'s working-tree files (added, changed, deleted), so a
-    half-written file of another agent never enters this build."""
-    sys.path.insert(0, HERE)
-    import owners
+def pkg_matcher(pkg):
+    """rel -> True for the paths owned by pkg ("P00b+P24": by any of them); the integrator owns none."""
     if pkg == 'integrator':
         # The integrator owns no package files; its build is the bare HEAD snapshot, i.e. what is committed, without
         # any agent's working-tree files (owners.py and precommit.py know "integrator" as well).
-        def mine(rel):
-            return False
-    else:
-        # "P00b+P24": one build for a commit across packages, the files of all of them
-        pkgs = owners.load()
-        ids = pkg.split('+')
-        for i in ids:
-            if i not in pkgs:
-                sys.exit('unknown package %s (tools/packages.json)' % i)
-        found = [owners.matcher(sum(owners.patterns(pkgs, i), [])) for i in ids]
+        return lambda rel: False
+    sys.path.insert(0, HERE)
+    import owners
+    # "P00b+P24": one build for a commit across packages, the files of all of them
+    pkgs = owners.load()
+    ids = pkg_ids(pkg)
+    for i in ids:
+        if i not in pkgs:
+            sys.exit('unknown package %s (tools/packages.json)' % i)
+    found = [owners.matcher(sum(owners.patterns(pkgs, i), [])) for i in ids]
+    return lambda rel: any(m(rel) for m in found)
 
-        def mine(rel):
-            return any(m(rel) for m in found)
+
+def package_tree(pkg):
+    """build/pc-<pkg>/tree: the HEAD snapshot plus only <pkg>'s working-tree files (added, changed, deleted), so a
+    half-written file of another agent never enters this build. ctx.key is tree_key of the copies, i.e. of exactly
+    what is built."""
     commit, snap = snapshot()
-    # every combination shares build/pc-multi: its objects (one per file content) stay warm between commits
     out = pkg_out(pkg)
     tree = os.path.join(out, 'tree')
     if os.path.exists(tree):
         shutil.rmtree(tree)
     shutil.copytree(snap, tree)
-    overlaid, removed = 0, 0
-    for rel in git('ls-files', '-co', '--exclude-standard').splitlines():
-        if mine(rel) and os.path.isfile(os.path.join(ROOT, rel)):
-            dst = os.path.join(tree, rel)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(os.path.join(ROOT, rel), dst)
-            overlaid += 1
-    for rel in git('ls-tree', '-r', '--name-only', commit).splitlines():
-        if mine(rel) and not os.path.exists(os.path.join(ROOT, rel)):
-            os.remove(os.path.join(tree, rel))
-            removed += 1
-    print('tree %s: HEAD %s + %d file(s) of %s, %d removed' % (os.path.relpath(tree, ROOT), commit[:8], overlaid,
-                                                              pkg, removed))
-    return Ctx('pc', pkg, tree, out)
+    files, removed = pkg_overlay(pkg, commit)
+    for rel in files:
+        dst = os.path.join(tree, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, rel), dst)
+    for rel in removed:
+        os.remove(os.path.join(tree, rel))
+    print('tree %s: HEAD %s + %d file(s) of %s, %d removed' % (os.path.relpath(tree, ROOT), commit[:8], len(files),
+                                                              pkg, len(removed)))
+    ctx = Ctx('pc', pkg, tree, out)
+    ctx.key = tree_key(commit, pkg, {rel: os.path.join(tree, rel) for rel in files}, removed)
+    return ctx
 
 
 def shown(path, base):
@@ -559,6 +640,10 @@ def select_sources(ctx):
     only while none of its implementing files exists; they are named in its first lines as
     "IMPLEMENTED-BY: a.c b.c", default <h>.c) and the NEEDS-CONTRACT rule, plus the generated .c files."""
     leave = ('media_webos.c', 'hlsbridge.c') if ctx.target == 'pc' else ('media_desktop.c',)
+    if ctx.windows:
+        leave += ('media_desktop.c',)         # media_windows.c plays (it is empty in every other build)
+    else:
+        leave += ('hlsbridge_windows.c',)     # or the stub would give way to an empty file
     files = [f for f in all_sources(ctx.src) if os.path.basename(f) not in leave and
              (ctx.target == 'pc' or not os.path.basename(f).startswith('dev_'))]
     stubs = [f for f in files if f.endswith('_stub.c')]
@@ -589,14 +674,27 @@ def generate(ctx, files):
 
 
 def prepare(ctx):
-    """Generated files first (the registry scans the final source list), then the list with the gen/*.c."""
+    """Generated files first (the registry scans the final source list), then the list with the gen/*.c. Once per ctx:
+    test --with-pc builds the program and the tests from one tree."""
+    if getattr(ctx, 'prepared', None) is not None:
+        return ctx.prepared
     # A generator that left the tree must not leave its output behind. The stamps go too: gen_all.py skips a group
     # whose stamp matches its inputs, and would then not write the .c files deleted here (2026-12-01: every second
     # build of a kept gen dir - tv-gen, pc-<pkg>/gen - failed to link once the contract headers made them compile).
-    for f in glob.glob(os.path.join(ctx.gen, '*.c')) + glob.glob(os.path.join(ctx.gen, '.stamp_*')):
-        os.remove(f)
+    # Only then: wiping on every run threw the stamps away and ran all generators each time, 3.4 s per call, twice
+    # per commit.
+    tools = os.path.join(ctx.tree, 'tools')
+    names = '\n'.join(sorted(n for n in os.listdir(tools) if n.startswith('gen_') and n.endswith('.py')))
+    manifest = os.path.join(ctx.gen, '.generators')
+    if read_bytes(manifest) != names.encode():
+        for f in glob.glob(os.path.join(ctx.gen, '*.c')) + glob.glob(os.path.join(ctx.gen, '.stamp_*')):
+            os.remove(f)
+        os.makedirs(ctx.gen, exist_ok=True)
+        with open(manifest, 'w', encoding='utf-8', newline='') as f:
+            f.write(names)
     generate(ctx, select_sources(ctx))
-    return select_sources(ctx)
+    ctx.prepared = select_sources(ctx)
+    return ctx.prepared
 
 
 def include_flags(ctx):
@@ -609,7 +707,9 @@ def include_flags(ctx):
 
 
 def tv_compat(ctx):
-    """gen/tv_compat.c with the TV_SDL_COMPAT functions; written after prepare(), which empties gen/*.c."""
+    """gen/tv_compat.c with the TV_SDL_COMPAT functions, written after prepare(). prepare() keeps gen/*.c since
+, so the one of the last TV build is still there: the link line leaves that one out, or
+    SDL_roundf is defined twice."""
     path = os.path.join(ctx.gen, 'tv_compat.c')
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write("/* generated by tools/build.py: SDL functions the TV's SDL 2.0.14 lacks */\n"
@@ -735,8 +835,9 @@ def compile_binary(ctx, allow_no_id=False, bid='unknown'):
            '-isystem', os.path.join(LIB, 'glib-2.0', 'include'),
            '-isystem', FFMPEG_INC,
            '-DSHRUG_CLIENT_ID="%s"' % cid, '-DSHRUG_BUILD_ID="%s"' % bid,
-           '-DSHRUG_VERSION_CODE=%d' % version_code(app_version(os.path.dirname(ctx.src)))] + include_flags(ctx) + prepare(ctx) + \
-          [tv_compat(ctx)] + libs + \
+           '-DSHRUG_VERSION="%s"' % app_version(os.path.dirname(ctx.src)),   # log, HA, companion
+           '-DSHRUG_VERSION_CODE=%d' % version_code(app_version(os.path.dirname(ctx.src)))] + include_flags(ctx) + \
+          [c for c in prepare(ctx) if os.path.basename(c) != 'tv_compat.c'] + [tv_compat(ctx)] + libs + \
           ['-ldl', '-lpthread', '-Wl,--allow-shlib-undefined',
            '-Wl,-rpath,$ORIGIN/lib']
     r = run_cc(base + ['-o', UNSTRIPPED], ctx.env(), CC_TIMEOUT_TV)
@@ -788,8 +889,9 @@ def compile_objects(ctx, files):
     the tree: a test run used to compile 132 files 362 times (544 s of compiler time, measured 2026-12-08), now each
     file once and, while nothing it may include changed, not again. Returns {source: object} or None on an error."""
     cid = client_id()
-    base = [zig(), 'cc', '-target', 'x86_64-windows-gnu', '-O1', '-g', '-std=gnu11', '-Wall', '-Werror=format',
-            '-DSHRUG_DESKTOP', '-DSHRUG_CLIENT_ID="%s"' % cid] + pc_flags() + include_flags(ctx)
+    base = [zig(), 'cc', '-target', 'x86_64-windows-gnu', '-O2' if ctx.windows else '-O1', '-g', '-std=gnu11', '-Wall',
+            '-Werror=format', '-DSHRUG_DESKTOP', '-DSHRUG_CLIENT_ID="%s"' % cid] + \
+        (['-DSHRUG_WINDOWS'] if ctx.windows else []) + pc_flags() + include_flags(ctx)
     h = hashlib.sha1('\0'.join(base).encode('utf-8'))
     for root in (ctx.src, ctx.gen, os.path.join(ctx.tree, 'tests')):
         for d, _, names in sorted(os.walk(root)):
@@ -846,6 +948,52 @@ def link_pc(ctx, out_exe, objs, extra=()):
     return r.returncode == 0
 
 
+def pack_windows(ctx):
+    """dist/windows/shrugtv.<version>.nupkg, a Chocolatey package of build/win/ (windows/choco/)."""
+    ver = app_version(ctx.tree)
+    stage, dist = os.path.join(ROOT, 'build', 'win-pkg'), os.path.join(ROOT, 'dist', 'windows')
+    shutil.rmtree(stage, ignore_errors=True)
+    shutil.copytree(os.path.join(ctx.tree, 'windows', 'choco'), stage)
+    shutil.copytree(ctx.out, os.path.join(stage, 'tools', 'app'), ignore=shutil.ignore_patterns('gen', '*.pdb'))
+    spec = os.path.join(stage, 'shrugtv.nuspec')
+    with open(spec, encoding='utf-8') as fh:
+        text = fh.read().replace('@VERSION@', ver)
+    with open(spec, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(text)
+    os.makedirs(dist, exist_ok=True)
+    r = subprocess.run(['choco', 'pack', spec, '--output-directory', dist, '--limit-output'], capture_output=True, text=True)
+    out = os.path.join(dist, 'shrugtv.%s.nupkg' % ver)
+    if r.returncode or not os.path.exists(out):
+        sys.exit('choco pack: %s%s' % (r.stdout, r.stderr))
+    print('packed', os.path.relpath(out, ROOT), '(%.1f MB)' % (os.path.getsize(out) / 1e6))
+
+
+def find_mpv():
+    """libmpv-2.dll for the Windows app: SHRUG_MPV, the desktop folder of the SDK, or the one of an
+    installed Jellyfin Media Player."""
+    for p in (os.environ.get('SHRUG_MPV', ''), os.path.join(DESKTOP, 'mpv', 'libmpv-2.dll'),
+              os.path.join(os.environ.get('ProgramFiles', ''), 'Jellyfin', 'Jellyfin Media Player', 'libmpv-2.dll')):
+        if p and os.path.exists(p):
+            return p
+    sys.exit('libmpv-2.dll not found: put one into %s or name it in SHRUG_MPV' % os.path.join(DESKTOP, 'mpv'))
+
+
+def windows_resource(ctx):
+    """The icon and version block of shrugtv.exe (windows/shrugtv.rc), as zig compiles .rc files itself."""
+    ver = app_version(ctx.tree)
+    nums = (re.findall(r'\d+', ver) + ['0'] * 4)[:4]
+    rc = os.path.join(ctx.gen, 'shrugtv.rc')
+    text = open(os.path.join(ctx.tree, 'windows', 'shrugtv.rc'), encoding='utf-8').read()
+    ico = os.path.join(ctx.tree, 'windows', 'shrugtv.ico').replace('\\', '/')
+    with open(rc, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(text.replace('@NUMS@', ','.join(nums)).replace('@VERSION@', ver).replace('@ICON@', ico))
+    res = os.path.join(ctx.gen, 'shrugtv.res')
+    r = subprocess.run([zig(), 'rc', '/:auto-includes', 'gnu', '/fo', res, rc], capture_output=True, text=True, env=ctx.env())
+    if r.returncode:
+        sys.exit('zig rc: %s' % r.stderr)
+    return res
+
+
 def build_pc(ctx, run):
     if ctx.pkg:
         for name in os.listdir(ctx.out) if os.path.isdir(ctx.out) else []:
@@ -853,7 +1001,7 @@ def build_pc(ctx, run):
                 p = os.path.join(ctx.out, name)
                 shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
     else:
-        running = os.path.join(PC_OUT, 'shrugtv.exe')
+        running = os.path.join(ctx.out, 'shrugtv.exe')
         if os.path.exists(running):
             # Windows locks a running program against writing; rmtree would delete the unlocked files (assets,
             # cacert.pem) under the running app and then fail (2026-12-01, integrator after wave 2).
@@ -862,14 +1010,24 @@ def build_pc(ctx, run):
             except PermissionError:
                 sys.exit('build: %s is running; close it, or build elsewhere with SHRUG_PC_OUT=build/pc-wt '
                          '(or --pkg <id>)' % shown(running, ROOT))
-        if os.path.exists(PC_OUT):
-            shutil.rmtree(PC_OUT)
+        if os.path.exists(ctx.out):
+            shutil.rmtree(ctx.out)
     exe = os.path.join(ctx.out, 'shrugtv.exe')
     # The import libraries of the DLLs, named in full: -lSDL2 would take the static libSDL2.a and miss gdi32 & co.
     implibs = [os.path.join(sdl_dir(n), 'lib', 'lib%s.dll.a' % n) for n in ('SDL2', 'SDL2_ttf', 'SDL2_image')]
     objs = compile_objects(ctx, prepare(ctx))         # each file once, cached by content
-    if objs is None or not link_pc(ctx, exe, list(objs.values()), implibs):
+    if ctx.windows:
+        implibs.append(windows_resource(ctx))
+    # the Windows app opens no console window; its stderr goes to shrugtv.log in the data folder (app.c)
+    if objs is None or not link_pc(ctx, exe, list(objs.values()), implibs +
+                                   (['-Wl,--subsystem,windows', '-lws2_32'] if ctx.windows else [])):
         sys.exit('compile failed')
+    if ctx.windows:
+        shutil.copyfile(find_mpv(), os.path.join(ctx.out, 'libmpv-2.dll'))
+        curl = os.path.join(DESKTOP, 'curl')
+        if not os.path.exists(os.path.join(curl, 'libcurl-4.dll')):
+            sys.exit('libcurl-4.dll and the DLLs it needs not found in %s (README, "Windows app")' % curl)
+        shutil.copytree(curl, os.path.join(ctx.out, 'lib'))
     for name in ('SDL2', 'SDL2_ttf', 'SDL2_image'):
         for dll in glob.glob(os.path.join(sdl_dir(name), 'bin', '*.dll')):
             shutil.copy(dll, ctx.out)
@@ -914,14 +1072,40 @@ def run_tests(ctx, only=None):
                 link.append(by_name[mod])
             elif m and mod in m.group(1).split() and mod not in by_name:
                 sys.exit('%s: LINK names %s, which is not in the build' % (name, mod))
+        # tests/timeres.c: timer resolution 1 ms, Sleep(1) waited 15.6 ms
+        res = os.path.join(ctx.tree, 'tests', 'timeres.c')
+        if os.path.exists(res):
+            link.append(res)
         jobs.append((name, os.path.join(out_dir, name + '.exe'), link))
-    # Every source compiles once (compile_objects), the programs link side by side; they still RUN one after the
-    # other in their order, since some write files below the tree. 246 s before (measured 2026-12-08).
+    # Every source compiles once (compile_objects), the programs link side by side. 246 s before (measured
+    # 2026-12-08).
     objs = compile_objects(ctx, sorted({f for _, _, link in jobs for f in link}))
     if objs is None:
         sys.exit('test compile failed')
     with ThreadPoolExecutor(max(1, min(len(jobs), (os.cpu_count() or 4) - 2))) as pool:
-        built = list(pool.map(lambda j: link_pc(ctx, j[1], [objs[f] for f in j[2]], ['-lws2_32']), jobs))
+        built = list(pool.map(lambda j: link_pc(ctx, j[1], [objs[f] for f in j[2]], ['-lws2_32', '-lwinmm']), jobs))
+    # The programs run side by side (one after the other 68 s, now about the slowest one). Each
+    # keeps its files apart: temp folders named by pid or time, the servers probe their own port ranges (test_httpd
+    # 28765+, test_ws 28785+) or take one from the system (test_mqtt); only test_crash writes into the tree.
+    # The slowest of the last run start first; the output keeps the order of the names.
+    times_path = os.path.join(out_dir, 'times.json')
+    try:
+        with open(times_path, encoding='utf-8') as f:
+            last = json.load(f)
+    except (OSError, ValueError):
+        last = {}
+
+    def run_one(job):
+        t = time.time()
+        r = subprocess.run([job[1]], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=ctx.tree)
+        return r, time.time() - t
+
+    todo = [j for j, ok in zip(jobs, built) if ok]
+    results = {}
+    with ThreadPoolExecutor(max(1, min(len(todo), (os.cpu_count() or 4) - 2))) as pool:
+        futs = {j[0]: pool.submit(run_one, j) for j in sorted(todo, key=lambda j: -last.get(j[0], 0))}
+        for name, fut in futs.items():
+            results[name] = fut.result()
     for (name, exe, _), ok in zip(jobs, built):
         if not ok:
             print(name, '-> COMPILE FAILED')
@@ -929,12 +1113,18 @@ def run_tests(ctx, only=None):
             continue
         # UTF-8, not the console code page: one Japanese check name ended the reader in UnicodeDecodeError
         # (cr_P01.md 2)
-        r = subprocess.run([exe], capture_output=True, text=True, encoding='utf-8', errors='replace', cwd=ctx.tree)
+        r, _ = results[name]
         print(r.stdout.strip() or name, '' if r.returncode == 0 else '-> FAILED')
         if r.returncode:
             sys.stdout.write(r.stderr)
         failed += r.returncode != 0
         ran += 1
+    last.update({name: round(results[name][1], 2) for name in results})
+    try:
+        with open(times_path, 'w', encoding='utf-8') as f:
+            json.dump(last, f)
+    except OSError:
+        pass
     print('%d test program(s), %d failed, %d skipped' % (ran, failed, skipped))
     if failed:
         sys.exit('%d test program(s) failed' % failed)
@@ -1239,7 +1429,7 @@ def main(argv):
             args.append(a)
         i += 1
     pkg = opts.get('--pkg') or None
-    if cmd not in ('tv', 'pc', 'test', 'drive'):
+    if cmd not in ('tv', 'pc', 'win', 'test', 'drive'):
         sys.exit(__doc__)
     freed = prune_pkg_trees()
     if freed:
@@ -1263,9 +1453,45 @@ def main(argv):
               (os.path.getsize(out) // 1024, ', '.join(shipped) or 'none'))
         print('symbols', os.path.relpath(sym, ROOT), '(%d KB), build %s' % (os.path.getsize(sym) // 1024, bid))
         return
+    if cmd == 'win':
+        if pkg:
+            sys.exit('the Windows app is built from the whole tree (no --pkg)')
+        if not os.path.isdir(os.path.join(ROOT, 'windows')):
+            sys.exit('the Windows app is a prototype and not part of this edition (no windows/ folder)')
+        ctx = Ctx('pc', out=os.path.join(ROOT, 'build', 'win'))
+        ctx.windows = True
+        pack = '--pack' in sys.argv
+        build_pc(ctx, run=not opts.get('--no-run') and not pack)
+        if pack:
+            pack_windows(ctx)
+        return
     if pkg:
+        # "pc --no-run" and "test" of a package record a pass; --skip-passed (the pre-commit hook) skips one whose
+        # tree already passed. "test --with-pc" also builds the program from the same tree and
+        # generators, one call instead of two.
+        # (a "test --only" ran a part of the tests and records nothing)
+        with_pc = cmd == 'test' and bool(opts.get('--with-pc'))
+        marks = (['pc'] if (cmd == 'pc' and opts.get('--no-run')) or with_pc else []) + \
+            (['test'] if cmd == 'test' and '--only' not in opts else [])
+        done = []
+        if marks and opts.get('--skip-passed'):
+            key = current_key(pkg)
+            done = [m for m in marks if os.path.exists(pass_mark(key, m))]
+            for m in done:
+                print('build: %s --pkg %s skipped, this tree passed already (%s)' % (m, pkg, key[:12]))
+        run_pc = with_pc and 'pc' not in done
+        run_main = cmd not in done
+        if not run_pc and not run_main:
+            return
         with PkgLock(pkg_out(pkg)):
-            run_cmd(cmd, package_tree(pkg), opts, args)
+            ctx = package_tree(pkg)
+            if run_pc:
+                build_pc(ctx, run=False)
+                record_pass(ctx.key, 'pc')
+            if run_main:
+                run_cmd(cmd, ctx, opts, args)
+                if cmd in marks:
+                    record_pass(ctx.key, cmd)
     else:
         run_cmd(cmd, Ctx('pc'), opts, args)
 

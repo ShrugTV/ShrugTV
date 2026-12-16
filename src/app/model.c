@@ -70,6 +70,19 @@ static void put(char *out, size_t n, size_t *o, const char *src, size_t len)
     for (size_t i = 0; i < len && *o + 1 < n; i++) out[(*o)++] = src[i];
 }
 
+void item_card_pic_url(const char *tmpl, int w, int h, char *out, size_t n)
+{
+    /* Live previews come in any size, but only the usual ones are fresh: an odd size (352x198) gave a
+     * stale picture of an offline channel, measured 2026-12-15. 320x180 is 20 KB against 136 KB and
+     * needs no scaling in img.c when the card is 320x180. Clip thumbnails ("-480x272.jpg") and videos
+     * stay at 800x450: other sizes can turn into Twitch's grey 404 picture there. */
+    static const int sz[][2] = {{320, 180}, {440, 248}, {640, 360}};
+    if (tmpl && strstr(tmpl, "previews-ttv") && strstr(tmpl, "{width}"))
+        for (size_t i = 0; i < sizeof sz / sizeof sz[0]; i++)
+            if (sz[i][0] >= w && sz[i][1] >= h) { item_pic_url(tmpl, sz[i][0], sz[i][1], out, n); return; }
+    item_pic_url(tmpl, 800, 450, out, n);
+}
+
 void item_pic_url(const char *tmpl, int w, int h, char *out, size_t n)
 {
     if (!out || !n) return;

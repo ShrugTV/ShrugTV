@@ -63,6 +63,20 @@ int main(void)
         "https://example.invalid/avatar-profile_image-96x96.png");
     pic("https://example.invalid/plain.png", 10, 10, "https://example.invalid/plain.png");
     pic("", 10, 10, "");
+    {   /* item_card_pic_url (#493): live previews in the smallest usual size, the rest 800x450 */
+        char o[300];
+        const char *lv = "https://static-cdn.jtvnw.net/previews-ttv/live_user_x-{width}x{height}.jpg";
+        item_card_pic_url(lv, 320, 180, o, sizeof o);
+        CHECK(!strcmp(o, "https://static-cdn.jtvnw.net/previews-ttv/live_user_x-320x180.jpg"));
+        item_card_pic_url(lv, 346, 194, o, sizeof o);
+        CHECK(!strcmp(o, "https://static-cdn.jtvnw.net/previews-ttv/live_user_x-440x248.jpg"));
+        item_card_pic_url(lv, 700, 394, o, sizeof o);
+        CHECK(!strcmp(o, "https://static-cdn.jtvnw.net/previews-ttv/live_user_x-800x450.jpg"));
+        item_card_pic_url("https://x.invalid/cf_vods/a/thumb0-%{width}x%{height}.jpg", 320, 180, o, sizeof o);
+        CHECK(!strcmp(o, "https://x.invalid/cf_vods/a/thumb0-800x450.jpg"));
+        item_card_pic_url("https://clips-media-assets2.twitch.tv/a-preview-480x272.jpg", 320, 180, o, sizeof o);
+        CHECK(!strcmp(o, "https://clips-media-assets2.twitch.tv/a-preview-800x450.jpg"));
+    }
     char small[8];
     item_pic_url("abc-{width}x{height}.jpg", 1000, 1000, small, sizeof small);
     CHECK(strlen(small) == 7);

@@ -27,6 +27,12 @@
     <string name="player_panel_quality">Quality</string>
     <string name="player_panel_chapters">Chapters</string>
     <string name="player_press_back_again">Press BACK once more to leave the stream</string>
+    <string name="player_mini_ask">Keep watching in the mini player?</string>
+    <string name="player_mini_ask_keys">OK: mini player · BACK: leave</string>
+    <string name="player_mini_full">Full screen</string>
+    <string name="player_mini_close">Close</string>
+    <string name="colorkey_favorite_added">Added to favourites</string>
+    <string name="colorkey_favorite_removed">Removed from favourites</string>
     <string name="player_audio_only_hint">Audio only · OK brings the picture back · chat stays on</string>
     <string name="player_rest_hint">Paused · press any key to continue</string>
     <string name="player_btn_prev_category">Prev. category</string>

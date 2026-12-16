@@ -333,6 +333,8 @@ int home_load_row(int k, const HomeLoadCtx *c, ItemList *out)
     case RK_FOLLOWED_LIVE:
         rc = tw_followed_live(&o, out);
         if (!rc) filter_apply(out);
+        /* "Favourites before the followed streams": before, only zapping honoured it */
+        if (!rc && pref_bool(PREF_pref_favorites_in_front_of_followed)) tw_favourites_front(out);
         break;
     case RK_LIVE_HISTORY: rc = live_history(&o, c, out); break;
     case RK_FOLLOWED_CHANNELS: rc = tw_followed_channels(&o, out); break;

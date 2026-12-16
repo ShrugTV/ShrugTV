@@ -94,6 +94,7 @@ void cs_text(const char *utf8);
 
 #define PAD_H 8.0f
 #define PAD_V 24.0f
+#define PAD_BOTTOM 8.0f           /* newest row near the corner like the sides (the author 2026-12-15) */
 #define REDRAW_MS 250
 #define TRANSPARENT_MAX 8
 #define TRANSPARENT_AGE_MS 30000
@@ -816,8 +817,10 @@ void chat_panel_draw(void)
     if (shown > 0.004f) {
         Rectf r;
         panel_rect(&r);
-        /* enter/exit: fade + slide by a third of the width towards the panel's own edge */
-        float slide = (1.0f - shown) * r.w / 3.0f * (P.look.on_left ? -1.0f : 1.0f);
+        /* enter/exit: fade + slide; side by side by the full width, so its edge moves with the picture, which glides on
+         * the same spring, over the video by a third */
+        float part = layout() == CHAT_LAYOUT_SIDE_BY_SIDE ? 1.0f : 1.0f / 3.0f;
+        float slide = (1.0f - shown) * r.w * part * (P.look.on_left ? -1.0f : 1.0f);
         float ox = (float)P.drift_x + roundf(slide), oy = (float)P.drift_y;
         Rectf pr = rectf(r.x + ox, r.y + oy, r.w, r.h);
         gfx_push_alpha(shown);
@@ -835,7 +838,7 @@ void chat_panel_draw(void)
             TextMetrics tm = text_draw(status, &ts, &b, pr.x + PAD_H + 20, top, glass(0.7f));
             top += tm.h + 12;
         }
-        Rectf list = rectf(pr.x + PAD_H, top, pr.w - 2 * PAD_H, pr.y + pr.h - PAD_V - top);
+        Rectf list = rectf(pr.x + PAD_H, top, pr.w - 2 * PAD_H, pr.y + pr.h - PAD_BOTTOM - top);
         if (P.lines_ok && P.lines.n && list.h > 0) {
             Uint32 now = app_now();
             gfx_push_clip(list);

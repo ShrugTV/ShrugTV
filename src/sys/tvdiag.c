@@ -194,10 +194,13 @@ static void beat(void *ud)
     Screen *top = nav_top();
     const char *page = top && top->def && top->def->name ? top->def->name : "-";
     utc_now(when, sizeof when);
+    const PerfStats *pf = app_perf();
     fprintf(stderr, "diag %s up %u s rss %ld kB vsz %ld kB threads %ld fds %d cpu %.1f %% sys %ld kB page %s log %ld kB "
-            "anon %ld kB malloc %ld kB free %ld kB mmap %ld kB\n",
+            "anon %ld kB malloc %ld kB free %ld kB mmap %ld kB tex %zu kB img %zu kB text %zu kB layer %zu kB "
+            "glyph %zu kB\n",
             when, now / 1000, rss, vsz, threads, count_fds(), cpu, avail, page, ftell(stderr) / 1024,
-            anon, m_used, m_free, m_map);
+            anon, m_used, m_free, m_map, pf->tex_bytes >> 10, pf->img_bytes >> 10, pf->text_bytes >> 10,
+            pf->layer_bytes >> 10, pf->glyph_bytes >> 10);   /* texture sizes beside malloc */
 }
 
 static void on_foreground(int ev, int on, void *data, void *ud)

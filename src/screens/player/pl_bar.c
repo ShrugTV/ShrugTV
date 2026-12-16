@@ -177,7 +177,7 @@ static void run(const Btn *b)
     case A_QUALITY: pl_show_overlay(OV_QUALITY); break;
     case A_CHAT: pl_toggle_chat(); break;
     case A_CHAT_LAYOUT: pl_toggle_chat_layout(); break;
-    case A_CHANNEL: pl_dismiss_overlay(); nav_go(NAV_CHANNEL, &a); break;
+    case A_CHANNEL: pl_dismiss_overlay(); pl.channel_mini_want = 1; nav_go(NAV_CHANNEL, &a); break;
     case A_FOLLOW: pl_dismiss_overlay(); nav_go(NAV_FOLLOW_QR, &a); break;
     case A_SEARCH: pl_dismiss_overlay(); a.item = NULL; nav_go(NAV_SEARCH, &a); break;
     case A_SEND:
@@ -608,6 +608,10 @@ void pl_bar_draw(void)
         float sw = slot_w(b);
         int f = i == pl.bar_idx && !pl.row_focus;
         w_round_button(fid(&pl, 7, i), b->icon, x + (sw - d) / 2, row_top, d, f && !pl.more_open ? 1 : f, 0, b->disabled);
+        if (b->act == A_CHAT && !b->disabled) {     /* blue on the remote toggles it */
+            gfx_circle(x + (sw - d) / 2 + d - 6, row_top + 6, 10, 0xFF101014u);
+            gfx_circle(x + (sw - d) / 2 + d - 6, row_top + 6, 7, 0xFF3D8BFFu);
+        }
         if (f || all) {
             const TextStyle *ls = f ? &labb : &lab;
             float lw = text_measure(b->label, ls, NULL).w;

@@ -240,6 +240,9 @@ static void save(void)
     if (s && plain) {
         s->priv = acc__obfuscate(plain);
 #ifdef SHRUG_DESKTOP
+#ifdef SHRUG_WINDOWS
+        mirror = 0;                  /* the plain copy is for the PC test build's tools */
+#endif
         if (mirror) s->mirror = jw_take(&m, NULL);
         else s->remove_mirror = 1;
 #endif

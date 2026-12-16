@@ -51,6 +51,8 @@ typedef struct {
     int leaving;                     /* Back left the player: the leaving note is drawn, keys do nothing */
     int leave_frames;
     Uint32 last_back;                /* pref_stream_double_tap_back */
+    Uint32 mini_ask_at;              /* Back showed "go on in the mini player?" (pl_mini.c, #552), 0 = not shown */
+    int to_mini;                     /* the screen closes into the mini player: the stream is not stopped */
 
     /* control bar */
     int bar_idx, more_open, more_idx, ok_seen, row_focus;
@@ -81,7 +83,11 @@ typedef struct {
     int interim;                     /* -1 unknown, 1 = pl_chat.c stands in for the chat view (shim), 0 = real */
     Rectf chat_area;                 /* where the chat panel is (0x0 = none) */
     int chat_sbs;                    /* side by side: the video area shrinks */
-    Spring pad_l, pad_r;             /* animated videoPadding (stiffness 1500, ~170 ms) */
+    Spring pad_l, pad_r;             /* animated videoPadding (stiffness 400 like the chat panel, #554) */
+    int channel_mini_want;           /* the bar's Channel button: the live stream goes on in the mini player (#552) */
+    int cover_mini;                  /* it does, under a page */
+    float placed_x, placed_w;        /* the TV picture's window as last placed while the padding glides */
+    Uint32 glide_us;                 /* longest media_set_window of the current glide (log) */
 
     /* centre column */
     char hud[160];
@@ -150,6 +156,13 @@ void pl_toggle_chat_layout(void);
 void pl_toggle_audio_only(void);
 void pl_toggle_pause(void);
 void pl_leave(void);
+void pl_leave_to_mini(void);
+void pl_cover_mini_off(void);                /* red in the mini player over a page: pause as before */
+void mini_cover_begin(const Item *it);       /* pl_mini.c: the player's own stream in the window over a page */
+void mini_cover_end(void);         /* closes the screen, the live stream goes on in the mini player (pl_mini.c) */
+void mini_begin(const Item *it);     /* pl_mini.c: after the screen closed with to_mini */
+void mini_glide_from(Rectf from);    /* pl_mini.c: right after mini_begin, the picture glides from there (#560) */
+Rectf mini_window(void);             /* pl_mini.c: where the mini player sits (frame px) */
 void pl_quality_select(int i);             /* index into pl.q (-1 = the current only) */
 const char *pl_quality_label(char *buf, size_t n);
 int  pl_drift(const char *tag, float *dx, float *dy);   /* burn-in drift offset (11.3); 0 = off */

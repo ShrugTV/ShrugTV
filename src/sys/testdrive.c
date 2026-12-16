@@ -647,8 +647,17 @@ static int run_cmd(char *word, char *arg, SDL_Keycode *key)
         const char *k = !strcmp(word, "lang") ? "pref_app_language" : !strcmp(word, "theme") ? "pref_skin" : ac ? av[0] : "";
         const char *v = !strcmp(word, "prefs") ? (ac > 1 ? av[1] : "") : (ac ? av[0] : "");
         PrefId id = pref_id(k);
-        if (id != PREF_NONE && pref_def(id)->type == PT_BOOL) pref_set_bool(id, !strcmp(v, "true") || !strcmp(v, "1"));
-        else if (id != PREF_NONE) pref_set_str(id, v);
+        if (id != PREF_NONE && pref_def(id)->type == PT_BOOL) {
+            /* "on" used to give false without a word */
+            static const char *const yes[] = { "true", "1", "on", "yes" }, *const no[] = { "false", "0", "off", "no" };
+            int val = -1;
+            for (int i = 0; i < 4; i++) {
+                if (!strcmp(v, yes[i])) val = 1;
+                if (!strcmp(v, no[i])) val = 0;
+            }
+            if (val < 0) td_fail("prefs: %s is a bool, not \"%s\" (true/1/on/yes, false/0/off/no)", k, v);
+            else pref_set_bool(id, val);
+        } else if (id != PREF_NONE) pref_set_str(id, v);
         else prefs_raw_set_str(k, v);
         if (!strcmp(word, "lang")) tr_set_lang(tr_lang_from_code(v));
         return 0;

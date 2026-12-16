@@ -253,8 +253,9 @@ void player_set_chat_area(Rectf panel, int side_by_side)
     pl.chat_sbs = side_by_side && panel.w > 0;
     float l, r;
     padding_targets(&l, &r);
-    spring_to(&pl.pad_l, l, 1500);
-    spring_to(&pl.pad_r, r, 1500);
+    /* the chat panel's own spring (400, chatpanel.c): its edge pushes the picture */
+    spring_to(&pl.pad_l, l, 400);
+    spring_to(&pl.pad_r, r, 400);
     app_dirty();
 }
 
@@ -508,6 +509,33 @@ void pl_leave(void)
     app_dirty();
 }
 
+static void bg_pause(int loading_too);
+
+/* red in the mini player over a page: what the page would have done without it, the stream pauses below */
+void pl_cover_mini_off(void)
+{
+    if (!pl.cover_mini) return;
+    pl.cover_mini = 0;
+    mini_cover_end();
+    pl_multi_cover(1);
+    bg_pause(0);
+    media_set_window(rectf(0, 0, SCREEN_W, SCREEN_H));
+    pl.placed_w = -1;
+}
+
+/* Back, then OK on "go on in the mini player?": like pl_leave, but without silencing and pausing
+ * what plays; pl_leave_scr hands it to the mini player instead of stopping it */
+void pl_leave_to_mini(void)
+{
+    if (pl.leaving) return;
+    pl.leaving = 1;
+    pl.leave_frames = 0;
+    pl.to_mini = 1;
+    pl.mini_ask_at = 0;
+    pl_multi_stop();
+    app_dirty();
+}
+
 /* ---- the screen ---- */
 
 static struct {
@@ -564,6 +592,9 @@ static void pl_enter(Screen *s, const void *arg)
     tween_set(&pl.hud_fade, 0);
     spring_snap(&pl.pad_l, 0);
     spring_snap(&pl.pad_r, 0);
+    pl.placed_x = 0;
+    pl.placed_w = -1;                    /* the first tick places the picture */
+    pl.glide_us = 0;
     keys_allow_repeat(K_LEFT, 1);
     keys_allow_repeat(K_RIGHT, 1);
     if (open_arg.have) play(&open_arg.item, open_arg.queue.n ? &open_arg.queue : NULL, open_arg.index,
@@ -580,7 +611,12 @@ static void pl_leave_scr(Screen *s)
 {
     (void)s;
     if (pl.mode && pl.mode->close) pl.mode->close();
-    ps_stop();
+    Item mini_item = pl.cur;
+    Rectf mini_from = pl_video_area();   /* the picture stays there and glides into the window (#560) */
+    int to_mini = pl.to_mini && pl.has_item && ps_to_mini(mini_from);
+    pl.to_mini = 0;
+    pl.mini_ask_at = 0;
+    if (!to_mini) ps_stop();
     media_set_volume(100);
     chat_due = 0;
     if (pl_chat_interim()) pl_chat_close();
@@ -591,6 +627,7 @@ static void pl_leave_scr(Screen *s)
     pl.has_item = 0;
     items_free(&pl.queue);
     hub_clear();
+    if (to_mini) { mini_begin(&mini_item); mini_glide_from(mini_from); }
 }
 
 /* pauseForBackground (PlayerViewModel.kt:1166): pause what plays and note since when. One flag for both causes (the app
@@ -628,8 +665,18 @@ static void pl_pause_scr(Screen *s)
      * for its next retry) is stopped and made again when the page closes: retrying below a page only woke the loop and
      * drew frames nobody sees (P21 hero.td "until idle" on 2026-12-07). */
     pl.covered = 1;
-    pl_multi_cover(1);
+    int want_mini = pl.channel_mini_want;
+    pl.channel_mini_want = 0;
     int st = media_state();
+    /* the Channel button on a live stream (the author 2026-12-15): it goes on in the mini player
+     * over the channel page and the pages opened from it, until something else plays or Back comes back here */
+    if (want_mini && pl.has_item && pl.builtin == 1 && !pl.mode && pl_is_live() && !player_multiview() &&
+        !pl.bg_paused && (st == MEDIA_PLAYING || st == MEDIA_LOADING)) {
+        pl.cover_mini = 1;
+        mini_cover_begin(&pl.cur);
+        return;
+    }
+    pl_multi_cover(1);
     bg_pause(pl.mode != NULL);
     if (pl.bg_paused) {
         /* paused (now or already, by the app going to the background) */
@@ -641,20 +688,32 @@ static void pl_pause_scr(Screen *s)
     }
 }
 
+/* A start stopped below a page or in the background (restart_on_resume) is made again once the player is seen */
+static void restart_if_stopped(void)
+{
+    if (!pl.restart_on_resume || pl.hidden || pl.covered) return;
+    pl.restart_on_resume = 0;
+    pl.q_cur = pl.q_last_picture = -1;   /* ps_stop set the quality back to the setting */
+    if (pl.builtin == 1) pl_retry();
+    else pl_restart_stream();
+}
+
 static void pl_resume_scr(Screen *s)
 {
     (void)s;
     pl.covered = 0;
+    if (pl.cover_mini) {
+        pl.cover_mini = 0;
+        mini_cover_end();
+        pl.placed_w = -1;                /* the next tick puts the picture back into the video area */
+        app_dirty();
+        return;
+    }
     pl_multi_cover(0);
     keys_allow_repeat(K_LEFT, 1);
     keys_allow_repeat(K_RIGHT, 1);
     bg_resume();
-    if (pl.restart_on_resume) {
-        pl.restart_on_resume = 0;
-        pl.q_cur = pl.q_last_picture = -1;   /* ps_stop set the quality back to the setting */
-        if (pl.builtin == 1) pl_retry();
-        else pl_restart_stream();
-    }
+    restart_if_stopped();
     /* the end-of-stream countdown starts again at 15 when the player is seen again */
     if (pl.sugg_state == 2) pl.sugg_at = app_now();
     app_dirty();
@@ -718,7 +777,7 @@ static int keys_everywhere(const KeyEv *k)
     if (k->act != KA_DOWN) return 0;
     switch (k->code) {
     case K_INFO: pl_set_overlay(OV_STATS); return 1;
-    case K_CAPTIONS: pl_toggle_chat(); return 1;
+    case K_CAPTIONS: case K_BLUE: pl_toggle_chat(); return 1;   /* blue: */
     case K_PLAYPAUSE: pl_toggle_pause(); return 1;
     case K_PLAY: if (media_state() == MEDIA_PAUSED) media_resume(); return 1;
     case K_PAUSE: if (media_state() == MEDIA_PLAYING) media_pause(); return 1;
@@ -906,12 +965,24 @@ static int pl_tick(Screen *s, Uint32 now)
     chat_area_now(&ca, &sbs);
     if (ca.x != pl.chat_area.x || ca.w != pl.chat_area.w || sbs != pl.chat_sbs) {
         player_set_chat_area(ca, sbs);
-        if (!pl_chat_interim()) {
-            /* the picture glides aside for the side-by-side chat (TV: media_set_window, a P37 probe) */
-            Rectf va = pl_video_target();
-            pl_multi_place(va.x, va.w);
-        }
         redraw = 1;
+    }
+    /* the picture glides with the padding spring (it jumped to the target while the chat slid) */
+    if (!pl_chat_interim()) {
+        Rectf va = pl_video_area();
+        float dx = va.x - pl.placed_x, dw = va.w - pl.placed_w;
+        if (dx > 0.5f || dx < -0.5f || dw > 0.5f || dw < -0.5f) {
+            Uint64 t0 = SDL_GetPerformanceCounter();
+            pl_multi_place(va.x, va.w);
+            Uint32 us = (Uint32)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
+            if (us > pl.glide_us) pl.glide_us = us;
+            pl.placed_x = va.x;
+            pl.placed_w = va.w;
+            if (spring_done(&pl.pad_l) && spring_done(&pl.pad_r)) {
+                fprintf(stderr, "player: picture glide done, longest window call %u us\n", pl.glide_us);
+                pl.glide_us = 0;
+            }
+        }
     }
     if (pl_chat_interim()) { if (pl_chat_tick(now)) redraw = 1; }
     else if (chat_panel_tick(now)) redraw = 1;
@@ -1000,10 +1071,20 @@ static void pl_event(Screen *s, int ev, int a, void *data)
     if (ev == EV_FOREGROUND && pl.has_item) {
         if (!a) {
             pl.hidden = 1;
-            bg_pause(1);
+            /* A live stream of the TV bridge stops in the background instead of pausing: paused, the bridge kept
+             * fetching segments, and once the TV took the decoder away ("VDEC resource is released by policy action")
+             * the retries and the end card's countdown went on loading channels for 40 min. Back
+             * in front it starts again at the live edge, as bg_resume did after 30 s away anyway. */
+            if (pl.builtin == 1 && !pl.mode && pl_is_live() && !pl.leaving && !pl.wait_login && !pl.forced_error) {
+                ps_stop();
+                pl.restart_on_resume = 1;
+            } else {
+                bg_pause(1);
+            }
         } else {
             pl.hidden = 0;
             bg_resume();
+            restart_if_stopped();
         }
     }
     if (ev == EV_PREFS && data && !strcmp((const char *)data, "pref_player_bar_labels")) app_dirty();

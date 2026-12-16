@@ -329,7 +329,7 @@ void nav_broadcast(int ev, int a, void *data)
 static const char *const ROUTE_NAMES[NAV__N] = {
     "NAV_SPLASH", "NAV_LOGIN", "NAV_HOME", "NAV_SEARCH", "NAV_CATEGORY", "NAV_CHANNEL", "NAV_CLIPS", "NAV_STATS",
     "NAV_SETTINGS", "NAV_SETTINGS_PAGE", "NAV_INFO_PAGE", "NAV_PLAYER", "NAV_CTXMENU", "NAV_FOLLOW_QR", "NAV_PAIR",
-    "NAV_DEVICES", "NAV_SIGNOUT", "NAV_DEBUG", "NAV_GALLERY", "NAV_NOT_PORTED"
+    "NAV_DEVICES", "NAV_SIGNOUT", "NAV_DEBUG", "NAV_GALLERY", "NAV_NOT_PORTED", "NAV_BROWSE"
 };
 
 const char *nav_route_name(NavRoute r) { return r >= 0 && r < NAV__N ? ROUTE_NAMES[r] : "NAV__N"; }

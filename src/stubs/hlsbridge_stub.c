@@ -1,4 +1,4 @@
-/* IMPLEMENTED-BY: hlsbridge.c */
+/* IMPLEMENTED-BY: hlsbridge.c hlsbridge_windows.c */
 /* hlsbridge.h for the PC build, where build.py leaves hlsbridge.c out (FFmpeg and the local server are TV-only): the
  * master playlist passes through unchanged, like media_desktop.c's own media_prepare. Never in the TV build. */
 #include "hlsbridge.h"
@@ -38,3 +38,4 @@ int bridge_resolve_prepared_vod(const char *key, long start_ms, int slot, char *
     (void)key; (void)start_ms; (void)slot; (void)out; (void)n;
     return -1;
 }
+void bridge_set_live_lead(int n) { (void)n; }

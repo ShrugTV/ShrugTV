@@ -11,6 +11,7 @@
  * second (invisible: a window at most 59 s wider), so replayed recordings of the PC tests have stable request URLs.
  */
 #include "tw_browse.h"
+#include "account.h"
 #include "clock.h"
 #include "filter.h"
 #include "jobs.h"
@@ -136,6 +137,126 @@ int twb_category_streams(const char *game_id, const char *language, const char *
     take_cursor(root, out);
     sj_free(root);
     return rc < 0 ? -1 : 0;
+}
+
+/* ---- GQL directory ---- */
+
+static const char *const SORT_GQL[TWB_SORT__N] = { "VIEWER_COUNT", "VIEWER_COUNT_ASC", "RECENT", "RELEVANCE" };
+
+static int gql(const char *body, Sj **root)
+{
+    TapiOpts o = opts();
+    *root = NULL;
+    int st = tapi_gql(&o, body, root);
+    if (st < 200 || st > 299 || !*root || sj_get(*root, "errors")) { sj_free(*root); *root = NULL; return -1; }
+    return 0;
+}
+
+/* the cursor of the last edge when there is a next page, else "" */
+static void gql_cursor(const Sj *conn, ItemList *out)
+{
+    const Sj *edges = sj_get(conn, "edges");
+    int more = sj_bool(sj_get(conn, "pageInfo"), "hasNextPage", 0);
+    const char *c = more && sj_len(edges) > 0 ? sj_str(sj_at(edges, sj_len(edges) - 1), "cursor") : NULL;
+    snprintf(out->cursor, sizeof out->cursor, "%s", c ? c : "");
+}
+
+static void lower_cp(char *dst, size_t n, const char *src)
+{
+    size_t i = 0;
+    for (; src && src[i] && i + 1 < n; i++) dst[i] = (char)(src[i] >= 'A' && src[i] <= 'Z' ? src[i] + 32 : src[i]);
+    dst[i] = 0;
+}
+
+/* a GQL stream node as tapi_item_stream would have made it from Helix (the preview as Helix's template) */
+static int gql_stream(Item *it, const Sj *n)
+{
+    const Sj *b = sj_get(n, "broadcaster"), *g = sj_get(n, "game");
+    if (!b || !sj_str(b, "login")) return -1;
+    it->kind = IT_STREAM;
+    snprintf(it->id, sizeof it->id, "%s", sj_str(n, "id") ? sj_str(n, "id") : "");
+    snprintf(it->user_id, sizeof it->user_id, "%s", sj_str(b, "id") ? sj_str(b, "id") : "");
+    snprintf(it->login, sizeof it->login, "%s", sj_str(b, "login"));
+    snprintf(it->name, sizeof it->name, "%s", sj_str(b, "displayName") ? sj_str(b, "displayName") : it->login);
+    snprintf(it->title, sizeof it->title, "%s", sj_str(n, "title") ? sj_str(n, "title") : "");
+    snprintf(it->game_id, sizeof it->game_id, "%s", g && sj_str(g, "id") ? sj_str(g, "id") : "");
+    snprintf(it->game, sizeof it->game, "%s", g && sj_str(g, "displayName") ? sj_str(g, "displayName") : "");
+    lower_cp(it->language, sizeof it->language, sj_str(sj_get(b, "broadcastSettings"), "language"));
+    snprintf(it->type, sizeof it->type, "%s", sj_str(n, "type") ? sj_str(n, "type") : "live");
+    snprintf(it->thumb, sizeof it->thumb, "https://static-cdn.jtvnw.net/previews-ttv/live_user_%s-{width}x{height}.jpg",
+             it->login);
+    snprintf(it->avatar, sizeof it->avatar, "%s", sj_str(b, "profileImageURL") ? sj_str(b, "profileImageURL") : "");
+    it->viewers = (long long)sj_dbl(n, "viewersCount", 0);
+    it->started_ms = parse_rfc3339_ms(sj_str(n, "createdAt"));
+    if (it->started_ms < 0) it->started_ms = 0;
+    it->live = 1;
+    return 0;
+}
+
+#define GQL_STREAM_FIELDS \
+    "pageInfo{hasNextPage} edges{cursor node{id title viewersCount createdAt type broadcaster{id login displayName " \
+    "profileImageURL(width:70) broadcastSettings{language}} game{id displayName}}}"
+
+int twb_streams_sorted(const char *game_id, const char *language, int sort, const char *cursor, ItemList *out)
+{
+    if (sort < 0 || sort >= TWB_SORT__N) sort = TWB_SORT_VIEWERS;
+    /* a category in its default order stays on Helix (as before), signed in only: Helix answers 401 without a token,
+     * so signed out it asks GQL like the other orders; all of Twitch always asks GQL */
+    if (sort == TWB_SORT_VIEWERS && game_id && *game_id && acc_signed_in())
+        return twb_category_streams(game_id, language, cursor, out);
+    char opt[96], body[1400];
+    if (language && *language) snprintf(opt, sizeof opt, "sort:%s, languages:[\\\"%s\\\"]", SORT_GQL[sort], language);
+    else snprintf(opt, sizeof opt, "sort:%s", SORT_GQL[sort]);
+    if (game_id && *game_id)
+        snprintf(body, sizeof body, "{\"query\":\"query{game(id:\\\"%s\\\"){streams(first:30, after:\\\"%s\\\", options:{%s}){"
+                 GQL_STREAM_FIELDS "}}}\"}", game_id, cursor ? cursor : "", opt);
+    else
+        snprintf(body, sizeof body, "{\"query\":\"query{streams(first:30, after:\\\"%s\\\", options:{%s}){"
+                 GQL_STREAM_FIELDS "}}\"}", cursor ? cursor : "", opt);
+    Sj *root;
+    if (gql(body, &root)) { out->cursor[0] = 0; return -1; }
+    const Sj *d = sj_get(root, "data");
+    const Sj *conn = game_id && *game_id ? sj_get(sj_get(d, "game"), "streams") : sj_get(d, "streams");
+    const Sj *edges = sj_get(conn, "edges");
+    for (int i = 0; i < sj_len(edges); i++) {
+        Item *it = items_add(out);
+        if (!it) break;
+        RowType row = game_id && *game_id ? (language && *language ? ROW_CATEGORY_LANG : ROW_CATEGORY) : ROW_TOP_STREAMS;
+        if (gql_stream(it, sj_get(sj_at(edges, i), "node")) < 0 || filter_hides_item(it)) { out->n--; continue; }
+        it->row = row;
+    }
+    gql_cursor(conn, out);
+    sj_free(root);
+    return 0;
+}
+
+int twb_top_games(const char *cursor, ItemList *out)
+{
+    char body[600];
+    snprintf(body, sizeof body, "{\"query\":\"query{games(first:100, after:\\\"%s\\\"){pageInfo{hasNextPage} "
+             "edges{cursor node{id displayName viewersCount boxArtURL(width:285, height:380)}}}}\"}", cursor ? cursor : "");
+    Sj *root;
+    if (gql(body, &root)) { out->cursor[0] = 0; return -1; }
+    const Sj *conn = sj_get(sj_get(root, "data"), "games");
+    const Sj *edges = sj_get(conn, "edges");
+    for (int i = 0; i < sj_len(edges); i++) {
+        const Sj *n = sj_get(sj_at(edges, i), "node");
+        if (!sj_str(n, "id")) continue;
+        Item *it = items_add(out);
+        if (!it) break;
+        it->kind = IT_GAME;
+        it->row = ROW_TOP_CATEGORIES;
+        snprintf(it->id, sizeof it->id, "%s", sj_str(n, "id"));
+        snprintf(it->game_id, sizeof it->game_id, "%s", it->id);
+        snprintf(it->name, sizeof it->name, "%s", sj_str(n, "displayName") ? sj_str(n, "displayName") : "");
+        snprintf(it->game, sizeof it->game, "%s", it->name);
+        snprintf(it->box_art, sizeof it->box_art, "%s", sj_str(n, "boxArtURL") ? sj_str(n, "boxArtURL") : "");
+        it->viewers = (long long)sj_dbl(n, "viewersCount", 0);
+        if (filter_hides_item(it)) out->n--;
+    }
+    gql_cursor(conn, out);
+    sj_free(root);
+    return 0;
 }
 
 int twb_category_clips(const char *game_id, const char *cursor, ItemList *out)

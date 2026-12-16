@@ -209,19 +209,34 @@ def check(android):
 
 # ---- build step ----
 
+_DIR_HASH = {}
+
+
+def dir_hash(p):
+    """One folder's hash, once per run: every group hashes android_ref/ and res_webos/ again otherwise
+."""
+    if p not in _DIR_HASH:
+        h = hashlib.sha256()
+        for d, dirs, names in os.walk(p):
+            dirs.sort()
+            for n in sorted(names):
+                f = os.path.join(d, n)
+                h.update(os.path.relpath(f, p).encode())
+                with open(f, 'rb') as fh:
+                    h.update(fh.read())
+        _DIR_HASH[p] = h.digest()
+    return _DIR_HASH[p]
+
+
 def tree_hash(*paths):
     h = hashlib.sha256()
     for p in paths:
         if os.path.isfile(p):
             h.update(p.encode())
-            h.update(open(p, 'rb').read())
+            with open(p, 'rb') as fh:
+                h.update(fh.read())
         elif os.path.isdir(p):
-            for d, dirs, names in os.walk(p):
-                dirs.sort()
-                for n in sorted(names):
-                    f = os.path.join(d, n)
-                    h.update(os.path.relpath(f, p).encode())
-                    h.update(open(f, 'rb').read())
+            h.update(dir_hash(p))
     return h.hexdigest()
 
 

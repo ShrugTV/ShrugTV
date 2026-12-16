@@ -392,6 +392,9 @@ int launch_init(void)
     const char *params = NULL;
 #ifdef SHRUG_DESKTOP
     params = getenv("SHRUG_LAUNCH_PARAMS");
+#ifdef SHRUG_WINDOWS
+    if (!params) params = app_launch_params();     /* shrugtv.exe shrugtv://stream/<login> */
+#endif
 #else
     params = app_launch_params();   /* argv[1]; the TV wraps the parameters */
 #endif

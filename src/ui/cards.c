@@ -26,6 +26,7 @@
 #include "tr.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 /* v1 append requested in docs/arch/cr_P11.md 1; declared here until the integrator adds them to cards.h. */
@@ -90,6 +91,10 @@ float w_card_size(const Item *it, const CardOpts *o, float *h_card, float *h_tot
         w = dp(96);
         hc = (float)lroundf(w * 380.0f / 272.0f);
         ht = hc;
+        if (o && o->game_info) {
+            TextStyle tn = text_style(11, FW_SEMIBOLD), tv = st_channel();
+            ht += dp(6) + text_line_height(&tn) + dp(1) + text_line_height(&tv);
+        }
     } else {
         w = wide_w(o);
         hc = wide_h(w);
@@ -235,7 +240,7 @@ static void wide_card(FocusId id, const Item *it, const CardOpts *o, float x, fl
     FocusLook f = focus_fx(id, FX_CARD, focused, pressed);
     gfx_push_scale(pic.x + pic.w / 2, pic.y + pic.h / 2, f.scale);
     focus_glow(pic, rad(10), &f);
-    item_pic_url(it->thumb, 800, 450, url, sizeof url);           /* cardImageUrlFor: always 800x450 (L106-L113) */
+    item_card_pic_url(it->thumb, (int)lroundf(pic.w), (int)lroundf(pic.h), url, sizeof url);   /* #493 */
     picture(url, pic, rad(10), 0, group);
     if (stream && !(o && o->hide_badge)) live_badge(pic.x + dp(6), pic.y + dp(6));
     else if (!stream && o && o->show_rank && it->rank > 0) rank_badge(it->rank, pic.x + dp(6), pic.y + dp(6), 0);
@@ -275,6 +280,21 @@ static void game_card(FocusId id, const Item *it, const CardOpts *o, float x, fl
     picture(url, pic, rad(10), 0, o ? o->img_group : 0);
     focus_ring(pic, rad(10), &f);
     gfx_pop_scale();
+    if (o && o->game_info) {          /* the browse page: name and viewers like Twitch's directory */
+        TextStyle tn = text_style(11, FW_SEMIBOLD), tv = st_channel();
+        TextBox one = { w, 1, TXT_LEFT };
+        float ty = y + hc + dp(6);
+        text_draw(it->name[0] ? it->name : it->game, &tn, &one, x, ty, T.c.text);
+        if (it->viewers > 0) {
+            /* compact like Twitch's directory ("539K Zuschauer"): the plural's words after its number */
+            char v[96], num[24], out[128];
+            TRP(v, sizeof v, P_category_viewers, it->viewers, TA_D(it->viewers));
+            fmt_compact(it->viewers, num, sizeof num);
+            const char *rest = strchr(v, ' ');
+            snprintf(out, sizeof out, "%s%s", num, rest ? rest : "");
+            text_draw(out, &tv, &one, x, ty + text_line_height(&tn) + dp(1), T.c.textMedium);
+        }
+    }
 }
 
 /* ContentCard (L97-L104): STREAM -> StreamCard, CHANNEL -> ChannelCard, GAME -> GameCard, else VodCard. */
@@ -296,8 +316,21 @@ int card_grown(FocusId id, int focused, int pressed)
     return focus_fx(id, FX_CARD, 0, pressed).scale > 1.0005f;
 }
 
+/* The card drawn focused in the last frame: the red key toggles its favourite (colorkeys.c) */
+static Item focus_it;
+static Uint64 focus_frame;
+
+int card_focused_item(Item *out)
+{
+    Uint64 f = app_perf()->frames;
+    if (!focus_frame || focus_frame + 1 < f) return 0;
+    if (out) *out = focus_it;
+    return 1;
+}
+
 void w_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int focused, int pressed)
 {
+    if (focused && it) { focus_it = *it; focus_frame = app_perf()->frames; if (!focus_frame) focus_frame = 1; }
     if (!it) return;
     if (!card_dimmed(it, o)) {
         card_draw_body(id, it, o, x, y, focused, pressed);

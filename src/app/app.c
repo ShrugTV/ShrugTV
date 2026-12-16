@@ -25,8 +25,13 @@
 #include "store.h"
 #include "text.h"
 #include "toast.h"
+#include "player.h"
 #ifdef SHRUG_DESKTOP
 #include "testdrive.h"
+#endif
+#ifdef SHRUG_WINDOWS
+#include "media_windows.h"
+#include "winapp.h"
 #endif
 
 #include <SDL2/SDL_image.h>
@@ -44,8 +49,9 @@
 
 #define APP_ID "com.shrug.shrugtv.webos"
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.0.1"
+#define SHRUG_VERSION "3.1.0"          /* the builds pass pkg/appinfo.json's version */
 #endif
+static SDL_Window *app_win;
 #define MAX_SLEEP_MS 1000
 #define MEDIA_POLL_MS 100   /* loop wake-up while a medium is open (Luna answers do not wake it) */
 #define TIMERS 64
@@ -90,7 +96,12 @@ const char *app_data_dir(void)
         snprintf(dir, sizeof dir, "%s%s", env, env[n - 1] == '/' || env[n - 1] == '\\' ? "" : "/");
         return dir;
     }
+#ifdef SHRUG_WINDOWS
+    /* not the PC test build's folder: two programs on one sign-in would use up each other's refresh token */
+    char *p = SDL_GetPrefPath("ShrugTV", "ShrugTV");
+#else
     char *p = SDL_GetPrefPath("ShrugTV", "shrugtv-webos");
+#endif
     snprintf(dir, sizeof dir, "%s", p ? p : "./");
     SDL_free(p);
 #else
@@ -479,7 +490,7 @@ void app_thread_violation(const char *file, int line)
 {
     fprintf(stderr, "app: main-thread-only call from another thread at %s:%d\n", file, line);
     fflush(stderr);
-#ifdef SHRUG_DESKTOP
+#if defined(SHRUG_DESKTOP) && !defined(SHRUG_WINDOWS)
     abort();
 #endif
 }
@@ -547,9 +558,22 @@ static void stall_check(Uint64 *t, const char *step)
 
 static void handle_event(const SDL_Event *e)
 {
+#ifdef SHRUG_WINDOWS
+    winapp_event(app_win, e);
+#endif
     switch (e->type) {
     case SDL_QUIT: quitting = 1; break;
-    case SDL_KEYDOWN: case SDL_KEYUP: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
+    case SDL_KEYDOWN: case SDL_KEYUP:
+#ifdef SHRUG_WINDOWS
+        if (e->key.keysym.sym == SDLK_F11 || (e->key.keysym.sym == SDLK_RETURN && (e->key.keysym.mod & KMOD_ALT))) {
+            if (e->type == SDL_KEYDOWN && !e->key.repeat)
+                winapp_toggle_fullscreen(app_win);
+            break;
+        }
+#endif
+        keys_feed_sdl(e);
+        break;
+    case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
     case SDL_MOUSEMOTION:
         keys_feed_sdl(e);
         break;
@@ -574,17 +598,24 @@ static void draw_frame(void)
     in_draw = 1;
     gfx_begin_frame();
     nav_draw();
+    mini_draw();
     toast_draw();
     gfx_end_frame();
     in_draw = 0;
     Uint32 us = (Uint32)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
     perf.last_frame_us = us;
     if (us > perf.max_frame_us) perf.max_frame_us = us;
+#ifdef SHRUG_WINDOWS
+    media_compose();
+#endif
 #ifdef SHRUG_DESKTOP
     td_after_draw(renderer);
 #endif
     Uint64 tp = SDL_GetPerformanceCounter();
     SDL_RenderPresent(renderer);
+#ifdef SHRUG_WINDOWS
+    media_presented();
+#endif
     Uint64 tend = SDL_GetPerformanceCounter();
     Uint32 pus = (Uint32)((tend - tp) * 1000000 / SDL_GetPerformanceFrequency());
     fstat_add(us, pus, perf.frame_draw_calls);
@@ -668,6 +699,9 @@ static void loop(void)
         stall_check(&st, "media_pump");
         run_timers(now);
         stall_check(&st, "timers");
+#ifdef SHRUG_WINDOWS
+        winapp_tick(app_win, now, media_state() == MEDIA_PLAYING);
+#endif
         keys_tick(now);
         if (nav_tick(now)) dirty = 1;
         stall_check(&st, "screen ticks");
@@ -784,7 +818,6 @@ const char *app_launch_params(void) { return launch_params; }
 /* ---- relaunch ----
  * Registered with the system (media_webos.c), the app is no longer killed on a new launch, but the system does not
  * bring its window back either: it stays behind the launcher (measured on the C3, 2026-12-11). The app raises itself. */
-static SDL_Window *app_win;
 
 static void raise_on_launch(int ev, int a, void *data, void *ud)
 {
@@ -871,6 +904,15 @@ int app_run(int argc, char **argv)
         fprintf(stderr, "run start %s version %s pid %d\n", when, app_version(), (int)getpid());
     }
 #endif
+#ifdef SHRUG_WINDOWS
+    if (winapp_handed_over(launch_params)) return 0;
+    /* no console (subsystem windows): keep the run's output like the TV does */
+    if (!GetStdHandle(STD_ERROR_HANDLE)) {
+        char lp[760];
+        snprintf(lp, sizeof lp, "%sshrugtv.log", app_data_dir());
+        if (freopen(lp, "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+    }
+#endif
     if (pre_ms >= 0) fprintf(stderr, "boot -%ld ms: process start (before app_run)\n", pre_ms);
     post_lock = SDL_CreateMutex();
     log_init(app_data_dir());
@@ -898,6 +940,9 @@ int app_run(int argc, char **argv)
     /* OpenGL is closest to the TV's GLES; Windows' default Direct3D 9 drew only black here (measured 2026-11-30) */
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
 #endif
+#ifdef SHRUG_WINDOWS
+    SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#endif
     /* Before SDL: only a luna handle under the app's own id may talk to com.webos.media, and SDL takes that name
      * for itself when it starts first (measured on the C3, 2026-11-30). media_init also loads the bridge
      * (bridge_init) on the TV. */
@@ -914,10 +959,17 @@ int app_run(int argc, char **argv)
         const char *drv = getenv("SDL_RENDER_DRIVER");
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, drv && *drv ? drv : "software");
     }
+#ifdef SHRUG_WINDOWS
+    /* where the UI punches alpha 0 the video is drawn behind it (media_windows.c) */
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+    if (scripted) SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+    SDL_Window *win = winapp_window();
+#else
     SDL_Window *win = scripted
         ? SDL_CreateWindow("ShrugTV (test)", 0, 0, SCREEN_W, SCREEN_H, SDL_WINDOW_HIDDEN)
         : SDL_CreateWindow("ShrugTV (PC test)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720,
                            SDL_WINDOW_RESIZABLE);
+#endif
 #else
 #ifdef SHRUG_ANDROID
     /* An alpha channel: where the core punches alpha 0 the video surface under SDL's shows through (media_android.c) */
@@ -933,6 +985,9 @@ int app_run(int argc, char **argv)
     TTF_Init();
     IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG);
     gfx_init(renderer);
+#ifdef SHRUG_WINDOWS
+    media_windows_bind(win, renderer);
+#endif
     boot_mark("window, renderer");
     app_win = win;
     app_listen(EV_LAUNCH, raise_on_launch, NULL);
@@ -945,6 +1000,10 @@ int app_run(int argc, char **argv)
     loop();
 
     quit_watch_start();
+#ifdef SHRUG_WINDOWS
+    winapp_save(app_win);
+    SDL_HideWindow(app_win);
+#endif
     quit_step("quit hooks");
     for (int i = 0; i < reg_n_quits; i++) reg_quits[i].fn();
     quit_step("screens");

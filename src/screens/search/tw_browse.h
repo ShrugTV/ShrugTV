@@ -11,6 +11,13 @@
  * array is an empty page, not a failure (CategoryActivity.kt load()). */
 int twb_category_streams(const char *game_id, const char *language, const char *cursor, ItemList *out);
 int twb_category_clips(const char *game_id, const char *cursor, ItemList *out);
+/* The browse page and the sort button (the author 2026-12-15): Twitch's directory sorts through GQL
+ * (gql.twitch.tv, the same client as the home rows); a category in TWB_SORT_VIEWERS stays on Helix as before. */
+enum { TWB_SORT_VIEWERS, TWB_SORT_VIEWERS_ASC, TWB_SORT_RECENT, TWB_SORT_RELEVANCE, TWB_SORT__N };
+/* live streams of a category (game_id) or of all Twitch (game_id NULL/""), language "" = all, in that order */
+int twb_streams_sorted(const char *game_id, const char *language, int sort, const char *cursor, ItemList *out);
+/* Twitch's top categories (GQL games, viewers desc), 100 a page */
+int twb_top_games(const char *cursor, ItemList *out);
 int twb_channel_videos(const char *user_id, const char *type, const char *cursor, const char *avatar, ItemList *out);
 int twb_channel_clips(const char *user_id, const char *cursor, const char *avatar, ItemList *out);
 /* helix/streams?user_id=: 1 = live (out filled), 0 = not live, -1 = no answer (counts as offline once checked) */

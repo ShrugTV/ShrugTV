@@ -3,7 +3,7 @@
 <resources>
     <string name="input_send">wyślij</string>
     <string name="pref_title_app_language">Język aplikacji</string>
-    <string name="array_chat_background_opacity_default" formatted="false">60% (domyślnie)</string>
+    <string name="array_chat_background_opacity_default" formatted="false">50% (domyślnie)</string>
     <string name="array_display_chat_emote_size">Auto, skaluje się z czcionką</string>
     <string name="array_display_chat_emote_size_bigger">Auto, skaluje się z czcionką (większe)</string>
     <string name="array_display_chat_emote_size_normal">Auto, skaluje się z czcionką (normalne)</string>
@@ -864,8 +864,8 @@
         <item>20%</item>
         <item>30%</item>
         <item>40%</item>
-        <item>50%</item>
         <item>@string/array_chat_background_opacity_default</item>
+        <item>60%</item>
         <item>70%</item>
         <item>80%</item>
         <item>90%</item>
@@ -886,10 +886,10 @@
     </string-array>
     <string-array name="display_chat_font_size">
         <item>10</item>
-        <item>11</item>
+        <item>11 (domyślnie)</item>
         <item>12</item>
         <item>13</item>
-        <item>14 (domyślnie)</item>
+        <item>14</item>
         <item>15</item>
         <item>16</item>
         <item>17</item>
@@ -914,8 +914,8 @@
         <item>100</item>
         <item>150</item>
         <item>175</item>
-        <item>200</item>
-        <item>225 (domyślnie dla czcionki 14)</item>
+        <item>200 (domyślnie)</item>
+        <item>225</item>
         <item>250</item>
         <item>275</item>
         <item>300</item>
@@ -1118,9 +1118,9 @@
         <item>60 s</item>
     </string-array>
     <string-array name="display_chat_animation">
-        <item>Wyłączone (twarde cięcie)</item>
+        <item>Wyłączone (twarde cięcie, domyślnie)</item>
         <item>Pojawianie się</item>
-        <item>Przesuwanie (domyślnie)</item>
+        <item>Przesuwanie</item>
         <item>Powolne przesuwanie</item>
     </string-array>
     <string-array name="display_chat_merge_repeats">

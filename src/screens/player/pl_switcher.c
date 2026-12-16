@@ -3,6 +3,9 @@
  * opens it over the whole screen; Up/Down step through the enabled lists (followed, same category, category in your
  * language, recently watched, top streams, top in your language; all off = followed), Down on the first list closes,
  * Left/Right move along the cards (no wrap), OK plays the card with its list as the new zapping row, Back closes.
+ * The list the stream was picked from opens first, and every list starts on the playing channel, which stays in it
+ * (OK on it only closes): Left/Right go on from the card it was picked from (before, the playing
+ * channel was left out and every list started on its first card).
  * Every opening shows the lists of the last opening at once when they are under a minute old and made for the same
  * channel context, and refreshes them in the background (a list under 15 s old is not asked again); the followed list
  * of a first opening is taken from the zapping row when the stream came from it. A refreshed list replaces the shown
@@ -47,6 +50,7 @@
 
 typedef struct {
     int on, loaded, empty;
+    int playing;                  /* index of the playing channel in items, -1 = not in this list */
     ItemList items;
 } SwList;
 
@@ -66,6 +70,7 @@ typedef struct {
 static struct {
     SwList l[TWP_LISTS];
     int cur, focus, dir;
+    int moved;                    /* Left/Right moved the focus in the shown list since it was opened or changed */
     int buttons;                  /* pref_switcher_updown off: the lists are header buttons */
     int header;                   /* buttons style: the focus is on a header button (else on the cards) */
     int tab;                      /* buttons style: the list whose button has the focus */
@@ -150,20 +155,49 @@ static void list_key(int i, const TwpCtx *c, char *out, size_t n)
     }
 }
 
-/* l->items = raw without the playing channel */
+static int is_playing(const Item *c)
+{
+    if (!pl.has_item) return 0;
+    if (c->user_id[0] && pl.cur.user_id[0]) return !strcmp(c->user_id, pl.cur.user_id);
+    return c->login[0] && !SDL_strcasecmp(c->login, pl.cur.login);
+}
+
+/* l->items = raw, the playing channel included and remembered: the focus starts on it, so Left/Right go on from the
+ * card it was picked from (before, it was left out and the focus started on the first card).
+ * A list with nothing but the playing channel counts as empty. */
 static void fill_list(SwList *l, const ItemList *raw)
 {
     items_free(&l->items);
     memset(&l->items, 0, sizeof l->items);
+    l->playing = -1;
     for (int i = 0; i < raw->n; i++) {
         const Item *c = &raw->v[i];
-        if (pl.has_item && c->user_id[0] && !strcmp(c->user_id, pl.cur.user_id)) continue;
-        if (pl.has_item && !c->user_id[0] && c->login[0] && !SDL_strcasecmp(c->login, pl.cur.login)) continue;
+        int me = is_playing(c);
+        if (me && l->playing >= 0) continue;
         Item *d = items_add(&l->items);
-        if (d) *d = *c;
+        if (!d) continue;
+        *d = *c;
+        if (me) l->playing = l->items.n - 1;
     }
     l->loaded = 1;
-    l->empty = l->items.n == 0;
+    l->empty = l->items.n - (l->playing >= 0) == 0;
+}
+
+/* where the focus starts in list i: the playing channel, else the first card */
+static int start_focus(int i) { return sw.l[i].loaded && sw.l[i].playing >= 0 ? sw.l[i].playing : 0; }
+
+/* puts the focus on the start card of the shown list and scrolls there at once */
+static void focus_start(void)
+{
+    sw.focus = start_focus(sw.cur);
+    sw.moved = 0;
+    /* the start card in the middle, as far as the row reaches */
+    int n = sw.l[sw.cur].items.n;
+    float off = ROW_LEFT + sw.focus * CARD_PITCH + CARD_W / 2 - SCREEN_W / 2;
+    float max = ROW_LEFT + n * CARD_PITCH - dp(16) + ROW_LEFT - SCREEN_W;
+    if (off > max) off = max;
+    sw.offset_target = off > 0 ? off : 0;
+    spring_snap(&sw.scroll, sw.offset_target);
 }
 
 static void keep(int i, const ItemList *raw, const char *key)
@@ -205,7 +239,7 @@ static void sw_done(void *ud, int dropped)
         /* a list on screen with the focus beyond its first card keeps what it shows (the cards would move under the
          * focus); the refreshed answer is kept for the next opening. A failed refresh keeps the shown list. */
         int shown = l->loaded && !l->empty;
-        if ((shown && !j->ok) || (shown && j->list == sw.cur && sw.focus > 0 && pl.ov == OV_SWITCHER)) {
+        if ((shown && !j->ok) || (shown && j->list == sw.cur && sw.moved && pl.ov == OV_SWITCHER)) {
             items_free(&j->out);
             free(j);
             return;
@@ -213,12 +247,9 @@ static void sw_done(void *ud, int dropped)
         int was_loaded = l->loaded;
         /* the playing channel is left out */
         fill_list(l, &j->out);
+        (void)was_loaded;
         if (j->list == sw.cur) {
-            if (!was_loaded) {
-                sw.focus = 0;
-                sw.offset_target = 0;
-                spring_snap(&sw.scroll, 0);
-            }
+            if (!sw.moved) focus_start();   /* a list not touched yet starts on the playing channel */
             if (l->empty && !sw.buttons) step(sw.dir ? sw.dir : 1);   /* the button style skips nothing */
         }
         app_dirty();
@@ -258,13 +289,17 @@ void pl_switcher_open(void)
     }
     sw.cur = 0;
     while (sw.cur < TWP_LISTS && !sw.l[sw.cur].on) sw.cur++;
-    sw.focus = 0;
+    /* the list the stream was picked from opens first, if it is one of the switcher's */
+    static const RowType from[TWP_LISTS] = {
+        ROW_FOLLOWED_LIVE, ROW_CATEGORY, ROW_CATEGORY_LANG, ROW_LIVE_HISTORY, ROW_TOP_STREAMS, ROW_LANGUAGE_STREAMS
+    };
+    for (int i = 0; i < TWP_LISTS; i++)
+        if (sw.l[i].on && pl.row == from[i] && pl.row != ROW_NONE) { sw.cur = i; break; }
     sw.dir = 1;
     sw.buttons = !pref_bool(PREF_pref_switcher_updown);   /* read on every opening (remember in the overlay) */
     sw.header = sw.buttons;
     sw.tab = sw.cur;
-    sw.offset_target = 0;
-    spring_snap(&sw.scroll, 0);
+    focus_start();
     spring_to(&sw.anim, 1.0f, 400);
     /* the first list shown may be known empty now: the step style starts on the next one */
     if (!sw.buttons && sw.cur < TWP_LISTS && sw.l[sw.cur].loaded && sw.l[sw.cur].empty) step(1);
@@ -311,9 +346,7 @@ static void step(int dir)
         int i = ((sw.cur + dir * k) % TWP_LISTS + TWP_LISTS) % TWP_LISTS;
         if (visible_list(i)) { sw.cur = i; break; }
     }
-    sw.focus = 0;
-    sw.offset_target = 0;
-    spring_snap(&sw.scroll, 0);
+    focus_start();
     app_dirty();
 }
 
@@ -336,6 +369,11 @@ static void play_card(void)
     for (int i = 0; i < q.n; i++) q.v[i].row = rows[sw.cur];
     Item it = q.v[sw.focus];
     int at = sw.focus;
+    if (sw.focus == l->playing) {   /* it plays already: OK just closes */
+        items_free(&q);
+        pl_dismiss_overlay();
+        return;
+    }
     pl_dismiss_overlay();
     pl_play_item(&it, &q, at);
     items_free(&q);
@@ -345,6 +383,7 @@ static void multi_card(void)
 {
     SwList *l = &sw.l[sw.cur];
     if (!l->loaded || sw.focus >= l->items.n || pl.builtin != 1 || pl.mode || !media2_supported()) return;
+    if (sw.focus == l->playing) return;
     Item it = l->items.v[sw.focus];
     pl_dismiss_overlay();
     pl_multi_start(&it);
@@ -394,9 +433,7 @@ static int buttons_key(const KeyEv *k)
         if (!sw.header) return 0;
         if (k->act == KA_CLICK && sw.tab != sw.cur) {
             sw.cur = sw.tab;
-            sw.focus = 0;
-            sw.offset_target = 0;
-            spring_snap(&sw.scroll, 0);
+            focus_start();
             app_dirty();
         }
         return 1;
@@ -423,10 +460,10 @@ int pl_switcher_key(const KeyEv *k)
         }
         return 1;
     case K_LEFT:
-        if ((k->act == KA_DOWN || k->act == KA_REPEAT) && sw.focus > 0) { sw.focus--; bring_into_view(); }
+        if ((k->act == KA_DOWN || k->act == KA_REPEAT) && sw.focus > 0) { sw.focus--; sw.moved = 1; bring_into_view(); }
         return 1;
     case K_RIGHT:
-        if ((k->act == KA_DOWN || k->act == KA_REPEAT) && sw.focus < l->items.n - 1) { sw.focus++; bring_into_view(); }
+        if ((k->act == KA_DOWN || k->act == KA_REPEAT) && sw.focus < l->items.n - 1) { sw.focus++; sw.moved = 1; bring_into_view(); }
         return 1;
     case K_OK: case K_ENTER:
         if (k->act == KA_CLICK) play_card();
@@ -452,7 +489,8 @@ static void dwell_tick(Uint32 now)
         return;
     }
     SwList *l = &sw.l[sw.cur];
-    const Item *it = l->loaded && sw.focus >= 0 && sw.focus < l->items.n ? &l->items.v[sw.focus] : NULL;
+    const Item *it = l->loaded && sw.focus >= 0 && sw.focus < l->items.n && sw.focus != l->playing
+                     ? &l->items.v[sw.focus] : NULL;
     if (!it || !it->login[0] || !(it->live || it->kind == IT_STREAM)) {
         sw.dwell_login[0] = 0;
         return;

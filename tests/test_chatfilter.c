@@ -196,7 +196,7 @@ int main(void)
     ChatFilter lf;
     memset(&lf, 0, sizeof lf);
     chatfilter_load(&lf);
-    CHECK(!lf.show_subs && lf.show_gifts && !lf.bots && !lf.mod_bots && !lf.commands && !lf.nusers && !lf.nwords);
+    CHECK(!lf.show_subs && !lf.show_gifts && !lf.bots && !lf.mod_bots && !lf.commands && !lf.nusers && !lf.nwords);
     CHECK(lf.hl_color == 0x9F7AEA && !lf.hl_broadcaster);
     set("pref_filter_users", "a,b");
     set("pref_filter_words", "w");

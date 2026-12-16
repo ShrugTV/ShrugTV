@@ -77,4 +77,11 @@ void   player_notice(const char *text, int ms);   /* hub "notify" while playing 
 int    player_multiview(void);                   /* two streams side by side (pl_multi.c) */
 int    player_overlay_open(void);                 /* a player overlay (bar, switcher, menu) is shown */
 
+/* v1 append: the mini player, the live stream in a window over the pages (pl_mini.c) */
+int    mini_on(void);
+int    mini_key(const KeyEv *k);                  /* keys.c, before nav_key; 1 = consumed */
+void   mini_draw(void);                           /* app.c, after nav_draw */
+/* v1 append: the colour keys on the pages (colorkeys.c); the player keeps its own */
+int    colorkey(const KeyEv *k);                  /* keys.c, after mini_key; 1 = consumed */
+
 #endif

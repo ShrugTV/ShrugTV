@@ -46,10 +46,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TAB_ALL, TAB_LANGUAGE, TAB_CLIPS };
+/* TAB_GAMES / TAB_TOP: the browse page (NAV_BROWSE): Twitch's top categories and top streams */
+enum { TAB_ALL, TAB_LANGUAGE, TAB_CLIPS, TAB_GAMES, TAB_TOP };
 enum { FA_NONE, FA_BUTTONS, FA_GRID, FA_RETRY };
-enum { BTN_FOLLOW, BTN_ALL, BTN_LANGUAGE, BTN_CLIPS };
+/* in display order; which are shown depends on the mode (button_shown) */
+enum { BTN_FOLLOW, BTN_ALL, BTN_LANGUAGE, BTN_CLIPS, BTN_GAMES, BTN_TOP, BTN_SORT, BTN__N };
 #define COLS 5
+#define COLS_GAMES 8
 
 typedef struct {
     Item game;                    /* what the page was opened with (copied) */
@@ -59,6 +62,10 @@ typedef struct {
     char lang_code[16];
     const char *lang_name;
     int tab;
+    int browse;                   /* opened as the browse page, without a game */
+    int sort;                     /* TWB_SORT_*: streams of the category or of all Twitch (kept across tabs) */
+    int cols;                     /* COLS, or COLS_GAMES for box art */
+    char sort_label[96];
     /* per tab (reset on a switch) */
     ItemList list;
     int has_cursor;               /* Android cursor != null */
@@ -68,14 +75,14 @@ typedef struct {
     /* focus */
     int area, btn;
     GridNav grid;
-    CardOpts card_stream, card_clip;
+    CardOpts card_stream, card_clip, card_game;
     float body_y;                 /* top of the grid's viewport (header height dependent) */
 } Cat;
 
 typedef struct {
     Screen *s;
     unsigned gen, seq;
-    int tab;
+    int tab, sort;
     char game_id[24], lang[16], cursor[160];
     ItemList got;
     int rc;
@@ -91,10 +98,20 @@ extern const ScreenDef category_def;
 
 static TextStyle st_title(void) { return text_style(24, FW_EXTRABOLD); }
 static TextStyle st_viewers(void) { return text_style(11, FW_REGULAR); }
-static float cell_w(void) { return (CONTENT_W - (COLS - 1) * dp(14)) / COLS; }
+static float cell_w(const Cat *c) { return (CONTENT_W - (c->cols - 1) * dp(14)) / c->cols; }
 
-static int n_buttons(const Cat *c) { (void)c; return 4; }
-static int button_shown(const Cat *c, int b) { return b != BTN_LANGUAGE || c->lang_possible; }
+static int n_buttons(const Cat *c) { (void)c; return BTN__N; }
+static int button_shown(const Cat *c, int b)
+{
+    if (c->browse) return b == BTN_GAMES || b == BTN_TOP || (b == BTN_SORT && c->tab == TAB_TOP);
+    if (b == BTN_GAMES || b == BTN_TOP) return 0;
+    if (b == BTN_LANGUAGE) return c->lang_possible;
+    if (b == BTN_SORT) return c->tab != TAB_CLIPS;
+    return 1;
+}
+
+static const StrId SORT_NAME[TWB_SORT__N] = { S_category_sort_viewers, S_category_sort_viewers_asc,
+                                               S_category_sort_recent, S_category_sort_relevance };
 
 static const char *button_label(const Cat *c, int b)
 {
@@ -102,11 +119,28 @@ static const char *button_label(const Cat *c, int b)
     case BTN_FOLLOW: return tr(S_category_follow);
     case BTN_ALL: return tr(S_category_all_languages);
     case BTN_LANGUAGE: return c->lang_name;
+    case BTN_GAMES: return tr(S_browse_categories);
+    case BTN_TOP: return tr(S_browse_live);
+    case BTN_SORT: {
+        Cat *m = (Cat *)c;
+        snprintf(m->sort_label, sizeof m->sort_label, "%s %s", tr(S_category_sort), tr(SORT_NAME[c->sort]));
+        return c->sort_label;
+    }
     default: return tr(S_category_clips);
     }
 }
 
-static int button_tab(int b) { return b == BTN_ALL ? TAB_ALL : b == BTN_LANGUAGE ? TAB_LANGUAGE : TAB_CLIPS; }
+static int button_tab(int b)
+{
+    switch (b) {
+    case BTN_ALL: return TAB_ALL;
+    case BTN_LANGUAGE: return TAB_LANGUAGE;
+    case BTN_GAMES: return TAB_GAMES;
+    case BTN_TOP: return TAB_TOP;
+    case BTN_CLIPS: return TAB_CLIPS;
+    default: return -1;           /* Follow, Sort: no tab */
+    }
+}
 
 static ButtonSpec button_spec(const Cat *c, int b)
 {
@@ -114,7 +148,7 @@ static ButtonSpec button_spec(const Cat *c, int b)
     memset(&bs, 0, sizeof bs);
     bs.label = button_label(c, b);
     bs.icon = IC_NONE;
-    bs.kind = b != BTN_FOLLOW && c->tab == button_tab(b) ? BTN_SELECTED : BTN_PLAIN;
+    bs.kind = button_tab(b) >= 0 && c->tab == button_tab(b) ? BTN_SELECTED : BTN_PLAIN;
     return bs;
 }
 
@@ -124,6 +158,19 @@ static void head_geo(const Cat *c, Head *h)
 {
     TextStyle ts = st_title(), vs = st_viewers();
     float col_h = text_line_height(&ts) + dp(4);
+    if (c->browse) {              /* no box art: title and buttons from the left edge */
+        float bh = dp(40);
+        col_h += dp(6) + bh;
+        h->row_h = col_h;
+        h->art_y = PAD_T;
+        h->col_x = PAD_L;
+        h->col_y = PAD_T;
+        h->title_y = PAD_T;
+        h->viewers_y = h->title_y + text_line_height(&ts) + dp(4);
+        h->buttons_y = h->col_y + col_h - bh;
+        h->body_y = PAD_T + h->row_h + dp(18);
+        return;
+    }
     if (c->viewers > 0) col_h += text_line_height(&vs) + dp(4);
     float bh = dp(40);            /* every button of the row: tv-material MinHeight 40 dp (labelLarge fits) */
     col_h += dp(6) + bh;
@@ -151,27 +198,31 @@ static float button_x(const Cat *c, int b)
     return x;
 }
 
-static const CardOpts *card_opts(const Cat *c) { return c->tab == TAB_CLIPS ? &c->card_clip : &c->card_stream; }
+static const CardOpts *card_opts(const Cat *c)
+{
+    return c->tab == TAB_CLIPS ? &c->card_clip : c->tab == TAB_GAMES ? &c->card_game : &c->card_stream;
+}
 
 static float card_h(const Cat *c, float *pic_h)
 {
     float hc = 0, ht = 0;
     Item probe;
     memset(&probe, 0, sizeof probe);
-    probe.kind = c->tab == TAB_CLIPS ? IT_CLIP : IT_STREAM;
+    probe.kind = c->tab == TAB_CLIPS ? IT_CLIP : c->tab == TAB_GAMES ? IT_GAME : IT_STREAM;
     w_card_size(&probe, card_opts(c), &hc, &ht);
     if (pic_h) *pic_h = hc;
     return ht;
 }
 
 static float row_pitch(const Cat *c) { return card_h(c, NULL) + dp(18); }
-static float card_x(int i) { return PAD_L + (i % COLS) * (cell_w() + dp(14)); }
+static float card_x(const Cat *c, int i) { return PAD_L + (i % c->cols) * (cell_w(c) + dp(14)); }
+static float card_w(const Cat *c) { return dp(card_opts(c)->w_dp); }
 /* card i's top in the grid's content (content padding 8 dp) */
-static float card_y_content(const Cat *c, int i) { return dp(8) + (i / COLS) * row_pitch(c); }
+static float card_y_content(const Cat *c, int i) { return dp(8) + (i / c->cols) * row_pitch(c); }
 
 static void sync_scroller(Cat *c)
 {
-    int rows = (c->list.n + COLS - 1) / COLS;
+    int rows = (c->list.n + c->cols - 1) / c->cols;
     c->grid.vert.viewport = SCREEN_H - c->body_y;
     c->grid.vert.content = dp(8) + (rows > 0 ? rows * row_pitch(c) - dp(18) : 0) + dp(48);
 }
@@ -199,7 +250,9 @@ static void job_run(void *ud)
 {
     CatJob *j = ud;
     if (j->tab == TAB_CLIPS) j->rc = twb_category_clips(j->game_id, j->cursor, &j->got);
-    else j->rc = twb_category_streams(j->game_id, j->tab == TAB_LANGUAGE ? j->lang : NULL, j->cursor, &j->got);
+    else if (j->tab == TAB_GAMES) j->rc = twb_top_games(j->cursor, &j->got);
+    else if (j->tab == TAB_TOP) j->rc = twb_streams_sorted(NULL, "", j->sort, j->cursor, &j->got);
+    else j->rc = twb_streams_sorted(j->game_id, j->tab == TAB_LANGUAGE ? j->lang : "", j->sort, j->cursor, &j->got);
 }
 
 static void job_done(void *ud, int dropped)
@@ -214,7 +267,8 @@ static void job_done(void *ud, int dropped)
                 const Item *it = &j->got.v[i];
                 int dup = 0;
                 for (int k = 0; k < c->list.n && !dup; k++)
-                    dup = j->tab == TAB_CLIPS ? !strcmp(c->list.v[k].id, it->id) : !strcmp(c->list.v[k].login, it->login);
+                    dup = j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? !strcmp(c->list.v[k].id, it->id)
+                                                                     : !strcmp(c->list.v[k].login, it->login);
                 if (dup) continue;
                 Item *dst = items_add(&c->list);
                 if (dst) *dst = *it;
@@ -249,6 +303,7 @@ static void more(Screen *s)
     j->gen = s->gen;
     j->seq = c->seq;
     j->tab = c->tab;
+    j->sort = c->sort;
     snprintf(j->game_id, sizeof j->game_id, "%s", c->game.game_id);
     snprintf(j->lang, sizeof j->lang, "%s", c->lang_code);
     snprintf(j->cursor, sizeof j->cursor, "%s", c->list.cursor);
@@ -262,6 +317,7 @@ static void reset_tab(Screen *s, int tab)
     items_free(&c->list);
     memset(&c->list, 0, sizeof c->list);
     c->tab = tab;
+    c->cols = c->grid.cols = tab == TAB_GAMES ? COLS_GAMES : COLS;
     c->has_cursor = 1;            /* cursor = "" */
     c->loading = 0;
     c->failed = 0;
@@ -280,7 +336,12 @@ static void cat_enter(Screen *s, const void *arg)
     Cat *c = s->st;
     const Item *it = arg;
     c->game = *it;
-    if (it->kind == IT_GAME) {
+    c->browse = it->kind == IT_ACTION && !strcmp(it->id, "browse");
+    c->sort = TWB_SORT_VIEWERS;
+    if (c->browse) {
+        snprintf(c->title, sizeof c->title, "%s", tr(S_browse_title));
+        c->viewers = 0;
+    } else if (it->kind == IT_GAME) {
         if (!c->game.game_id[0]) snprintf(c->game.game_id, sizeof c->game.game_id, "%s", it->id);
         snprintf(c->title, sizeof c->title, "%s", it->name[0] ? it->name : it->game);
         c->viewers = it->viewers;
@@ -300,6 +361,9 @@ static void cat_enter(Screen *s, const void *arg)
     c->card_clip = c->card_stream;
     c->card_clip.show_progress = 1;
     c->card_clip.dim = !strcmp(pref_str(PREF_pref_vods_seen), "dim");
+    c->card_game = c->card_stream;
+    c->card_game.w_dp = 96;
+    c->card_game.game_info = 1;
     pref_str_copy(PREF_prefs_languagerow, c->lang_code, sizeof c->lang_code);
     c->lang_possible = pref_bool(PREF_pref_show_language_row_games) && c->lang_code[0];
     c->lang_name = twb_language_name(c->lang_code);
@@ -307,8 +371,9 @@ static void cat_enter(Screen *s, const void *arg)
     head_geo(c, &h);
     c->body_y = h.body_y;
     c->area = FA_NONE;
-    c->btn = BTN_ALL;
-    reset_tab(s, c->lang_possible && pref_bool(PREF_pref_language_row_as_primary) ? TAB_LANGUAGE : TAB_ALL);
+    c->btn = c->browse ? BTN_GAMES : BTN_ALL;
+    if (c->browse) c->lang_possible = 0;
+    reset_tab(s, c->browse ? TAB_GAMES : c->lang_possible && pref_bool(PREF_pref_language_row_as_primary) ? TAB_LANGUAGE : TAB_ALL);
     c->area = FA_NONE;
 }
 
@@ -341,9 +406,10 @@ static int nearest_button(const Cat *c, float x0, float w0)
 static int nearest_col(const Cat *c, float x0, float w0)
 {
     int best = 0, best_in = 0;
-    float bd = 1e9f, w = dp(150), cx = x0 + w0 / 2;
-    for (int col = 0; col < COLS && col < c->list.n; col++) {
-        float x = card_x(col);
+    float bd = 1e9f, cx = x0 + w0 / 2;
+    float w = card_w(c);
+    for (int col = 0; col < c->cols && col < c->list.n; col++) {
+        float x = card_x(c, col);
         int in = x < x0 + w0 && x + w > x0;
         float d = fabsf(x + w / 2 - cx);
         if (in > best_in || (in == best_in && d < bd)) { bd = d; best = col; best_in = in; }
@@ -365,8 +431,17 @@ static void press_button(Screen *s, int b)
         nav_go(NAV_FOLLOW_QR, &a);
         return;
     }
+    if (b == BTN_SORT) {          /* the next order; the list loads again in it, on the same tab */
+        c->sort = (c->sort + 1) % TWB_SORT__N;
+        reset_tab(s, c->tab);
+        c->area = FA_BUTTONS;
+        c->focus_first = 0;       /* the focus stays on the button: pressing again cycles on */
+        return;
+    }
     int t = button_tab(b);
-    if (t != c->tab) reset_tab(s, t);
+    if (t >= 0 && t != c->tab) reset_tab(s, t);
+    /* the Sort button comes and goes with the tab: keep the focus on a shown button */
+    if (!button_shown(c, c->btn)) c->btn = b;
 }
 
 static int cat_key(Screen *s, const KeyEv *k)
@@ -381,7 +456,7 @@ static int cat_key(Screen *s, const KeyEv *k)
         /* nothing focused yet (no card arrived): the first move focuses the first focusable, "Follow" */
         if (arrow(k) && (k->code == K_UP || k->code == K_DOWN || k->code == K_LEFT || k->code == K_RIGHT)) {
             c->area = FA_BUTTONS;
-            c->btn = BTN_FOLLOW;
+            c->btn = c->browse ? BTN_GAMES : BTN_FOLLOW;
             app_dirty();
         }
         return 1;
@@ -432,7 +507,7 @@ static int cat_key(Screen *s, const KeyEv *k)
         app_dirty();
     } else if (r == NAVR_EDGE_UP) {
         c->area = FA_BUTTONS;
-        c->btn = nearest_button(c, card_x(before), dp(150));
+        c->btn = nearest_button(c, card_x(c, before), card_w(c));
         ps_dwell_clear();
         app_dirty();
     }
@@ -447,7 +522,7 @@ static int cat_tick(Screen *s, Uint32 now)
     if (c->has_cursor && !c->loading && c->list.n > 0) {
         float off = c->grid.vert.s.x, view = SCREEN_H - c->body_y;
         int last_row = (int)((off + view) / row_pitch(c));
-        int last_visible = (last_row + 1) * COLS - 1;
+        int last_visible = (last_row + 1) * c->cols - 1;
         if (last_visible >= c->list.n - 5) more(s);
     }
     return 0;
@@ -464,6 +539,7 @@ static void cat_draw(Screen *s)
 
     /* header: box art, title, viewers, buttons */
     char url[400];
+    if (!c->browse) {
     item_pic_url(c->game.box_art[0] ? c->game.box_art : c->game.thumb, 272, 380, url, sizeof url);
     float aw = dp(54), ah = (float)lroundf(dp(54) * 380.0f / 272.0f);
     ImgReq rq;
@@ -474,6 +550,7 @@ static void cat_draw(Screen *s)
     rq.group = s->gen;
     rq.visible = 1;
     img_draw(url, &rq, rectf(PAD_L, h.art_y, aw, ah), T.c.placeholder, 1);
+    }
 
     TextStyle ts = st_title(), vs = st_viewers();
     TextBox one = { PAD_L + CONTENT_W - h.col_x, 1, TXT_LEFT };
@@ -514,11 +591,11 @@ static void cat_draw(Screen *s)
         int first_row = (int)((off - dp(8)) / pitch) - 1, last_row = (int)((off + SCREEN_H - top) / pitch) + 1;
         if (first_row < 0) first_row = 0;
         for (int pass = 0; pass < 2; pass++) {
-            for (int i = first_row * COLS; i < c->list.n && i < (last_row + 1) * COLS; i++) {
+            for (int i = first_row * c->cols; i < c->list.n && i < (last_row + 1) * c->cols; i++) {
                 int focused = i == fi;
                 if (focused != pass) continue;
                 float y = top + card_y_content(c, i) - off;
-                w_card(fid(c, 3 + c->tab, i), &c->list.v[i], o, card_x(i), y, focused, focused && pressed);
+                w_card(fid(c, 3 + c->tab, i), &c->list.v[i], o, card_x(c, i), y, focused, focused && pressed);
             }
         }
         gfx_pop_clip();
@@ -537,6 +614,18 @@ const ScreenDef category_def = {
     cat_enter, cat_leave, NULL, NULL, cat_key, NULL, cat_tick, cat_draw, cat_event, NULL
 };
 REGISTER_SCREEN(category_def);
+
+/* the browse page: the same page without a game, tabs Categories / Live channels */
+REGISTER_ROUTE(NAV_BROWSE, browse_route, 10);
+void browse_route(const struct NavArg *a)
+{
+    (void)a;
+    Item none;
+    memset(&none, 0, sizeof none);
+    none.kind = IT_ACTION;
+    snprintf(none.id, sizeof none.id, "browse");
+    nav_push(&category_def, &none);
+}
 
 REGISTER_ROUTE(NAV_CATEGORY, category_route, 10);
 void category_route(const struct NavArg *a)
@@ -558,7 +647,10 @@ int td_category_is(const char *args)
     Screen *s = nav_find(&category_def);
     if (!s || td_args(args, av, 3, buf, sizeof buf) < 2) { td_fail("category_is: no category page / usage"); return 1; }
     Cat *c = s->st;
-    if (!strcmp(av[0], "tab")) snprintf(got, sizeof got, "%s", c->tab == TAB_ALL ? "all" : c->tab == TAB_LANGUAGE ? "language" : "clips");
+    if (!strcmp(av[0], "tab"))
+        snprintf(got, sizeof got, "%s", c->tab == TAB_ALL ? "all" : c->tab == TAB_LANGUAGE ? "language" : c->tab == TAB_GAMES ? "games"
+                                        : c->tab == TAB_TOP ? "top" : "clips");
+    else if (!strcmp(av[0], "sort")) snprintf(got, sizeof got, "%d", c->sort);
     else if (!strcmp(av[0], "cards")) snprintf(got, sizeof got, "%d", c->list.n);
     else if (!strcmp(av[0], "loading")) snprintf(got, sizeof got, "%d", c->loading);
     else if (!strcmp(av[0], "failed")) snprintf(got, sizeof got, "%d", c->failed);

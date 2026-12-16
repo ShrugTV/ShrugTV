@@ -423,6 +423,14 @@ int net_init(const char *ca_file)
 {
 #ifdef _WIN32
     const char *dir = getenv("SHRUG_CURL_DIR");
+#ifdef SHRUG_WINDOWS
+    /* shipped beside the program, with everything it needs */
+    char own[700];
+    DWORD k = GetModuleFileNameA(NULL, own, sizeof own - 8);
+    while (k && own[k - 1] != '\\') k--;
+    strcpy(own + k, "lib");
+    if (!dir) dir = own;
+#endif
     SetDllDirectoryA(dir ? dir : "C:\\Program Files\\Git\\mingw64\\bin");
     static const char *names[] = { "libcurl-4.dll", "libcurl.dll", NULL };
 #else

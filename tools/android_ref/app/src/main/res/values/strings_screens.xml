@@ -19,6 +19,14 @@
     <string name="dialog_menu_unfollow">Unfollow</string>
     <string name="dialog_menu_follow_loading">Follow …</string>
     <string name="dialog_menu_channel_profile">Channel profile</string>
+    <string name="browse_title">Browse</string>
+    <string name="browse_categories">Categories</string>
+    <string name="browse_live">Live channels</string>
+    <string name="category_sort">Sort:</string>
+    <string name="category_sort_viewers">Viewers (high to low)</string>
+    <string name="category_sort_viewers_asc">Viewers (low to high)</string>
+    <string name="category_sort_recent">Recently started</string>
+    <string name="category_sort_relevance">Recommended</string>
     <string name="dialog_menu_favorite_add">Add to favorites</string>
     <string name="dialog_menu_favorite_remove">Remove from favorites</string>
     <string name="dialog_menu_history_add">Add to live history</string>

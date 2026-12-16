@@ -53,7 +53,7 @@
 #define NET_COOLDOWN_MS 60000u            /* NETWORK_COOLDOWN_MS */
 #define BACK_GUARD_MS 1500u               /* PlayerExit.justLeft */
 #define STATS_SHOW_MS 15000u              /* StatsCardGate.SHOW_MS */
-#define NAV_N 6
+#define NAV_N 7
 /* the hero's still picture as hero.c asks for it (HERO_W x HERO_H, no tick: the time key by URL); the preload must ask
  * the same, or img.c's cache key (size and time key) never matches and the hero fetches it again */
 #define HERO_PIC_W 1920
@@ -221,7 +221,7 @@ static void preload(HomeSt *st, int k, int i)
         rq.h = (int)dp(90);
         rq.radius = rad(10);
         rq.group = st->self->gen;
-        item_pic_url(it->thumb, 800, 450, url, sizeof url);
+        item_card_pic_url(it->thumb, rq.w, rq.h, url, sizeof url);
         img_preload(url, &rq);
         memset(&rq, 0, sizeof rq);
         rq.w = rq.h = (int)dp(20);
@@ -456,6 +456,13 @@ static void row_done(void *ud, int dropped)
                 st->rows[j->kind].fresh = 1;
                 st->load_partial = 1;
                 fprintf(stderr, "home: row %d failed, the shown one stays\n", j->kind);
+            } else if (j->kind == RK_CLIPS_SURPRISE && st->zone == Z_ROWS && st->fkind == j->kind &&
+                       st->rows[j->kind].items.n > 0) {
+                /* the surprise row is drawn at random from the clips pool, so a fresh pool would reshuffle the cards
+                 * under the focus: while the focus is in the row the shown draw stays; the
+                 * next load (resume, refresh) takes the new pool */
+                st->rows[j->kind].fresh = 1;
+                fprintf(stderr, "home: surprise row kept under the focus\n");
             } else {
                 set_row(st, j->kind, &j->out, 1);
             }
@@ -733,7 +740,7 @@ static void load(HomeSt *st, int force, JobPrio prio)
 
 /* ---- the icon bar ---- */
 
-static const int NAV_ICON[NAV_N] = { IC_home_search, IC_home_start, IC_home_clips, IC_home_stats, IC_home_settings,
+static const int NAV_ICON[NAV_N] = { IC_home_search, IC_home_start, IC_home_grid, IC_home_clips, IC_home_stats, IC_home_settings,
                                      IC_home_profile };
 
 static float bar_cy(int i) { return SCREEN_H / 2.0f - (NAV_N * dp(32) + (NAV_N - 1) * dp(10)) / 2 + dp(16) + i * dp(42); }
@@ -752,13 +759,19 @@ static void bar_draw(HomeSt *st)
         Argb tint = focused ? T.c.background : active ? T.c.onAccent : T.c.textMuted;
         if (fill) gfx_circle(cx, cy, dp(16), fill);
         icon_draw(NAV_ICON[i], cx - dp(8), cy - dp(8), dp(16), tint);
+        /* the colour key that opens it: yellow search, blue settings */
+        Argb key = i == 0 ? 0xFFF5C518u : i == 5 ? 0xFF3D8BFFu : 0;
+        if (key) {
+            gfx_circle(cx + dp(11), cy - dp(11), 9, T.c.background);
+            gfx_circle(cx + dp(11), cy - dp(11), 6, key);
+        }
         gfx_pop_scale();
     }
 }
 
 static void bar_action(HomeSt *st, int i)
 {
-    static const NavRoute R[NAV_N] = { NAV_SEARCH, NAV_HOME, NAV_CLIPS, NAV_STATS, NAV_SETTINGS, NAV_SIGNOUT };
+    static const NavRoute R[NAV_N] = { NAV_SEARCH, NAV_HOME, NAV_BROWSE, NAV_CLIPS, NAV_STATS, NAV_SETTINGS, NAV_SIGNOUT };
     if (i == NAV_HOME_I) return;          /* the active "Home": click does nothing */
     if (i == NAV_N - 1) {                 /* Profile: sign-out confirmation, or the sign-in page */
         nav_go(st->login == HL_IN ? NAV_SIGNOUT : NAV_LOGIN, NULL);

@@ -20,10 +20,13 @@ typedef struct {
     int show_progress;            /* VOD resume strip */
     int show_rank;                /* clips: rank number */
     unsigned img_group;           /* Screen.gen of the page */
+    int game_info;                /* v1 append: category name and viewers under the box art */
 } CardOpts;
 
 /* Size of the card for it: picture height and total height including the info row. Returns the width in px. */
 float w_card_size(const Item *it, const CardOpts *o, float *h_card, float *h_total);
+/* v1 append: the card w_card drew focused in the last frame; 1 = there is one */
+int   card_focused_item(Item *out);
 /* One card with its focus effect (scale about its centre, border/glow per theme). */
 void  w_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int focused, int pressed);
 void  card_info_row(const Item *it, float x, float y, float w);

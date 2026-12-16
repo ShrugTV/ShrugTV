@@ -73,5 +73,8 @@ int   items_dedupe(ItemList *l);                  /* drops later duplicates by k
 /* Fills Twitch picture templates for a display size: "{width}x{height}", "%{width}x%{height}", "-WxH.jpg" forms
  * (theme.md 5.2: previews 800x450, box art 2x the card). */
 void  item_pic_url(const char *tmpl, int w, int h, char *out, size_t n);
+/* A card picture drawn w x h px: live previews (previews-ttv) in the smallest CDN size that covers it
+ * (320x180, 440x248, 640x360, else 800x450), everything else 800x450 as before */
+void  item_card_pic_url(const char *tmpl, int w, int h, char *out, size_t n);
 
 #endif

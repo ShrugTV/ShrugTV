@@ -13,15 +13,25 @@
  */
 #include "keys.h"
 #include "preview.h"
+#include "player.h"
 #include "focus.h"
 #include "app.h"
 #include "scr.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #define LONG_MS 500
 #define SCANCODE_WEBOS_BACK 482     /* LG's SDL reports the remote's Back as keycode 0 with this scancode (C3) */
+/* the same for P+/P- and the colour keys, measured on the C3 2026-12-15: Linux KEY_CHANNELUP 402
+ * and KEY_RED..KEY_BLUE 398-401 sent through networkinput arrive as sym 0 with these scancodes */
+#define SCANCODE_WEBOS_CH_UP 480
+#define SCANCODE_WEBOS_CH_DOWN 481
+#define SCANCODE_WEBOS_RED 486
+#define SCANCODE_WEBOS_GREEN 487
+#define SCANCODE_WEBOS_YELLOW 488
+#define SCANCODE_WEBOS_BLUE 489
 #define QUEUE 64
 
 static const char *const NAMES[K__N] = {
@@ -92,13 +102,26 @@ static void deliver(KeyCode c, KeyAction a)
     ev.sym = st[c].sym;
     ev.scancode = st[c].scancode;
     preview_user_key();
+    if (mini_key(&ev)) return;
+    if (colorkey(&ev)) return;
     nav_key(&ev);
 }
 
 static KeyCode map_sdl(SDL_Keycode sym, int scancode, int *ch)
 {
     *ch = 0;
-    if (sym == 0 && scancode == SCANCODE_WEBOS_BACK) return K_BACK;
+    if (sym == 0) {
+        switch (scancode) {
+        case SCANCODE_WEBOS_BACK: return K_BACK;
+        case SCANCODE_WEBOS_CH_UP: return K_CH_UP;
+        case SCANCODE_WEBOS_CH_DOWN: return K_CH_DOWN;
+        case SCANCODE_WEBOS_RED: return K_RED;
+        case SCANCODE_WEBOS_GREEN: return K_GREEN;
+        case SCANCODE_WEBOS_YELLOW: return K_YELLOW;
+        case SCANCODE_WEBOS_BLUE: return K_BLUE;
+        default: break;
+        }
+    }
     switch (sym) {
     case SDLK_UP: return K_UP;
     case SDLK_DOWN: return K_DOWN;
@@ -292,7 +315,12 @@ void keys_feed_sdl(const SDL_Event *e)
     ptr_stop();                  /* a real key takes over from the pointer */
     int ch;
     KeyCode c = map_sdl(e->key.keysym.sym, e->key.keysym.scancode, &ch);
-    if (c == K_NONE) return;
+    if (c == K_NONE) {
+        /* the LG remote's colour and channel keys have no mapping yet: log what arrives */
+        if (e->type == SDL_KEYDOWN)
+            fprintf(stderr, "key: unmapped sym %d scancode %d\n", (int)e->key.keysym.sym, (int)e->key.keysym.scancode);
+        return;
+    }
 #ifdef SHRUG_DESKTOP
     KeySource src = KS_KEYBOARD;
 #else
@@ -314,7 +342,10 @@ void keys_feed_sdl(const SDL_Event *e)
     if (!st[c].held) press_down(c, src, (int)e->key.keysym.sym, (int)e->key.keysym.scancode, ch);
     if (!repeat_allowed(c)) return;
     if ((Sint32)(now - st[c].last_rep) < repeat_ms) return;
-    st[c].last_rep = now;
+    /* Keep the beat, not the arrival: the C3 repeats every 50 ms, and "last = now" let only every third one
+     * through (150 ms instead of 110, measured 2026-12-15). Stepping the due time by
+     * repeat_ms alternates 100/150 ms, 110 ms on average; after a gap of two periods it starts again from now. */
+    st[c].last_rep = (Sint32)(now - st[c].last_rep) < 2 * repeat_ms ? st[c].last_rep + (Uint32)repeat_ms : now;
     st[c].repeat++;
     deliver(c, KA_REPEAT);
 }

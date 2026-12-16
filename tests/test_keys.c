@@ -26,6 +26,8 @@ AppTimer app_timer(Uint32 delay_ms, void (*fn)(void *ud), void *ud) { (void)dela
 void app_post(void (*fn)(void *ud), void *ud) { (void)fn; (void)ud; }
 int app_is_main_thread(void) { return 1; }
 void preview_user_key(void) {}
+int mini_key(const KeyEv *k) { (void)k; return 0; }
+int colorkey(const KeyEv *k) { (void)k; return 0; }
 void nav_key(const KeyEv *k)
 {
     if (n_evs < 64) evs[n_evs++] = *k;
@@ -271,6 +273,14 @@ int main(void)
     for (int i = 0; i < n_evs; i++)
         if (evs[i].act == KA_REPEAT) { seen++; CHECK(evs[i].repeat == seen); CHECK(evs[i].t == (seen == 1 ? 4120u : 4240u)); }
 
+    /* The C3 repeats every 50 ms (#493): 2 s held give about 2000/110 = 18 steps, not 13 (every 150 ms) */
+    n_evs = 0;
+    now = 6000;
+    sdl_key(1, SDLK_DOWN, 0, 0);
+    for (now = 6050; now <= 8000; now += 50) sdl_key(1, SDLK_DOWN, 0, 1);
+    sdl_key(0, SDLK_DOWN, 0, 0);
+    CHECK(count(K_DOWN, KA_REPEAT) >= 17 && count(K_DOWN, KA_REPEAT) <= 18);
+
     /* OK, Enter, Menu, Info, CH+/- ...: no repeats unless the screen allows them */
     n_evs = 0;
     now = 5000;
@@ -316,6 +326,18 @@ int main(void)
     sdl_key(0, 0, 482, 0);
     CHECK(count(K_BACK, KA_DOWN) == 1);
     CHECK(evs[0].scancode == 482);
+
+    /* LG P+/P- and colour keys: keycode 0, scancodes measured on the C3 */
+    {
+        static const int sc[] = { 480, 481, 486, 487, 488, 489 };
+        static const KeyCode kc[] = { K_CH_UP, K_CH_DOWN, K_RED, K_GREEN, K_YELLOW, K_BLUE };
+        for (int i = 0; i < 6; i++) {
+            n_evs = 0;
+            sdl_key(1, 0, sc[i], 0);
+            sdl_key(0, 0, sc[i], 0);
+            CHECK(count(kc[i], KA_DOWN) == 1);
+        }
+    }
 
     /* Backspace is DEL, never Back; a letter is K_CHAR with its code point */
     n_evs = 0;

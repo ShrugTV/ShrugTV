@@ -38,7 +38,7 @@ Both packages are built from the same source and have the same pages, settings a
 |---|---|---|
 | **Package** | `com.shrug.shrugtv.webos_<version>_arm.ipk` | `shrugtv-<version>.apk` |
 | **System** | webOS 5 or newer | Android 8 or newer |
-| **Remote** | arrows, or the Magic Remote's pointer and wheel | arrows |
+| **Remote** | arrows and colour keys, or the Magic Remote's pointer and wheel | arrows, Play/Pause |
 | **Video** | the TV's own player | ExoPlayer |
 | **New versions** | shown in the Homebrew Channel | on the release page |
 | **In use on** | OLED C3 (webOS 23), every day | Fire TV Stick |
@@ -48,13 +48,28 @@ Other models should work but have not been tried: reports are welcome.
 ## Why ShrugTV
 
 - **Built for the couch.** Every screen is reachable with arrows, OK and Back. No pointer, no keyboard needed; on LG the Magic Remote's pointer works as well.
-- **Fast to switch.** Up/Down in the player step through your followed channels, the same category, recent and top streams without going back to a list.
+- **Fast to switch.** Left and Right in the player step through your channels; Up opens your followed channels, the same category, recent and top streams without going back to a list.
+- **Keep watching while you look around.** The mini player keeps a live stream running in a corner while you browse, search or change settings.
 - **More than a stream list.** Clips from everyone you follow that play one after the other, your own viewing statistics, a phone as a second remote, Home Assistant.
 - **Yours to style.** Ten skins, and every colour, corner, font and animation can be changed on its own, with a live preview next to the list.
 - **Private by default.** No telemetry, no analytics, no crash reporter, no third-party servers. The TV talks to Twitch directly.
 - **Open.** GPL-3.0, readable code, unit tests, and a build you can reproduce with your own Twitch application.
 
 ## Highlights
+
+### Keep watching in the mini player
+
+Press **Back** on a live stream and ShrugTV asks whether it should go on in the mini player. **OK** shrinks the picture
+into a window at the top right, and the rest of the app is yours: browse categories, open a channel page, search, change
+settings. **Play/Pause** or the stream's card bring it back to full screen without a new start; **Back** on the home
+screen closes it. The *Channel* button in the player does the same: the stream keeps playing above the channel page.
+On LG the colour keys work too: **green** goes into the mini player and back, **red** closes it.
+
+### Browse all of Twitch
+
+**Browse** in the side bar lists every category with its viewers and all live channels. The live channels and each
+category can be sorted by viewers (high to low or low to high), by start time or as Twitch recommends; a category can
+also be narrowed to your language.
 
 ### Clips from everyone you follow
 
@@ -100,6 +115,9 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | | |
 |---|---|
 | **Live, VOD, chat** | Followed channels, categories, search, channel pages, highlights, uploads and chapters. |
+| **Browse** | All categories and all live channels, sorted by viewers, start time or Twitch's recommendation. |
+| **Mini player** | A live stream keeps playing in a window at the top right while you use the rest of the app. |
+| **Low latency** | On LG the picture is about 6 s behind live. |
 | **Hero home screen** | A muted live preview of the selected stream; rows can be shown, hidden and reordered. Multiview shows two streams side by side. |
 | **Channel switcher** | Up in the player opens a list of followed, same category, recent and top streams; Up/Down again cycles the list. |
 | **Replay and live rewind** | Jump back in a live stream and return to live with one key. |
@@ -118,15 +136,19 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | Key | Does |
 |---|---|
 | **OK** | Opens the control bar |
+| **Back** | In a live stream: asks whether to go on in the mini player; Back again leaves |
+| **Play/Pause** | In the mini player: back to full screen |
 | **OK, held** | On a card: its menu. In the channel switcher: multiview with that channel |
 | **Menu (≡)** | Opens "More" (LG remotes have no such key: it is a button in the control bar) |
 | **◀ ▶** | Live: previous/next channel. VOD: jump 10 s |
 | **▲** | Channel switcher; ▲ ▼ again switch the list |
 | **Channel ± / ⏮ ⏭** | Switch channel as well |
 | **⏩** | Jumps back to live |
+| **Colour keys** (LG) | Yellow: search, blue: settings, red: favourite on or off. In the player blue shows or hides the chat, yellow plays sound only, green goes into the mini player. In the mini player red closes it, green and P± bring it back |
 | **Magic Remote** (LG) | The pointer moves the focus, pressing the wheel is OK, turning it is ▲ ▼ |
 
 Keys can differ slightly between remotes; every setting page has a short guide with the keys that matter there.
+Android TV and Fire TV do not pass colour keys to apps, so there the mini player uses Play/Pause and Back.
 
 ## Install
 
@@ -265,7 +287,8 @@ signed with the same key: your own build does not install over a release, uninst
 
 **Does it block ads?** No. This edition plays what Twitch delivers; there is no ad blocker and no proxy.
 
-**Does it need a Twitch account?** To follow channels and chat, yes. Sign-in uses Twitch's device-code flow.
+**Does it need a Twitch account?** To watch, no: Browse, the categories and the streams work without one. To see your
+followed channels, follow and read the live chat, yes. Sign-in uses Twitch's device-code flow.
 
 **Which devices work?** LG TVs with webOS 5 or newer, and Android TV, Google TV and Fire TV with Android 8 or newer; see [Platforms](#platforms).
 

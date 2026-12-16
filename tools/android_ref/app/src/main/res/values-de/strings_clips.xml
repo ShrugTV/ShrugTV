@@ -18,7 +18,7 @@
     <string name="home_nav_clips">Clips</string>
     <string name="settings_clips_screen">Clips</string>
     <string name="settings_clips_screen_summary">Die besten Clips der Kanäle, denen du folgst</string>
-    <string name="settings_clips_tip">Die Seite Clips und die Clip-Zeilen zeigen die besten Clips deiner Kanäle: von wem, wie weit zurück, wie sortiert. „Nach Kanalgröße“ holt auch kleine Kanäle nach vorn. Die Liste wächst beim Scrollen und spielt Clip für Clip. „Ansicht“ wählt Raster, Bühne, Charts oder Clip-TV (Menütaste ≡); „Fokussierten Clip abspielen“ lässt ihn dort stumm laufen.</string>
+    <string name="settings_clips_tip">Die Seite Clips und die Clip-Reihen zeigen die besten Clips deiner Kanäle: von wem, wie weit zurück, wie sortiert. „Nach Kanalgröße“ holt auch kleine Kanäle nach vorn. Die Liste wächst beim Scrollen und spielt Clip für Clip. „Ansicht“ wählt Raster, Bühne, Charts oder Clip-TV (Menütaste ≡); „Fokussierten Clip abspielen“ lässt ihn dort stumm laufen.</string>
     <string name="settings_clips_source">Kanäle</string>
     <string name="settings_clips_period">Zeitraum</string>
     <string name="settings_clips_sort">Sortierung</string>
@@ -58,9 +58,9 @@
     </string-array>
     <string name="clips_category_all">Alle Kategorien</string>
     <string name="home_row_clips_surprise">Überraschungstreffer deiner Kanäle</string>
-    <string name="settings_clips_surprise_row_summary">Eine zweite Zeile: die Clips der letzten 7 Tage, die am meisten aus dem Üblichen ihres eigenen Kanals herausstechen</string>
+    <string name="settings_clips_surprise_row_summary">Eine zweite Reihe: die Clips der letzten 7 Tage, die am meisten aus dem Üblichen ihres eigenen Kanals herausstechen</string>
     <string name="settings_clips_row">Auf der Startseite zeigen</string>
-    <string name="settings_clips_row_summary">Eine Zeile mit den besten Clips deiner Kanäle</string>
+    <string name="settings_clips_row_summary">Eine Reihe mit den besten Clips deiner Kanäle</string>
     <string-array name="display_clips_source">
         <item>Alle Kanäle, denen ich folge</item>
         <item>Nur Favoriten</item>

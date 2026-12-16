@@ -27,6 +27,12 @@
     <string name="player_panel_quality">Qualität</string>
     <string name="player_panel_chapters">Kapitel</string>
     <string name="player_press_back_again">Drücke noch einmal ZURÜCK, um den Stream zu verlassen</string>
+    <string name="player_mini_ask">Im Mini-Player weiterschauen?</string>
+    <string name="player_mini_ask_keys">OK: Mini-Player · ZURÜCK: beenden</string>
+    <string name="player_mini_full">Vollbild</string>
+    <string name="player_mini_close">Schließen</string>
+    <string name="colorkey_favorite_added">Zu Favoriten hinzugefügt</string>
+    <string name="colorkey_favorite_removed">Aus Favoriten entfernt</string>
     <string name="player_audio_only_hint">Nur Audio · OK bringt das Bild zurück · Chat bleibt an</string>
     <string name="player_rest_hint">Pausiert · beliebige Taste zum Weiterschauen</string>
     <string name="player_btn_prev_category">Vorige Kategorie</string>
@@ -114,8 +120,8 @@
     <string name="player_replay_hud">%1$d s zurück, danach wieder live</string>
     <string name="player_loading_archive">Aufzeichnung wird geladen …</string>
     <string name="player_loading_live">Zurück zu live …</string>
-    <string name="player_zap_unavailable">Links/rechts wechseln geht nur bei Streams, die aus einer Zeile geöffnet wurden</string>
-    <string name="player_zap_none">Kein weiterer Kanal in dieser Zeile</string>
+    <string name="player_zap_unavailable">Links/rechts wechseln geht nur bei Streams, die aus einer Reihe geöffnet wurden</string>
+    <string name="player_zap_none">Kein weiterer Kanal in dieser Reihe</string>
 
     <string name="channel_switcher_title">Kanal wechseln</string>
     <string name="switcher_count">%1$d Kanäle</string>

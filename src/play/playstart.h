@@ -84,6 +84,12 @@ void ps_preview_stop(void);                   /* nothing when none plays, or whe
 enum { PREVIEW_NONE, PREVIEW_LOADING, PREVIEW_PICTURE, PREVIEW_ENDED, PREVIEW_FAILED };
 int  ps_preview_state(void);
 void ps_preview_again(void);                  /* an ended clip from its start */
+/* The mini player: the live stream that plays goes on in window, with sound, while the player
+ * screen closes; ps_play_live of the same stream takes it back without a new start, any other start ends it. Page
+ * previews stay off meanwhile. ps_preview_state() tells how it goes. 1 = it goes on. */
+int  ps_to_mini(Rectf window);
+int  ps_mini_on(void);
+void ps_mini_stop(void);
 /* Multiview: a second live stream beside the one that plays. It starts once the first one has its picture, retries
  * twice (MEDIA_ERROR after that) and ends with ps_stop or a recording. No neighbour is prepared meanwhile. */
 int  ps_second(const Item *it, Rectf window, int volume_pct);   /* 1 = asked for; 0 = this device has no second video */

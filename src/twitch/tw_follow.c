@@ -282,6 +282,28 @@ static int by_viewers_desc(const void *a, const void *b)
     return x->rank < y->rank ? -1 : x->rank > y->rank;   /* sortedByDescending is stable */
 }
 
+void tw_favourites_front(ItemList *l)
+{
+    if (!l || l->n < 1) return;
+    char (*favs)[24] = calloc(MAX_FAVS, sizeof *favs);
+    if (!favs) return;
+    int nf = favourites(favs);
+    Item *tmp = nf > 0 ? malloc(sizeof *tmp * (size_t)l->n) : NULL;
+    if (tmp) {
+        for (int i = 0; i < l->n; i++) {
+            l->v[i].favorite = 0;
+            for (int j = 0; j < nf; j++)
+                if (favs[j][0] && atoll(favs[j]) == atoll(l->v[i].user_id)) { l->v[i].favorite = 1; break; }
+        }
+        int k = 0;
+        for (int pass = 1; pass >= 0; pass--)
+            for (int i = 0; i < l->n; i++) if ((int)l->v[i].favorite == pass) tmp[k++] = l->v[i];
+        memcpy(l->v, tmp, sizeof *tmp * (size_t)l->n);
+        free(tmp);
+    }
+    free(favs);
+}
+
 int tw_followed_live(const TapiOpts *o, ItemList *out)
 {
     Account a;

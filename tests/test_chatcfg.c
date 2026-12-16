@@ -129,24 +129,25 @@ int main(void)
     ChatCfg c;
     chatcfg_load(&c);
     CHECK(c.join_chat && c.show_chat && c.vod_chat);
-    CHECK(c.text_sp == 14.0f && c.text_px == 28.0f && c.emote_px == 50 && c.badge_px == 32);
+    /* the chat defaults are the author's TV setup since 2026-12-15: font 5, width 200, opacity 5, compact ... */
+    CHECK(c.text_sp == 11.0f && c.text_px == 22.0f && c.emote_px > 0 && c.badge_px == 25);
     CHECK(c.animated);
     CHECK(c.delay_auto && c.delay_ms == 0);                 /* migrateDelay: unset counts as "0" -> auto */
     CHECKS(pref_str(pref_id("prefs_chat_delay")), "auto");
     CHECK(pref_bool(pref_id("prefs_chat_delay_auto_migrated")));
     CHECK(!c.show_prime);
-    CHECK(c.look.layout == CHAT_LAYOUT_SIDE_BY_SIDE && c.look.width_value == 0 && c.look.opacity_index == 6 &&
-          !c.look.on_left && c.look.font_value == 2 && !strcmp(c.look.emote_value, "1") &&
+    CHECK(c.look.layout == CHAT_LAYOUT_SIDE_BY_SIDE && c.look.width_value == 200 && c.look.opacity_index == 5 &&
+          !c.look.on_left && c.look.font_value == 5 && !strcmp(c.look.emote_value, "1") &&
           c.look.height_percent == 100 && c.look.vertical == CHAT_VERTICAL_BOTTOM);
-    CHECK(c.width_dp == 224.0f && fabsf(c.bg_alpha - 0.6f) < 1e-6f);
+    CHECK(c.width_dp == 200.0f && fabsf(c.bg_alpha - 0.5f) < 1e-6f);
     CHECK(c.providers == EMOTES_ALL);
-    CHECK(c.zero_width && c.show_badges && c.paints_7tv && c.badges_7tv && c.personal_7tv && !c.recent_messages);
-    CHECK(c.reply_chars == 78);
-    CHECK(!c.alternate && !c.separators && !c.compact && !c.timestamps);
-    CHECK(c.deleted_style == CHAT_DELETED_STRIKE && c.animation == CHAT_ANIM_SLIDE && c.text_shadow == CHAT_SHADOW_AUTO);
+    CHECK(c.zero_width && c.show_badges && c.paints_7tv && c.badges_7tv && c.personal_7tv && c.recent_messages);
+    CHECK(c.reply_chars == 98);
+    CHECK(c.alternate && c.separators && c.compact && !c.timestamps);
+    CHECK(c.deleted_style == CHAT_DELETED_STRIKE && c.animation == CHAT_ANIM_OFF && c.text_shadow == CHAT_SHADOW_AUTO);
     CHECK(c.name_colors == CHAT_NAMES_READABLE);
-    CHECK(c.merge_window_ms == 0);
-    CHECK(!c.show_subs && c.show_gifts && !c.filter_bots && !c.filter_commands);   /* sub notices hidden by default */
+    CHECK(c.merge_window_ms == 5000);
+    CHECK(!c.show_subs && !c.show_gifts && !c.filter_bots && !c.filter_commands);   /* sub notices hidden by default */
     CHECK(!c.hl_broadcaster && !c.hl_mods && !c.hl_vips && c.hl_color == 0x9F7AEA);
 
     /* the migration runs once: a later "0" (switched off) stays */

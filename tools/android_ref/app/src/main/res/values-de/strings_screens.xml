@@ -19,6 +19,14 @@
     <string name="dialog_menu_unfollow">Entfolgen</string>
     <string name="dialog_menu_follow_loading">Folgen …</string>
     <string name="dialog_menu_channel_profile">Kanalprofil</string>
+    <string name="browse_title">Durchsuchen</string>
+    <string name="browse_categories">Kategorien</string>
+    <string name="browse_live">Live-Kanäle</string>
+    <string name="category_sort">Sortierung:</string>
+    <string name="category_sort_viewers">Zuschauer (absteigend)</string>
+    <string name="category_sort_viewers_asc">Zuschauer (aufsteigend)</string>
+    <string name="category_sort_recent">Zuletzt gestartet</string>
+    <string name="category_sort_relevance">Empfohlen</string>
     <string name="dialog_menu_favorite_add">Zu Favoriten</string>
     <string name="dialog_menu_favorite_remove">Aus Favoriten entfernen</string>
     <string name="dialog_menu_history_add">Zum Live-Verlauf hinzufügen</string>
@@ -82,7 +90,7 @@
 
     <!-- Settings: texts that used to be hard-coded in res/xml*/settings.xml -->
     <string name="settings_pref_language_row_games">„Sprachzeile“ in Kategorien</string>
-    <string name="settings_pref_language_row_primary">Sprachzeile als erste Zeile in der Kategorie</string>
+    <string name="settings_pref_language_row_primary">Sprachreihe als erste Reihe in der Kategorie</string>
     <string name="settings_pref_select_language">Sprache wählen</string>
     <string name="settings_pref_live_history">Live-Verlauf</string>
     <string name="settings_pref_watch_stats_category">Statistik</string>
@@ -94,7 +102,7 @@
     <string name="settings_pref_start_last_channel_summary">Beim Start der App öffnet sich gleich der Stream, den du zuletzt geschaut hast, wenn er live ist; sonst landest du auf der Startseite. „Zurück“ aus dem Player führt auf die Startseite. Gemerkt werden nur Streams, die du bei eingeschalteter Einstellung startest, nur auf diesem Gerät.</string>
     <string name="settings_pref_use_auto_refresh">Automatisch aktualisieren</string>
     <string name="settings_pref_minutes">Minuten</string>
-    <string name="settings_pref_auto_refresh_tip">Langes Drücken auf eine Karte aktualisiert die Ansicht, auf der Startseite und in einer Kategorie. Ausnahme ist die Zeile „Gefolgte Kanäle“: Dort macht langes Drücken den Kanal zum Favoriten.</string>
+    <string name="settings_pref_auto_refresh_tip">Langes Drücken auf eine Karte aktualisiert die Ansicht, auf der Startseite und in einer Kategorie. Ausnahme ist die Reihe „Gefolgte Kanäle“: Dort macht langes Drücken den Kanal zum Favoriten.</string>
     <string name="settings_pref_video_card_size">Kartengröße</string>
     <string name="settings_pref_stream_preview_category">Stream-Vorschau</string>
     <string name="settings_pref_show_stream_preview">Stream-Vorschau zeigen</string>
@@ -132,7 +140,7 @@
     <string name="pref_title_root_title">Einstellungen</string>
     <string name="pref_title_appearance">Aussehen</string>
     <string name="pref_title_languagestream">Streamsprachen</string>
-    <string name="pref_title_row_visibility">Zeilen</string>
+    <string name="pref_title_row_visibility">Reihen</string>
     <string name="summary_rowvisibilty_past_broadcast">Zeigt nur Videos von Favoriten (⭐)</string>
     <string name="pref_title_auto_refresh">Automatisch aktualisieren</string>
     <string name="pref_summary_autorefresh">Warst du so viele Minuten in einem Stream, einer Aufzeichnung, einer Kategorie oder einem Kanal, wird beim Schließen die Seite darunter (Startseite oder Kategorie) neu geladen</string>
@@ -210,7 +218,7 @@
     <string name="array_display_chat_emote_size">Automatisch, passend zur Schrift</string>
     <string name="array_display_chat_emote_size_normal">Automatisch, passend zur Schrift (normal)</string>
     <string name="array_display_chat_emote_size_bigger">Automatisch, passend zur Schrift (größer)</string>
-    <string name="array_chat_background_opacity_default" formatted="false">60 % (Standard)</string>
+    <string name="array_chat_background_opacity_default" formatted="false">50 % (Standard)</string>
     <string name="settings_notification_type_minimal">Knapp</string>
     <string name="settings_notification_type_detailed">Ausführlich</string>
     <string name="display_notification_anim_none">Keine</string>
@@ -238,10 +246,10 @@
     </string-array>
     <string-array name="display_chat_font_size">
         <item>10</item>
-        <item>11</item>
+        <item>11 (Standard)</item>
         <item>12</item>
         <item>13</item>
-        <item>14 (Standard)</item>
+        <item>14</item>
         <item>15</item>
         <item>16</item>
         <item>17</item>
@@ -269,8 +277,8 @@
         <item>100</item>
         <item>150</item>
         <item>175</item>
-        <item>200</item>
-        <item>225 (Standard bei Schrift 14)</item>
+        <item>200 (Standard)</item>
+        <item>225</item>
         <item>250</item>
         <item>275</item>
         <item>300</item>
@@ -629,10 +637,10 @@
     <string name="cat_events">Ereignisse &amp; Nachrichten</string>
     <string name="settings_show_advanced">Erweiterte Einstellungen zeigen</string>
     <string name="settings_show_advanced_summary">Zeigt die selten nötigen Einstellungen (Zeiten, 7TV-Details, MQTT-Themen, Aussehen der Benachrichtigung) und die Seite „Erweitert“. Ausblenden schaltet nichts ab.</string>
-    <string name="settings_home_tip" formatted="false">Startseite: Start, Zeilen, Ausblenden, Aktualisierung und Kartengröße; die Vorschau rechts zeigt Karten und Startbild. Zu 90 % gesehene Aufzeichnungen werden ausgegraut oder ausgeblendet. Die Menütaste (≡) öffnet das Menü einer Karte, eines Kanals oder Clips wie langes OK; sonst wechselt sie die Ansicht oder öffnet im Player „Mehr“.</string>
+    <string name="settings_home_tip" formatted="false">Startseite: Start, Reihen, Ausblenden, Aktualisierung und Kartengröße; die Vorschau rechts zeigt Karten und Startbild. Zu 90 % gesehene Aufzeichnungen werden ausgegraut oder ausgeblendet. Die Menütaste (≡) öffnet das Menü einer Karte, eines Kanals oder Clips wie langes OK; sonst wechselt sie die Ansicht oder öffnet im Player „Mehr“.</string>
     <string name="settings_quality_tip">Die Standardqualität für Live-Streams und Aufzeichnungen (VODs), geringe Verzögerung und Bildrate anpassen. Im Player ändert die Qualitätstaste sie für den laufenden Stream.</string>
     <string name="settings_live_tip">Was der Player mit einem Live-Stream macht: Taste „Zurück zu Live“, Zurückspulen im Live-Stream, Neustart eines hängenden Streams, die Wiederholen-Taste und was bei Streamende oder Raid passiert.</string>
-    <string name="pref_title_row_order">Reihenfolge der Zeilen</string>
+    <string name="pref_title_row_order">Reihen anordnen</string>
     <string name="settings_row_order_reset">Zurück zur eingebauten Reihenfolge</string>
     <string name="settings_row_place">Platz %1$d</string>
     <string name="settings_row_order_reset_done">Reihenfolge zurückgesetzt</string>
@@ -691,7 +699,7 @@
     <string name="theme_group_text">Schrift und Bewegung</string>
     <string name="theme_group_more">Weiteres</string>
     <string name="theme_background">Hintergrund</string>
-    <string name="theme_background_summary">Seite hinter Startseite, Zeilen und Einstellungen.</string>
+    <string name="theme_background_summary">Seite hinter Startseite, Reihen und Einstellungen.</string>
     <string name="theme_surface">Flächen</string>
     <string name="theme_surface_summary">Panels, Listen, Menüs und Bild-Platzhalter.</string>
     <string name="theme_text">Text</string>
@@ -757,9 +765,9 @@
     <string name="settings_player_replay_seconds">Länge des Replays</string>
     <string name="skin_custom">Eigener Skin</string>
     <string-array name="display_chat_animation">
-        <item>Aus (harter Schnitt)</item>
+        <item>Aus (harter Schnitt, Standard)</item>
         <item>Einblenden</item>
-        <item>Gleiten (Standard)</item>
+        <item>Gleiten</item>
         <item>Langsam gleiten</item>
     </string-array>
     <string name="settings_chat_animation">Neue Nachrichten</string>
@@ -781,8 +789,8 @@
         <item>20 %</item>
         <item>30 %</item>
         <item>40 %</item>
-        <item>50 %</item>
         <item>@string/array_chat_background_opacity_default</item>
+        <item>60 %</item>
         <item>70 %</item>
         <item>80 %</item>
         <item>90 %</item>
@@ -823,10 +831,10 @@
     <string name="status_error">Konnte nicht geladen werden. Prüfe das Netzwerk und versuche es noch einmal.</string>
     <string name="status_retry">Erneut versuchen</string>
     <string name="settings_vods_seen">Gesehene Aufzeichnungen</string>
-    <string name="settings_vods_seen_summary">Zu 90 % oder mehr gesehen; auf der Kanalseite und in den Zeilen der Startseite</string>
-    <string name="settings_rows_tip">Eine Gruppe je Zeile der Startseite, in der Reihenfolge der Startseite. „Auf der Startseite zeigen“ schaltet eine Zeile an oder aus; „Nach oben“ schiebt sie einen Platz hoch, die erste Zeile geht ans Ende. „Zurück zur eingebauten Reihenfolge“ macht jedes Verschieben rückgängig. Was die Clip-Zeilen zeigen, stellst du unter Startseite → Clips ein.</string>
+    <string name="settings_vods_seen_summary">Zu 90 % oder mehr gesehen; auf der Kanalseite und in den Reihen der Startseite</string>
+    <string name="settings_rows_tip">Eine Gruppe je Reihe der Startseite, in der Reihenfolge der Startseite. „Auf der Startseite zeigen“ schaltet eine Reihe an oder aus; „Nach oben“ schiebt sie einen Platz hoch, die erste Reihe geht ans Ende. „Zurück zur eingebauten Reihenfolge“ macht jedes Verschieben rückgängig. Was die Clip-Reihen zeigen, stellst du unter Startseite → Clips ein.</string>
     <string name="settings_row_move_up">Nach oben</string>
-    <string name="settings_languages_tip">Eine Sendesprache für die App, gewählt unter „Sprache wählen“. Sie speist die Startseitenzeile „Top-Streams in deiner Sprache“ (Startseite → Zeilen), einen Reiter in jeder Kategorie, wenn der Schalter dafür an ist (der Schalter darunter öffnet Kategorien gleich dort), und Clips mit „Nur meine Stream-Sprache“.</string>
+    <string name="settings_languages_tip">Eine Sendesprache für die App, gewählt unter „Sprache wählen“. Sie speist die Startseitenreihe „Top-Streams in deiner Sprache“ (Startseite → Reihen), einen Reiter in jeder Kategorie, wenn der Schalter dafür an ist (der Schalter darunter öffnet Kategorien gleich dort), und Clips mit „Nur meine Stream-Sprache“.</string>
     <string name="settings_appearance_tip">Der Skin legt das ganze Aussehen fest; Farben, Formen, Flächen und Text darunter ändern einzelne Teile davon, „Vom Skin“ folgt wieder dem Skin. Die Vorschau zeigt jede Änderung sofort. „Alles auf den Skin zurücksetzen“ entfernt deine eigenen Änderungen. Eine neue App-Sprache startet die Einstellungen neu, damit jeder Bildschirm wechselt.</string>
     <string name="settings_clock_tip">Die Uhr oben rechts im Player, solange seine Leiste offen ist. „Uhrzeitformat“ (24 oder 12 Stunden) gilt auch für den Bildschirmschoner, das Datumsformat für die Datumszeile. Unter „Ortszeit“ schaltest du Uhrzeit und Datum an oder aus.</string>
     <string name="settings_chat_filter_tip">Blendet Chat-Nachrichten aus, bevor sie erscheinen: von den Benutzern und mit den Wörtern der beiden Listen, von Bots oder Chat-Befehle. „Bots ausblenden“ erfasst bekannte Bots wie Nightbot, Moderatoren, deren Name auf „bot“ endet, und jeden Befehl; „Chat-Befehle ausblenden“ nur Nachrichten, die mit „!“ beginnen.</string>

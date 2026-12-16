@@ -42,6 +42,9 @@ int  tapi_follows_channel(const TapiOpts *o, const char *broadcaster_id);   /* 1
  * by login (browse-v1, home-14). */
 int  tw_followed_channels(const TapiOpts *o, ItemList *out);
 int  tw_followed_live(const TapiOpts *o, ItemList *out);   /* sorted by viewers (home-15) */
+/* v1 append: marks favourites and moves them to the front, both parts keeping their order;
+ * any thread (the favourites are read on the main thread) */
+void tw_favourites_front(ItemList *l);
 
 /* v1 append (P13, cr_P13.md 2) */
 void tw_followed_invalidate(void);            /* FollowedChannels.invalidate: after following or unfollowing */

@@ -55,6 +55,7 @@
 #define TOKEN_EXPIRY_MARGIN_S 120
 #define PREFETCH_FRESH_MS 60000
 #define PLAYER_PREFETCH_MS 3000
+#define LL_LEAD 2                   /* live start lead in segments with low latency */
 #define HEALTH_TICK_MS 1000
 
 /* Recordings and clips are prepared too: a recording card after the dwell (token and playlists,
@@ -129,7 +130,8 @@ static char cur_url[4400];
 static Uint32 cur_url_at;
 static int edge_reloads;            /* testdrive */
 static int cur_vod_bridged;         /* the recording that plays is remuxed by the bridge (ps_vod_bridged) */
-static int preview;                 /* ps_preview: 0 no, 1 a live stream, 2 a clip plays muted on a page (want_play too) */
+static int preview;                 /* ps_preview: 0 no, 1 a live stream, 2 a clip plays muted on a page (want_play too),
+                                     * 3 the mini player: the player's live stream goes on in a window (#552) */
 static int preview_failed;
 /* the second video of multiview (ps_second): asked for, its URL on the way or handed to media2 */
 static int second;                  /* 0 none, 1 waits for the first video's picture, 2 its URL is on the way, 3 loaded */
@@ -402,6 +404,9 @@ static int live_url(const char *login, char *url, int n, int warm)
     }
     /* Low latency as in the Android app: usher's fast_bread flag (pref_low_latency, on by default) */
     if (pref_bool(PREF_pref_low_latency) && strlen(url) + 20 < (size_t)n) strcat(url, "&fast_bread=true");
+    /* and on the TV the bridge joins nearer the edge: the flag alone left the picture 8-10 s behind live, the same as
+     * without it (measured on the C3) */
+    bridge_set_live_lead(pref_bool(PREF_pref_low_latency) ? LL_LEAD : 4);
     return 0;
 }
 
@@ -1247,7 +1252,7 @@ static void preview_halt(void)
 /* The player wants the stream whose preview plays: it goes on, with sound and over the whole screen */
 static int preview_promote(const Item *it, const char *key)
 {
-    if (preview != 1 || preview_failed || strcmp(cur_key, key) != 0) return 0;
+    if ((preview != 1 && preview != 3) || preview_failed || strcmp(cur_key, key) != 0) return 0;
     int picture = media_has_picture();
     preview = 0;
     begin_item(key, it, 0);
@@ -1269,7 +1274,7 @@ static int preview_promote(const Item *it, const char *key)
 int ps_preview(const Item *it)
 {
     ensure_started();
-    if (!it || (want_play && !preview) || in_background) return 0;
+    if (!it || (want_play && !preview) || preview == 3 || in_background) return 0;   /* no page preview under the mini player */
     int live = it->kind != IT_CLIP;
     if (live ? !it->login[0] : !it->id[0]) return 0;
     if (preview) preview_halt();
@@ -1287,7 +1292,29 @@ int ps_preview(const Item *it)
     return 1;
 }
 
-void ps_preview_stop(void) { if (preview) preview_halt(); }
+void ps_preview_stop(void) { if (preview && preview != 3) preview_halt(); }
+
+/* ---- the mini player ----
+ * The live stream of the player goes on, with sound, in a window over the pages; it is a preview the player takes
+ * over again without a new start (preview_promote). Like a preview it has no retries: a failure ends it (pl_mini.c). */
+int ps_to_mini(Rectf window)
+{
+    if (!started || preview || !want_play || strncmp(cur_key, "L:", 2) != 0 || in_background) return 0;
+    int st = media_state();
+    if (st != MEDIA_PLAYING && st != MEDIA_LOADING && st != MEDIA_PAUSED) return 0;
+    ps_second_stop();
+    if (health_timer) { app_timer_cancel(health_timer); health_timer = 0; }
+    preview = 3;
+    preview_failed = 0;
+    media_set_window(window);
+    media_set_muted(0);
+    if (st == MEDIA_PAUSED) media_resume();
+    fprintf(stderr, "time %u: %s goes on in the mini player\n", SDL_GetTicks(), cur_key + 2);
+    return 1;
+}
+
+int  ps_mini_on(void) { return preview == 3; }
+void ps_mini_stop(void) { if (preview == 3) preview_halt(); }
 
 int ps_preview_state(void)
 {

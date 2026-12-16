@@ -113,6 +113,9 @@ int bridge_init(void)
 #define RING 16
 /* Source segments fed in before the TV loads: with the endless stream four started 8 of 8 at 1.8 to 2.2 s; two were slower (2.2 to 2.8 s) and the player buffered again */
 #define START_SEGMENTS 4
+/* With low latency the live start joins this many segments before the edge instead (bridge_set_live_lead,
+ *): Twitch's prefetch segments keep the TV fed, so the lead of four cost 8 s behind live for nothing */
+static int live_lead = START_SEGMENTS;
 
 typedef struct {
     unsigned char *data;
@@ -381,11 +384,11 @@ static void pool_wait(SegJob *j)
  * pool; returns how many jobs were queued */
 static int start_jobs(const char *text, int complete, SegJob *jobs)
 {
-    int lo = complete - (START_SEGMENTS - 1);
+    int lo = complete - (live_lead - 1);
     if (lo < 1) lo = 1;
     int n = 0, index = 0;
     NetPrio prio = slot_prio();
-    for (const char *p = text; *p && n < START_SEGMENTS - 1;) {
+    for (const char *p = text; *p && n < live_lead - 1;) {
         size_t len = strcspn(p, "\r\n");
         if (len && p[0] != '#' && ++index > lo && index <= complete) {
             SegJob *j = &jobs[n];
@@ -960,7 +963,7 @@ static void *produce(void *arg)
             index++;
             if (this_seq <= done) continue;
             /* First round: join START_SEGMENTS before the live edge */
-            if (done < 0 && index < complete - (START_SEGMENTS - 1)) continue;
+            if (done < 0 && index < complete - (live_lead - 1)) continue;
             int prefetch = index > complete;
             if (!first_pdt[0] && pdt[0]) {
                 snprintf(first_pdt, sizeof first_pdt, "%s", pdt);
@@ -1174,13 +1177,13 @@ static void stream_mp4(int fd)
     /* A live start hands its URL over before the fragments are there (resolve_live): the header above is out, the body
      * waits for the init segment and the fragments a start begins with, as the TV got them before */
     if (!vod_remux)
-        while (running && next_seq < START_SEGMENTS - 1 && !(ended && (passthrough || remux_done)))
+        while (running && next_seq < live_lead - 1 && !(ended && (passthrough || remux_done)))
             pthread_cond_wait(&frag_more, &lock);
     Bytes init = { 0 };
     bytes_add(&init, init_segment.data, init_segment.len);
     /* From START_SEGMENTS - 1 fragments before the newest: the same lead as on a fresh start, also when the bridge was
      * prepared long before (from the oldest fragment held it would start up to 28 s behind) */
-    long s = next_seq - (START_SEGMENTS - 1) > 0 ? next_seq - (START_SEGMENTS - 1) : 0;
+    long s = next_seq - (live_lead - 1) > 0 ? next_seq - (live_lead - 1) : 0;
     /* a recording from its start, or from the oldest fragment still held when the TV connects again */
     if (vod_remux) s = next_seq > RING - 1 ? next_seq - (RING - 1) : 0;
     served_from = s < next_seq && ring[s % RING].seq == s ? ring[s % RING].start : 0;
@@ -1406,6 +1409,7 @@ void bridge_stop(int slot)
 static volatile int max_height;   /* settings: 0 = the best, -1 = audio only */
 
 void bridge_set_quality(int h) { max_height = h; }
+void bridge_set_live_lead(int n) { live_lead = n < 2 ? 2 : n > START_SEGMENTS ? START_SEGMENTS : n; }
 
 /* bridge_prepare_vod_cap's cap on its own thread: a start on the play lane sets max_height at the same time */
 static __thread int t_cap_set, t_cap;
@@ -1554,7 +1558,7 @@ static int resolve_live(const char *master_url, char *out, int n, int ahead, int
         pthread_mutex_lock(&lock);
         long have = next_seq;
         pthread_mutex_unlock(&lock);
-        if (have >= START_SEGMENTS - 1) break; /* the last segment fed in stays open until the next key frame */
+        if (have >= live_lead - 1) break; /* the last segment fed in stays open until the next key frame */
         if (!running || cancel_now) break;
         usleep(10000);
     }

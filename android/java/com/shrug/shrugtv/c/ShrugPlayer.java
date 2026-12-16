@@ -195,7 +195,7 @@ public final class ShrugPlayer {
             seekable = p.isCurrentMediaItemSeekable() ? 1 : 0;
             Format f = p.getVideoFormat();
             DecoderCounters c = p.getVideoDecoderCounters();
-            stats = f == null ? "" : "res=" + f.width + "x" + f.height + ";fps=" + Math.round(f.frameRate)
+            stats = f == null ? "" : "width=" + f.width + ";height=" + f.height + ";fps=" + Math.round(f.frameRate)
                     + ";bitrate=" + f.bitrate + ";dropped=" + (c == null ? 0 : c.droppedBufferCount) + ";";
             main.postDelayed(this, 200);
         }

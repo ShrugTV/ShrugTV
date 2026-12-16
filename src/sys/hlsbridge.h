@@ -70,4 +70,7 @@ int  bridge_refresh_prepared_vod(const char *key);
  * build has no remuxing; playstart.c calls it under #ifndef SHRUG_DESKTOP). */
 void bridge_vod_seek_abort(int slot);
 
+/* v1 append: live start lead in segments before the edge, 2..4 (4 = the default start) */
+void bridge_set_live_lead(int n);
+
 #endif

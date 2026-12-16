@@ -2,6 +2,42 @@
 
 All notable changes of ShrugTV, newest first. Versions follow [SemVer](https://semver.org).
 
+## 3.1.0 – 2026-12-16
+
+### New
+- **Browse** in the side bar (grid icon below Home): all Twitch categories with their name and viewers, and all live
+  channels. The live channels and every category page have a **Sort** button: viewers high to low (default), low to
+  high, recently started, recommended.
+- **Mini player**: **Back** on a live stream asks whether it should go on in the mini player. **OK** keeps it playing in
+  a window at the top right while you use the rest of the app; **Play/Pause** or the channel's card bring it back to full
+  screen without a new start, **Back** on Home closes it. The picture glides into the window and back. On LG also
+  **green** (into the mini player at once and back), **P+/P−** (back) and **red** (close).
+- The **Channel** button in the player keeps a live stream playing in the mini player over the channel page; **Back**
+  brings it back to full screen.
+- **Colour keys** of the LG remote: on the pages **yellow** opens the search, **blue** the settings, **red** adds the
+  focused channel to the favourites or takes it out; in the player **blue** shows or hides the chat and **yellow** plays
+  sound only. P+/P− work as well. Android TV and Fire TV do not pass these keys to the app.
+
+### Changed
+- On LG, with **Low latency** the picture is about 6 s behind live instead of 9 s.
+- In the background a live stream stops instead of loading on; back in front it starts again at live.
+- Holding an arrow key scrolls faster (on LG about 9 steps a second instead of 6.7).
+- **Up** in the player opens the channel switcher on the list the stream came from, with the playing channel focused.
+- Home's row of followed live channels puts your favourites first, as the setting "Favourites before the followed
+  streams" says.
+- Video and chat glide together when the chat is shown or hidden.
+- Live previews on the cards load in card size: about 20 instead of 136 KB each.
+- New chat defaults: text size 11, width 200, background 50 %, compact and alternating rows, separators, no
+  animation, repeats merged within 5 s, recent messages on load, replies cut at 98 characters, gifted subs hidden. The
+  option lists for text size, width, background and new messages mark them with "(default)".
+- The newest chat message sits right at the bottom of the side-by-side chat.
+- German: the rows of the home page are called „Reihen“.
+
+### Fixed
+- "Surprise hits of your channels" no longer reshuffles under the focus shortly after the start.
+- Android TV and Fire TV: the statistics overlay shows the resolution again.
+- Signed out, a category page shows its live channels instead of an error.
+
 ## 3.0.1 – 2026-12-13
 
 ### Fixed

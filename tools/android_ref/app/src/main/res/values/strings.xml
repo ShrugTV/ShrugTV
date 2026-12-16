@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">ShrugTV</string>
-    <string name="array_chat_background_opacity_default">60% (default)</string>
+    <string name="array_chat_background_opacity_default">50% (default)</string>
     <string name="array_display_chat_emote_size">Auto, scales with the font</string>
     <string name="array_display_chat_emote_size_bigger">Auto, scales with font (bigger)</string>
     <string name="array_display_chat_emote_size_normal">Auto, scales with font (normal)</string>
