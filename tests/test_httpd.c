@@ -191,7 +191,7 @@ static void assets_table(void)
     }
     /* index.html names every rewritten file with the ?v= Android computes */
     const CompAsset *de = asset("index.html", "de");
-    CHECK(de && strstr((const char *)de->data, "<script src=\"/i18n/en.js?v=48cf31f9\"></script>\n<script src=\"/i18n/de.js?v=ec58f0bd\"></script>"));
+    CHECK(de && strstr((const char *)de->data, "<script src=\"/i18n/en.js?v=37ef9996\"></script>\n<script src=\"/i18n/de.js?v=4c5ab515\"></script>"));
     const CompAsset *js = asset("app.js", "");
     char jv[64];
     snprintf(jv, sizeof jv, "\"/app.js?v=%x\"", js ? crc32_java(js->data, js->len) : 0);
@@ -204,7 +204,7 @@ static void assets_table(void)
     CHECK(de && strstr((const char *)de->data, v));
     CHECK(css && strstr((const char *)css->data, "/fonts/inter-400.woff2?v=8fbb9889)"));
     const CompAsset *en = asset("index.html", "en");
-    CHECK(en && !strstr((const char *)en->data, "/i18n/de.js") && strstr((const char *)en->data, "/i18n/en.js?v=48cf31f9"));
+    CHECK(en && !strstr((const char *)en->data, "/i18n/de.js") && strstr((const char *)en->data, "/i18n/en.js?v=37ef9996"));
 }
 
 /* ---- the server ---- */

@@ -122,7 +122,7 @@
     <string name="settings_player_replay">\"다시 보기\" 버튼</string>
     <string name="settings_player_replay_summary">라이브 스트림에서 \"화질\" 바로 뒤에 \"다시 보기\"가 표시돼요. 조금 되감아(필요하면 녹화본으로) 재생하고, 그 부분이 끝나면 자동으로 라이브로 돌아와요. \"라이브\", 채널 전환, 탐색을 하면 일찍 끝나요.</string>
     <string name="settings_player_replay_seconds">다시 보기 길이</string>
-    <string name="settings_player_self_heal_summary">재생해야 하는데 10초 동안 버퍼링하거나 멈춰 있으면 스트림을 다시 불러와요(라이브는 최신 지점, 다시보기는 같은 위치에서). 최대 3번까지 시도하고, 그래도 안 되면 오류를 표시해요. 광고 구간은 포함하지 않아요.</string>
+    <string name="settings_player_self_heal_summary">재생해야 하는데 10초 동안 버퍼링하거나 멈춰 있으면 스트림을 다시 불러와요(라이브는 최신 지점, 다시보기는 같은 위치에서). 최대 3번까지 시도하고, 그래도 안 되면 오류를 표시해요.</string>
     <string name="settings_player_live_rewind_summary">컨트롤 바에서 위를 누르면 스트림 시작부터의 타임라인이 선택돼요. 왼쪽/오른쪽으로 방송 중 Twitch가 만드는 녹화본으로 되감을 수 있고, 채팅과 카테고리도 함께 보여요. \"라이브\"를 누르면 돌아와요. 끄면 짧은 라이브 구간만 되감을 수 있어요.</string>
     <string name="settings_player_back_to_live_summary">라이브보다 30초 넘게 뒤처지면(예: 일시정지 후) 컨트롤 바에 지연 시간이 있는 회색 LIVE와 \"라이브\" 버튼이 표시돼요</string>
     <string name="settings_player_end_of_stream">라이브 방송이 끝나면</string>
@@ -170,7 +170,7 @@
     <string name="settings_mqtt_entities_followed">팔로우한 채널</string>
     <string name="settings_mqtt_entities_followed_summary">팔로우한 채널과 방송 중인 채널(제목, 게임, 시청자 수)을 속성으로 가진 센서 2개로, 동적 대시보드용입니다. 앱이 열려 있는 동안 토픽이 1분마다 갱신됩니다</string>
     <string name="settings_mqtt_entities_events">이벤트</string>
-    <string name="settings_mqtt_entities_events_summary">레이드, 방송 종료, 팔로우한 채널 라이브, 광고 – 자동화용</string>
+    <string name="settings_mqtt_entities_events_summary">레이드, 방송 종료, 팔로우한 채널 라이브 – 자동화용</string>
     <string name="settings_companion_category">휴대폰 및 브라우저</string>
     <string name="settings_companion_tip">앱 없이 휴대폰을 리모컨과 키보드로: 켜고 \'휴대폰 연결\'을 골라 같은 Wi-Fi에서 QR 코드를 스캔합니다. 휴대폰으로 재생 중인 것을 보고, TV를 조작하고, 채팅을 쓰고, 채널을 보냅니다. 컴퓨터 브라우저(주소와 PIN은 QR 코드 옆)에서는 모든 설정을 바꾸고 실시간 로그를 봅니다. 페어링된 기기는 스스로 다시 연결됩니다.</string>
     <string name="settings_companion_enabled">휴대폰 연동</string>
@@ -242,7 +242,7 @@
     <string name="settings_chat_highlight_color">강조 색상</string>
     <string name="settings_chat_highlight_color_summary">강조한 단어, 사용자, 역할에 적용돼요</string>
     <string name="settings_chat_history_category">채팅 기록</string>
-    <string name="settings_chat_history_tip">채널을 열기 전의 마지막 메시지를 보여 줘서 채팅이 비어 있지 않게 해요. 공개 Twitch 채널의 최근 메시지를 보관하는 타사 서비스 recent-messages.robotty.de에서 가져오며, 켜면 채널 이름이 그곳으로 전송돼요. 기본값은 꺼짐이에요.</string>
+    <string name="settings_chat_history_tip">채널을 열기 전의 마지막 메시지를 보여 줘서 채팅이 비어 있지 않게 해요. 공개 Twitch 채널의 최근 메시지를 보관하는 타사 서비스 recent-messages.robotty.de에서 가져오며, 켜져 있는 동안 채널 이름이 그곳으로 전송돼요. 기본값은 켜짐이에요.</string>
     <string name="clips_empty">클립이 없어요. 기간을 늘리거나 채널을 더 추가해 보세요.</string>
     <string name="clips_empty_favorites">즐겨찾기 채널의 클립이 없어요. 채널을 즐겨찾기에 추가하거나 팔로우한 모든 채널로 바꿔 보세요.</string>
     <string name="clips_source_followed">팔로우 전체</string>
@@ -337,8 +337,8 @@
     <string name="info_privacy_twitch">스트림, 영상, 채팅, 채널 데이터, 로그인, 라이브 이벤트는 Twitch Interactive, Inc.에서 직접 가져와요(id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch는 자체 개인정보 처리방침(twitch.tv/p/legal/privacy-notice)에 따라 이 데이터를 처리해요. 법적 근거: GDPR 제6조 제1항 (b)호, 사용자가 요청한 Twitch 이용.</string>
     <string name="info_privacy_h_emotes">이모티콘 서비스</string>
     <string name="info_privacy_emotes">채팅에 타사 이모티콘을 표시하기 위해 앱은 BetterTTV(api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ(api.frankerfacez.com, cdn.frankerfacez.com), 7TV(7tv.io, cdn.7tv.app, events.7tv.io)에서 이모티콘 목록과 이미지를 불러와요. 이 서비스들은 사용자가 어떤 채널을 보고 있는지 알 수 있어요. 법적 근거: GDPR 제6조 제1항 (f)호, Twitch와 같은 채팅 표시.</string>
-    <string name="info_privacy_h_optional">켠 경우에만</string>
-    <string name="info_privacy_optional">채팅 기록: recent-messages.robotty.de가 채널의 마지막 채팅 메시지를 제공해요. Home Assistant: 앱이 입력한 MQTT 브로커에 연결해요. 휴대폰 페이지: 앱이 집 네트워크에서 작은 웹 페이지를 열어요. 세 가지 모두 설정에서 켜기 전까지 꺼져 있어요. 업데이트 확인(공개 버전): 앱이 api.github.com 에 최신 버전을 물어보며, GitHub 는 IP 주소를 볼 수 있습니다. 켜기 전까지는 꺼져 있습니다. 업데이트 설치(선택): 「지금 설치」를 누르면 앱이 GitHub에서 버전 파일을 내려받습니다.</string>
+    <string name="info_privacy_h_optional">기타 서비스</string>
+    <string name="info_privacy_optional">채팅 기록: 채팅을 열면 recent-messages.robotty.de가 채널의 마지막 메시지를 제공하고, 그래서 어떤 채널인지 알게 돼요. 기본값은 켜짐이며 채팅 설정에서 끌 수 있어요. 업데이트 확인(공개 버전): 하루에 한 번 앱이 github.com에서 최신 버전 목록을 불러오며, GitHub는 IP 주소를 볼 수 있어요. 기본값은 켜짐이며 설정 → 앱 → 업데이트 확인에서 끌 수 있어요. Home Assistant: 앱이 입력한 MQTT 브로커에 연결해요. 휴대폰 페이지: 앱이 집 네트워크에서 작은 웹 페이지를 열어요. 두 가지 모두 설정에서 켜기 전까지 꺼져 있어요. 채팅 기록과 업데이트 확인의 법적 근거: GDPR 제6조 제1항 (f)호, 처음부터 비어 있지 않은 채팅과 새 버전 알림.</string>
     <string name="info_privacy_h_rights">사용자의 권리</string>
     <string name="info_privacy_rights">열람, 정정, 삭제, 처리 제한, 이의 제기(GDPR 제15조~제21조)를 요구할 권리와 개인정보 감독 기관에 불만을 제기할 권리가 있어요. 앱은 데이터를 기기에만 보관하므로 대부분의 권리는 로그아웃하거나 앱 데이터를 지워서 직접 행사할 수 있어요. Twitch나 이모티콘 서비스가 보유한 데이터는 해당 서비스에 문의하세요.</string>
     <string name="info_licences_intro">ShrugTV는 다음 오픈소스 구성 요소로 만들어졌어요. 개발자 여러분께 감사드려요.</string>
@@ -643,7 +643,7 @@
     <string name="settings_quiet_from">시작</string>
     <string name="settings_quiet_to">종료</string>
     <string name="settings_update_check">업데이트 확인</string>
-    <string name="settings_update_check_summary">하루에 한 번 앱이 GitHub의 ShrugTV 릴리스 페이지에서 새 버전이 있는지 확인하고 알려 줍니다. 다음 설정이 꺼져 있으면 아무것도 다운로드하거나 설치하지 않으며, GitHub는 IP 주소를 볼 수 있습니다. 기본값은 꺼짐입니다.</string>
+    <string name="settings_update_check_summary">하루에 한 번 앱이 GitHub의 ShrugTV 릴리스 페이지에서 새 버전이 있는지 확인하고 알려 줍니다. 아무것도 다운로드하거나 설치하지 않으며, GitHub는 IP 주소를 볼 수 있습니다. 기본값은 켜짐입니다.</string>
     <string name="settings_update_check_now">지금 확인</string>
     <string name="settings_update_check_now_summary">하루 제한 없이 바로 확인합니다</string>
     <string name="update_available">버전 %1$s 을(를) 사용할 수 있습니다: %2$s</string>

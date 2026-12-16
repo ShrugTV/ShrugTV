@@ -40,7 +40,7 @@ Both packages are built from the same source and have the same pages, settings a
 | **System** | webOS 5 or newer | Android 8 or newer |
 | **Remote** | arrows and colour keys, or the Magic Remote's pointer and wheel | arrows, Play/Pause |
 | **Video** | the TV's own player | ExoPlayer |
-| **New versions** | shown in the Homebrew Channel | on the release page |
+| **New versions** | the app tells you; update in the Homebrew Channel | the app tells you; download from the release page |
 | **In use on** | OLED C3 (webOS 23), every day | Fire TV Stick |
 
 Other models should work but have not been tried: reports are welcome.
@@ -52,7 +52,7 @@ Other models should work but have not been tried: reports are welcome.
 - **Keep watching while you look around.** The mini player keeps a live stream running in a corner while you browse, search or change settings.
 - **More than a stream list.** Clips from everyone you follow that play one after the other, your own viewing statistics, a phone as a second remote, Home Assistant.
 - **Yours to style.** Ten skins, and every colour, corner, font and animation can be changed on its own, with a live preview next to the list.
-- **Private by default.** No telemetry, no analytics, no crash reporter, no third-party servers. The TV talks to Twitch directly.
+- **Private by default.** No telemetry, no analytics, no crash reporter, no server of its own. The TV talks to Twitch directly; the few other services it contacts are listed in [PRIVACY.md](PRIVACY.md).
 - **Open.** GPL-3.0, readable code, unit tests, and a build you can reproduce with your own Twitch application.
 
 ## Highlights
@@ -285,8 +285,6 @@ signed with the same key: your own build does not install over a release, uninst
 
 ## FAQ
 
-**Does it block ads?** No. This edition plays what Twitch delivers; there is no ad blocker and no proxy.
-
 **Does it need a Twitch account?** To watch, no: Browse, the categories and the streams work without one. To see your
 followed channels, follow and read the live chat, yes. Sign-in uses Twitch's device-code flow.
 
@@ -298,7 +296,7 @@ followed channels, follow and read the live chat, yes. Sign-in uses Twitch's dev
 
 **Are my statistics sent anywhere?** No. They stay in a file on the TV, are not part of backups and can be deleted on the page.
 
-**Is my data sent anywhere?** Only to Twitch and, for emotes, to the emote services you see in chat (7TV, BTTV, FFZ). Statistics never leave the TV.
+**Is my data sent anywhere?** To Twitch; for emotes, to the emote services you see in chat (7TV, BTTV, FFZ); for the chat history, to recent-messages.robotty.de; and once a day, for the update check, to GitHub. Statistics never leave the TV. Details in [PRIVACY.md](PRIVACY.md).
 
 **Why does sign-in fail in my own build?** The build has no Twitch client ID; see [Build](#build).
 
@@ -309,7 +307,7 @@ followed channels, follow and read the live chat, yes. Sign-in uses Twitch's dev
 ## Privacy
 
 No telemetry, no analytics, no crash reporter. Viewing statistics stay on the TV and are not part of backups. The phone companion is only reachable inside your home network. Details: [PRIVACY.md](PRIVACY.md), also in the
-app under Settings → About ShrugTV.
+app under Settings → Privacy.
 
 ## Changes
 
@@ -324,4 +322,4 @@ Issues and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Co
 [GNU General Public License v3.0](LICENSE): you may use, change and pass on ShrugTV, and whoever passes on a changed
 version has to publish its source under the same licence. Versions up to 2.4.0 were released under the Apache License 2.0.
 Third-party components and their licences: [NOTICE](NOTICE), `docs/lizenzen/` and the app
-(Settings → About ShrugTV → Licences).
+(Settings → Licences).

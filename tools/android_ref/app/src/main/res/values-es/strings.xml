@@ -122,7 +122,7 @@
     <string name="settings_player_replay">Botón \"Repetir\"</string>
     <string name="settings_player_replay_summary">En los directos, la barra muestra \"Repetir\" justo después de \"Calidad\": retrocede un poco (a la grabación si hace falta) y vuelve al directo por sí solo cuando ese fragmento termina. \"Directo\", cambiar de canal o saltar lo terminan antes.</string>
     <string name="settings_player_replay_seconds">Duración de la repetición</string>
-    <string name="settings_player_self_heal_summary">Si la imagen se carga o se queda parada durante 10 segundos cuando debería reproducirse, el stream se vuelve a cargar (el directo en el punto en vivo, las grabaciones en el mismo punto), como máximo tres veces; después aparece el error. Los cortes publicitarios no cuentan.</string>
+    <string name="settings_player_self_heal_summary">Si la imagen se carga o se queda parada durante 10 segundos cuando debería reproducirse, el stream se vuelve a cargar (el directo en el punto en vivo, las grabaciones en el mismo punto), como máximo tres veces; después aparece el error.</string>
     <string name="settings_player_live_rewind_summary">Arriba en la barra de controles selecciona una línea de tiempo desde el inicio del stream; izquierda/derecha en ella saltan a la grabación que Twitch hace durante la emisión, con su chat y sus categorías. \"Directo\" vuelve. Desactivado: solo se puede retroceder la ventana corta del directo.</string>
     <string name="settings_player_back_to_live_summary">A más de 30 s del punto en vivo (p. ej. tras una pausa): se muestra DIRECTO en gris con el retraso y un botón \"Directo\" en la barra de controles</string>
     <string name="settings_player_end_of_stream">Cuando termina un directo</string>
@@ -170,7 +170,7 @@
     <string name="settings_mqtt_entities_followed">Canales seguidos</string>
     <string name="settings_mqtt_entities_followed_summary">Dos sensores con los canales que sigues y quién está en directo (título, juego, espectadores) como atributos, para un panel dinámico; el tema se actualiza cada minuto mientras la app está abierta</string>
     <string name="settings_mqtt_entities_events">Eventos</string>
-    <string name="settings_mqtt_entities_events_summary">Raid, fin del stream, canal seguido en directo, pausa publicitaria: para automatizaciones</string>
+    <string name="settings_mqtt_entities_events_summary">Raid, fin del stream, canal seguido en directo: para automatizaciones</string>
     <string name="settings_companion_category">Móvil y navegador</string>
     <string name="settings_companion_tip">El móvil como mando y teclado, sin app: actívalo, elige «Conectar un móvil» y escanea el código QR en la misma wifi. El móvil muestra lo que se reproduce, controla la TV, escribe en el chat y envía canales. En el navegador de un ordenador (dirección y PIN junto al QR) cambias cualquier ajuste y ves el registro en directo. Los dispositivos emparejados se reconectan solos.</string>
     <string name="settings_companion_enabled">Móvil como acompañante</string>
@@ -242,7 +242,7 @@
     <string name="settings_chat_highlight_color">Color de resaltado</string>
     <string name="settings_chat_highlight_color_summary">Para palabras, usuarios y roles resaltados</string>
     <string name="settings_chat_history_category">Historial del chat</string>
-    <string name="settings_chat_history_tip">Muestra los últimos mensajes de antes de que abrieras el canal, para que el chat no esté vacío al empezar. Proceden del servicio de terceros recent-messages.robotty.de, que guarda los mensajes recientes de canales públicos de Twitch; al activarlo se le envía el nombre del canal. Desactivado por defecto.</string>
+    <string name="settings_chat_history_tip">Muestra los últimos mensajes de antes de que abrieras el canal, para que el chat no esté vacío al empezar. Proceden del servicio de terceros recent-messages.robotty.de, que guarda los mensajes recientes de canales públicos de Twitch; mientras está activado, se le envía el nombre del canal. Activado por defecto.</string>
     <string name="clips_empty">No se han encontrado clips. Prueba con un periodo más largo o con más canales.</string>
     <string name="clips_empty_favorites">No hay clips de tus favoritos. Marca canales con una estrella o cambia a todos los que sigues.</string>
     <string name="clips_source_followed">Todos los seguidos</string>
@@ -337,8 +337,8 @@
     <string name="info_privacy_twitch">Los streams, vídeos, chat, datos de canales, inicio de sesión y eventos en directo proceden directamente de Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch trata estos datos conforme a su propia política de privacidad (twitch.tv/p/legal/privacy-notice). Base jurídica: art. 6, apdo. 1, letra b) del RGPD, el uso de Twitch que tú solicitas.</string>
     <string name="info_privacy_h_emotes">Servicios de emotes</string>
     <string name="info_privacy_emotes">Para mostrar emotes de terceros en el chat, la app carga listas e imágenes de emotes de BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) y 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Estos servicios saben qué canal estás viendo. Base jurídica: art. 6, apdo. 1, letra f) del RGPD, el chat mostrado como en Twitch.</string>
-    <string name="info_privacy_h_optional">Solo si lo activas</string>
-    <string name="info_privacy_optional">Historial del chat: recent-messages.robotty.de suministra los últimos mensajes del chat de un canal. Home Assistant: la app se conecta al broker MQTT que indiques. Página del móvil: la app abre una pequeña página web en tu red doméstica. Las tres funciones están desactivadas hasta que las actives en los ajustes. Búsqueda de actualizaciones (versión pública): la app consulta api.github.com por la versión más reciente; GitHub ve tu dirección IP. Está desactivada hasta que la actives. Instalar actualizaciones (opcional): al pulsar «Instalar ahora», la app descarga el archivo de la versión de GitHub.</string>
+    <string name="info_privacy_h_optional">Otros servicios</string>
+    <string name="info_privacy_optional">Historial del chat: al abrir un chat, recent-messages.robotty.de suministra los últimos mensajes del canal y así sabe de qué canal se trata. Activado por defecto; puedes desactivarlo en los ajustes del chat. Búsqueda de actualizaciones (versión pública): una vez al día la app descarga de github.com la lista de la versión más reciente; GitHub ve tu dirección IP. Activada por defecto; Ajustes → App → Buscar actualizaciones la desactiva. Home Assistant: la app se conecta al broker MQTT que indiques. Página del móvil: la app abre una pequeña página web en tu red doméstica. Ambas están desactivadas hasta que las actives en los ajustes. Base jurídica del historial del chat y de la búsqueda de actualizaciones: art. 6, apdo. 1, letra f) del RGPD, un chat que no empieza vacío y el aviso de nuevas versiones.</string>
     <string name="info_privacy_h_rights">Tus derechos</string>
     <string name="info_privacy_rights">Tienes derecho de acceso, rectificación, supresión, limitación y oposición (arts. 15 a 21 del RGPD) y a presentar una reclamación ante una autoridad de protección de datos. Como la app guarda tus datos solo en tu dispositivo, la mayoría de estos derechos los ejerces tú mismo cerrando sesión o borrando los datos de la app. Para los datos que tienen Twitch o los servicios de emotes, contacta con ellos.</string>
     <string name="info_licences_intro">ShrugTV está construido con los siguientes componentes de código abierto. Gracias a sus autores.</string>
@@ -643,7 +643,7 @@
     <string name="settings_quiet_from">Desde</string>
     <string name="settings_quiet_to">Hasta</string>
     <string name="settings_update_check">Buscar actualizaciones</string>
-    <string name="settings_update_check_summary">Una vez al día la app consulta en la página de versiones de ShrugTV en GitHub si hay una versión más nueva y te avisa. Sin el ajuste siguiente no descarga ni instala nada; GitHub ve tu dirección IP. Desactivado por defecto.</string>
+    <string name="settings_update_check_summary">Una vez al día la app consulta en la página de versiones de ShrugTV en GitHub si hay una versión más nueva y te avisa. No descarga ni instala nada; GitHub ve tu dirección IP. Activado por defecto.</string>
     <string name="settings_update_check_now">Comprobar ahora</string>
     <string name="settings_update_check_now_summary">Consulta de inmediato, sin el límite diario</string>
     <string name="update_available">La versión %1$s está disponible: %2$s</string>

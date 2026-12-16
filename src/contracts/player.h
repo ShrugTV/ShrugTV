@@ -4,7 +4,7 @@
  *  - the chat view (P28) and the live card (P31) ask for the video rect and their area;
  *  - stats tracking (P25) listens to EV_PLAYER; hub snapshots come from the mode's fill_hub;
  *  - features that live inside the player but belong to later packages (live rewind / instant replay / highlights P34,
- *    ad-break sign P32, multiview P35) plug in as a PlayerExt, so P26 never edits for them and they never edit P26.
+ *    seamless playback P32, multiview P35) plug in as a PlayerExt, so P26 never edits for them and they never edit P26.
  * Main thread only. */
 #ifndef SHRUG_PLAYER_H
 #define SHRUG_PLAYER_H
@@ -47,7 +47,7 @@ typedef struct {
 } PlayerBarButton;
 
 typedef struct PlayerExt {
-    const char *name;                             /* "rewind", "replay", "highlights", "adbreak", "multiview" */
+    const char *name;                             /* "rewind", "replay", "highlights", "seamless", "multiview" */
     int  order;                                   /* ascending: key/draw order among extensions */
     int  (*key)(const KeyEv *k);                  /* before the mode; 1 = consumed (e.g. timeline row focused) */
     int  (*tick)(Uint32 now);                     /* 1 = needs redraw */

@@ -122,7 +122,7 @@
     <string name="settings_player_replay">“重播”按钮</string>
     <string name="settings_player_replay_summary">直播时,控制栏在“画质”之后显示“重播”:它会稍微往回跳(必要时进入录像),这一段播完后自动回到直播。点“直播”、切换频道或拖动进度会提前结束。</string>
     <string name="settings_player_replay_seconds">重播时长</string>
-    <string name="settings_player_self_heal_summary">如果画面在应该播放时缓冲或停滞 10 秒,会重新加载直播(直播回到直播点,录像回到原位置),最多三次;之后显示错误。广告时段不计入。</string>
+    <string name="settings_player_self_heal_summary">如果画面在应该播放时缓冲或停滞 10 秒,会重新加载直播(直播回到直播点,录像回到原位置),最多三次;之后显示错误。</string>
     <string name="settings_player_live_rewind_summary">在控制栏按上键选择从开播起的时间轴;在其上按左/右键可跳回 Twitch 在直播期间制作的录像,含聊天和分类。点“直播”返回。关闭:只能回退短暂的直播窗口。</string>
     <string name="settings_player_back_to_live_summary">落后直播点超过 30 秒时(例如暂停之后):显示灰色的 LIVE 及延迟,并在控制栏出现“直播”按钮</string>
     <string name="settings_player_end_of_stream">直播结束时</string>
@@ -170,7 +170,7 @@
     <string name="settings_mqtt_entities_followed">已关注的频道</string>
     <string name="settings_mqtt_entities_followed_summary">两个传感器，以属性形式提供您关注的频道以及谁正在直播（标题、游戏、观众数），用于动态仪表板；应用打开期间，主题每分钟更新一次</string>
     <string name="settings_mqtt_entities_events">事件</string>
-    <string name="settings_mqtt_entities_events_summary">突袭、直播结束、已关注频道开播、广告时段 – 用于自动化</string>
+    <string name="settings_mqtt_entities_events_summary">突袭、直播结束、已关注频道开播 – 用于自动化</string>
     <string name="settings_companion_category">手机和浏览器</string>
     <string name="settings_companion_tip">无需应用，把手机当遥控器和键盘：打开它，选择“连接手机”，在同一 Wi-Fi 下扫描二维码。手机可查看正在播放的内容、控制电视、在聊天中输入并发送频道。在电脑浏览器中（地址和 PIN 在二维码旁）可修改所有设置并查看实时日志。已配对设备会自动重连。</string>
     <string name="settings_companion_enabled">手机连接</string>
@@ -242,7 +242,7 @@
     <string name="settings_chat_highlight_color">高亮颜色</string>
     <string name="settings_chat_highlight_color_summary">用于高亮的关键词、用户和角色</string>
     <string name="settings_chat_history_category">聊天历史</string>
-    <string name="settings_chat_history_tip">显示你打开频道之前的最近消息,让聊天一开始不是空的。消息来自第三方服务 recent-messages.robotty.de,它保存公开 Twitch 频道的近期消息;开启后会把频道名称发送到那里。默认关闭。</string>
+    <string name="settings_chat_history_tip">显示你打开频道之前的最近消息,让聊天一开始不是空的。消息来自第三方服务 recent-messages.robotty.de,它保存公开 Twitch 频道的近期消息;开启期间会把频道名称发送到那里。默认开启。</string>
     <string name="clips_empty">没有找到剪辑。试试更长的时间范围或更多频道。</string>
     <string name="clips_empty_favorites">收藏的频道没有剪辑。请收藏频道,或切换为全部已关注频道。</string>
     <string name="clips_source_followed">全部已关注</string>
@@ -337,8 +337,8 @@
     <string name="info_privacy_twitch">直播、视频、聊天、频道数据、登录和实时事件直接来自 Twitch Interactive, Inc.(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net)。Twitch 按其自身的隐私政策(twitch.tv/p/legal/privacy-notice)处理这些数据。法律依据:GDPR 第 6 条第 1 款 (b) 项,即你所请求的 Twitch 使用。</string>
     <string name="info_privacy_h_emotes">表情服务</string>
     <string name="info_privacy_emotes">为了在聊天中显示第三方表情,应用会从 BetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)和 7TV(7tv.io、cdn.7tv.app、events.7tv.io)加载表情列表和图片。它们会得知你正在观看哪个频道。法律依据:GDPR 第 6 条第 1 款 (f) 项,即像在 Twitch 上一样显示聊天。</string>
-    <string name="info_privacy_h_optional">仅在你开启时</string>
-    <string name="info_privacy_optional">聊天历史:recent-messages.robotty.de 提供频道最近的聊天消息。Home Assistant:应用连接到你输入的 MQTT 代理。手机页面:应用在你的家庭网络中开启一个小型网页。这三项在你于设置中启用之前均为关闭。 检查更新(公开版):应用向 api.github.com 查询最新版本,GitHub 会看到你的 IP 地址。在你开启之前保持关闭。 安装更新(可选):点击“立即安装”时,应用会从 GitHub 下载该版本的文件。</string>
+    <string name="info_privacy_h_optional">其他服务</string>
+    <string name="info_privacy_optional">聊天历史:打开聊天时,recent-messages.robotty.de 提供该频道最近的消息,因此会知道是哪个频道。默认开启,可在聊天设置中关闭。检查更新(公开版):应用每天一次从 github.com 加载最新版本的列表,GitHub 会看到你的 IP 地址。默认开启,设置 → 应用 → 检查更新 可将其关闭。Home Assistant:应用连接到你输入的 MQTT 代理。手机页面:应用在你的家庭网络中开启一个小型网页。这两项在你于设置中启用之前均为关闭。聊天历史和检查更新的法律依据:GDPR 第 6 条第 1 款 (f) 项,即聊天一开始不为空以及提示新版本。</string>
     <string name="info_privacy_h_rights">你的权利</string>
     <string name="info_privacy_rights">你有权访问、更正、删除、限制处理和反对处理(GDPR 第 15 至 21 条),并有权向数据保护监管机构投诉。由于应用只在你的设备上保存数据,大部分权利你可以通过退出登录或清除应用数据自行行使。对于 Twitch 或表情服务所持有的数据,请联系它们。</string>
     <string name="info_licences_intro">ShrugTV 使用以下开源组件构建。感谢它们的作者。</string>
@@ -643,7 +643,7 @@
     <string name="settings_quiet_from">从</string>
     <string name="settings_quiet_to">到</string>
     <string name="settings_update_check">检查更新</string>
-    <string name="settings_update_check_summary">应用每天一次向 GitHub 上的 ShrugTV 发布页面询问是否有新版本并通知你。没有下一项设置时,它不会下载或安装任何内容;GitHub 会看到你的 IP 地址。默认关闭。</string>
+    <string name="settings_update_check_summary">应用每天一次向 GitHub 上的 ShrugTV 发布页面询问是否有新版本并通知你。它不会下载或安装任何内容;GitHub 会看到你的 IP 地址。默认开启。</string>
     <string name="settings_update_check_now">立即检查</string>
     <string name="settings_update_check_now_summary">立即询问,不受每日限制</string>
     <string name="update_available">版本 %1$s 可用:%2$s</string>

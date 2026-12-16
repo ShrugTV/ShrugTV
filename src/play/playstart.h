@@ -28,15 +28,12 @@ void ps_stop(void);
 int  ps_current_slot(void);
 Uint32 ps_last_start_ms(void);                /* key press to first picture (testdrive assert start_ms) */
 
-/* Hooks for later packages that must change start requests without editing playstart.c (P38 proxy option, P32 backup
- * tokens after its decision gate). Registered from REGISTER_INIT (main thread); called on the play lane, so they must be
- * fast and thread-safe. A hook that returns 0 leaves the request unchanged. Prepared URLs remember the hook results
+/* Hooks for later packages that must change start requests without editing playstart.c (P38 proxy option).
+ * Registered from REGISTER_INIT (main thread); called on the play lane, so they must be fast and thread-safe. A hook that returns 0 leaves the request unchanged. Prepared URLs remember the hook results
  * like pref_low_latency (a prepared URL is not reused when they differ). */
 typedef struct {
     /* Rewrites the usher master playlist URL (proxy prefix). 1 = out holds the new URL. */
     int (*usher_url)(const char *login, const char *url, char *out, size_t n);
-    /* Overrides the access-token request's player type ("site" -> "embed"/"popout"/"autoplay"). 1 = changed. */
-    int (*token_player_type)(const char *login, int attempt, char *out, size_t n);
 } PsHooks;
 void ps_set_hooks(const PsHooks *h);          /* member-wise: NULL members keep what is set; NULL clears all */
 
@@ -46,9 +43,9 @@ const char *ps_error(void);                   /* "" or why the last start failed
 int  ps_idle(void);                           /* 1 = nothing is being started or prepared */
 
 /* ---- appended 2026-12-08 (P32, cr_P32.md 2; append-only) ---- */
-/* Something other than the pipeline holds the picture back (the ad break of P32, "picture is waiting"): while holds()
- * returns 1 the stall watch does not count (Android PlayerViewModel.checkHealth: wants = ... && !adBreak.inBreak,
- * player_live.md 17.7). Main thread, called once a second; NULL = nothing holds. */
+/* Something other than the pipeline holds the picture back (P32 while its live segments are awaited, "picture is
+ * waiting"): while holds() returns 1 the stall watch does not count (player_live.md 17.7). Main thread, called once a
+ * second; NULL = nothing holds. */
 void ps_set_hold(int (*holds)(void));
 
 /* ---- appended 2026-12-10 (P18,; append-only) ---- */

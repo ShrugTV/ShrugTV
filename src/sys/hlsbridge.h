@@ -2,8 +2,8 @@
  * HLS bridge for the TV: the TV's own player plays Twitch's fMP4 streams but stalls on MPEG-TS ones (measured on the
  * LG C3, 2026-11-30). For those the bridge fetches the TS segments, repackages them into fMP4 fragments with the TV's
  * own FFmpeg (libavformat.so.60, no re-encoding) and serves them as an HLS fMP4 playlist on 127.0.0.1.
- * Existing API kept verbatim; v1 appends the playlist hook (player_live-v3 rewrites; ad handling only after the
- * decision gate of P32) and a seekable VOD mode (player_vod-v1). */
+ * Existing API kept verbatim; v1 appends the playlist hook (player_live-v3 rewrites; P32's seamless playback) and a
+ * seekable VOD mode (player_vod-v1). */
 #ifndef SHRUG_HLSBRIDGE_H
 #define SHRUG_HLSBRIDGE_H
 

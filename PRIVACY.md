@@ -2,11 +2,11 @@
 
 ShrugTV has no server of its own and collects no data for itself. This page lists what is stored on this device and which services the app contacts directly. Each of them receives your IP address and the technical details of the request.
 
-The same text is in the app under Settings → About ShrugTV → Privacy.
+The same text is in the app under Settings → Privacy.
 
 ## Who is responsible
 
-The operator named in the [imprint](tools/android_ref/app/src/oss/res/values/imprint.xml) (also shown in the app under Settings → About ShrugTV → Imprint), for the app as distributed from this repository. The app has no server of its own.
+The operator named in the [imprint](tools/android_ref/app/src/oss/res/values/imprint.xml) (also shown in the app under Settings → Imprint), for the app as distributed from this repository. The app has no server of its own.
 
 ## Stored on this device
 
@@ -20,9 +20,9 @@ Streams, videos, chat, channel data, sign-in and live events come directly from 
 
 To show third-party emotes in the chat, the app loads emote lists and images from BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) and 7TV (7tv.io, cdn.7tv.app, events.7tv.io). They learn which channel you are watching. Legal basis: Art. 6(1)(f) GDPR, the chat shown as on Twitch.
 
-## Only when you switch it on
+## Further services
 
-Chat history: recent-messages.robotty.de supplies the last chat messages of a channel. Home Assistant: the app connects to the MQTT broker you enter. Phone page: the app opens a small web page in your home network. All three are off until you enable them in the settings.
+Chat history: when you open a chat, recent-messages.robotty.de supplies the channel's last messages and so learns which channel it is. On by default; you can switch it off in the chat settings. Update check: once a day the app loads the list of the newest release from github.com (GitHub, Inc.; the file itself comes from its download server release-assets.githubusercontent.com); GitHub sees your IP address. On by default; Settings → App → Check for updates turns it off. Home Assistant: the app connects to the MQTT broker you enter. Phone page: the app opens a small web page in your home network. Both are off until you enable them in the settings. Legal basis for the chat history and the update check: Art. 6(1)(f) GDPR, a chat that is not empty at the start and telling you about new versions.
 
 ## Your rights
 

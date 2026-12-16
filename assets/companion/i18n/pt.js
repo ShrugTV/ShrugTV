@@ -50,7 +50,7 @@ window.T.pt = {
     verAvailable: v => `A versão ${v} está disponível`, verCheck: 'Verificar agora', verChecking: 'Verificando …', verInstall: 'Instalar atualização',
     verInstallConfirm: v => `Baixar a versão ${v} e iniciar a instalação na TV? A TV pede que você confirme.`,
     verRelease: 'Página da versão', verInstallOff: 'A instalação pelo app está desativada. Ative nas configurações da TV: App → Instalar atualizações no app.',
-    verAutoOff: 'A verificação diária está desativada (Configurações → Sobre → Verificar atualizações); "Verificar agora" funciona mesmo assim.',
+    verAutoOff: 'A verificação diária está desativada (Configurações → App → Procurar atualizações); "Verificar agora" funciona mesmo assim.',
     verDownloading: p => `Baixando … ${p} %`, verVerifying: 'Verificado. Confirme a instalação na TV com OK.',
     verErrors: { disabled: 'A instalação pelo app está desativada.', none: 'Nenhuma versão mais nova conhecida. Verifique primeiro.', need_permission: 'Permita "Instalar apps desconhecidos" para o ShrugTV na TV e tente de novo.',
       permission_unavailable: 'Esta TV não tem tela para "Instalar apps desconhecidos".', no_file: 'A versão não tem nenhum arquivo instalável.', bad_checksum: 'A soma de verificação não confere, nada foi instalado.',

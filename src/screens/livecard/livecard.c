@@ -12,12 +12,11 @@
  * before the player's own keys (extensions come first), as PlayerScreen.kt checks the card before the overlay/Back
  * cascade. Android also checks a raid card and the end-of-stream suggestion before it; player.h exposes neither, so
  * those two do not block the gate here (cr_P31.md 1; the raid card has no source yet, cr_P26.md 7).
- * Look: top right, 24 dp from the top (80 dp while P32's ad-break sign is up: EV_PKG(32, 0), cr_P31.md 2) and 24 dp
- * from the right edge
- * of player_card_area() (left of the chat when the chat is on the right); radius 16 dp, Panel #F017171C, 1 dp (2 px)
- * border in the Live colour, padding 18 x 12 dp; avatar 44 dp with corner 22 dp (only with an avatar URL) and a 12 dp
- * gap; column at most 360 dp: "%1$s is live" Bold 17 sp white, the game 14 sp glass(0.8) (only when set), the hint
- * "OK: switch · Back: stay" 13 sp glass(0.6) 2 dp below. Drawn after the chat (extensions draw after the mode).
+ * Look: top right, 24 dp from the top (CARD_TOP_DP) and 24 dp from the right edge of player_card_area() (left of the
+ * chat when the chat is on the right); radius 16 dp, Panel #F017171C, 1 dp (2 px) border in the Live colour, padding
+ * 18 x 12 dp; avatar 44 dp with corner 22 dp (only with an avatar URL) and a 12 dp gap; column at most 360 dp:
+ * "%1$s is live" Bold 17 sp white, the game 14 sp glass(0.8) (only when set), the hint "OK: switch · Back: stay"
+ * 13 sp glass(0.6) 2 dp below. Drawn after the chat (extensions draw after the mode).
  */
 #include "livecard.h"
 
@@ -27,6 +26,7 @@
 #include "img.h"
 #include "keys.h"
 #include "player.h"
+#include "prefs_ids.h"
 #include "reg.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -39,11 +39,7 @@
 #include <string.h>
 
 #define PANEL_FILL 0xF017171Cu        /* TvColors.Panel: the player keeps the dark default on light skins */
-/* P32 emits it when its ad-break sign comes (a = 1) or goes (a = 0); the card then sits below the sign
- * (PlayerScreen.kt: top 80 dp instead of 24 dp) */
-#define EV_P32_ADSIGN EV_PKG(32, 0)
-
-static int adsign;
+#define CARD_TOP_DP 24
 
 static struct {
     int up;
@@ -142,7 +138,7 @@ static void lc_draw(void)
     float inner = colh > av ? colh : av;
     float w = dp(18) + av + gap + colw + dp(18), h = dp(12) + inner + dp(12);
     Rectf area = player_card_area();
-    float x = area.x + area.w - dp(24) - w, y = dp(adsign ? 80 : 24);
+    float x = area.x + area.w - dp(24) - w, y = dp(CARD_TOP_DP);
     gfx_rrect(rectf(x, y, w, h), rad(16), PANEL_FILL);
     gfx_rrect_stroke(rectf(x, y, w, h), rad(16), dp(1), TV.c.live);
     float cx = x + dp(18);
@@ -175,20 +171,10 @@ static const PlayerExt livecard_ext = {
 };
 
 REGISTER_INIT(livecard_init, INIT_SERVICES + 61);
-static void on_adsign(int ev, int a, void *data, void *ud)
-{
-    (void)ev;
-    (void)data;
-    (void)ud;
-    if (adsign == (a != 0)) return;
-    adsign = a != 0;
-    if (lc.up) app_dirty();
-}
 
 int livecard_init(void)
 {
     player_register_ext(&livecard_ext);
-    app_listen(EV_P32_ADSIGN, on_adsign, NULL);
     return 0;
 }
 

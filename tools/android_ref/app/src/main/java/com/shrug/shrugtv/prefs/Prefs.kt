@@ -249,7 +249,7 @@ object Prefs {
     // pref_developer
 
     // pref_app_info
-    val updateCheck = BoolPref("pref_update_check", false)
+    val updateCheck = BoolPref("pref_update_check", true)
     val updateInstall = BoolPref("pref_update_install", false)
     val showAdvanced = BoolPref("pref_show_advanced", false)
 

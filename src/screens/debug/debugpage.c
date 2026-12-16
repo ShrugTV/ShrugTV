@@ -115,8 +115,6 @@ static void fill(Dbg *d)
     add(d, 2, "Connection Type: %s", "Unknown");
 #endif
 
-    add(d, 3, "Server ads: %s", "");
-    add(d, 3, "Show ads: %s", "");
     add(d, 3, "Platform: %s", "");
     add(d, 3, "Player type: %s", "");
     add(d, 3, "Param: %s", "");

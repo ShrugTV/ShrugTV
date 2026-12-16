@@ -50,7 +50,7 @@ window.T.ko = {
     verAvailable: v => `버전 ${v}을(를) 사용할 수 있어요`, verCheck: '지금 확인', verChecking: '확인하는 중 …', verInstall: '업데이트 설치',
     verInstallConfirm: v => `버전 ${v}을(를) 내려받아 TV에서 설치를 시작할까요? TV에서 확인을 요청해요.`,
     verRelease: '릴리스 페이지', verInstallOff: '앱에서 설치가 꺼져 있어요. TV 설정에서 켜 주세요: 앱 → 앱에서 업데이트 설치.',
-    verAutoOff: '매일 확인이 꺼져 있어요 (설정 → 정보 → 업데이트 확인). "지금 확인"은 그래도 작동해요.',
+    verAutoOff: '매일 확인이 꺼져 있어요 (설정 → 앱 → 업데이트 확인). "지금 확인"은 그래도 작동해요.',
     verDownloading: p => `내려받는 중 … ${p} %`, verVerifying: '확인했어요. TV에서 확인 버튼으로 설치를 승인해 주세요.',
     verErrors: { disabled: '앱에서 설치가 꺼져 있어요.', none: '알려진 새 버전이 없어요. 먼저 확인해 주세요.', need_permission: 'TV에서 ShrugTV에 "출처를 알 수 없는 앱 설치"를 허용한 뒤 다시 시도해 주세요.',
       permission_unavailable: '이 TV에는 "출처를 알 수 없는 앱 설치" 화면이 없어요.', no_file: '이 릴리스에는 설치할 수 있는 파일이 없어요.', bad_checksum: '체크섬이 일치하지 않아 아무것도 설치되지 않았어요.',

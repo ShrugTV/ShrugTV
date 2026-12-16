@@ -122,7 +122,7 @@
     <string name="settings_player_replay">Przycisk „Powtórka”</string>
     <string name="settings_player_replay_summary">W transmisjach na żywo pasek pokazuje „Powtórka” zaraz po „Jakość”: cofa trochę (w razie potrzeby do nagrania) i sam wraca na żywo, gdy ten fragment się odtworzy. „Na żywo”, zmiana kanału lub przewijanie kończą ją wcześniej.</string>
     <string name="settings_player_replay_seconds">Długość powtórki</string>
-    <string name="settings_player_self_heal_summary">Jeśli obraz buforuje się lub stoi przez 10 sekund, choć powinien się odtwarzać, transmisja jest wczytywana ponownie (na żywo na krawędzi transmisji, nagrania w tym samym miejscu), najwyżej trzy razy; potem pokazuje się błąd. Przerwy na reklamy nie są liczone.</string>
+    <string name="settings_player_self_heal_summary">Jeśli obraz buforuje się lub stoi przez 10 sekund, choć powinien się odtwarzać, transmisja jest wczytywana ponownie (na żywo na krawędzi transmisji, nagrania w tym samym miejscu), najwyżej trzy razy; potem pokazuje się błąd.</string>
     <string name="settings_player_live_rewind_summary">Góra na pasku sterowania wybiera oś czasu od początku transmisji; lewo/prawo na niej cofają do nagrania, które Twitch tworzy podczas nadawania, razem z czatem i kategoriami. „Na żywo” wraca. Wyłączone: można przewijać tylko krótkie okno na żywo.</string>
     <string name="settings_player_back_to_live_summary">Ponad 30 s za transmisją na żywo (np. po pauzie): szary znacznik NA ŻYWO z opóźnieniem i przycisk „Na żywo” na pasku sterowania</string>
     <string name="settings_player_end_of_stream">Gdy transmisja na żywo się kończy</string>
@@ -170,7 +170,7 @@
     <string name="settings_mqtt_entities_followed">Obserwowane kanały</string>
     <string name="settings_mqtt_entities_followed_summary">Dwa czujniki z kanałami, które obserwujesz, i informacją, kto jest na żywo (tytuł, gra, widzowie), jako atrybuty, do dynamicznego panelu; temat jest odświeżany co minutę, dopóki aplikacja jest otwarta</string>
     <string name="settings_mqtt_entities_events">Zdarzenia</string>
-    <string name="settings_mqtt_entities_events_summary">Rajd, koniec transmisji, obserwowany kanał na żywo, przerwa na reklamy – do automatyzacji</string>
+    <string name="settings_mqtt_entities_events_summary">Rajd, koniec transmisji, obserwowany kanał na żywo – do automatyzacji</string>
     <string name="settings_companion_category">Telefon i przeglądarka</string>
     <string name="settings_companion_tip">Telefon jako pilot i klawiatura, bez aplikacji: włącz, wybierz „Połącz telefon” i zeskanuj kod QR w tej samej sieci Wi-Fi. Telefon pokazuje, co leci, steruje telewizorem, pisze na czacie i wysyła kanały. W przeglądarce komputera (adres i PIN przy kodzie QR) zmienisz każde ustawienie i zobaczysz log na żywo. Sparowane urządzenia łączą się same.</string>
     <string name="settings_companion_enabled">Aplikacja towarzysząca na telefonie</string>
@@ -242,7 +242,7 @@
     <string name="settings_chat_highlight_color">Kolor wyróżnienia</string>
     <string name="settings_chat_highlight_color_summary">Dla wyróżnionych słów, użytkowników i ról</string>
     <string name="settings_chat_history_category">Historia czatu</string>
-    <string name="settings_chat_history_tip">Pokazuje ostatnie wiadomości sprzed otwarcia kanału, żeby czat nie był pusty na początku. Pochodzą z zewnętrznej usługi recent-messages.robotty.de, która przechowuje ostatnie wiadomości publicznych kanałów Twitcha; po włączeniu nazwa kanału jest tam wysyłana. Domyślnie wyłączone.</string>
+    <string name="settings_chat_history_tip">Pokazuje ostatnie wiadomości sprzed otwarcia kanału, żeby czat nie był pusty na początku. Pochodzą z zewnętrznej usługi recent-messages.robotty.de, która przechowuje ostatnie wiadomości publicznych kanałów Twitcha; gdy jest włączone, nazwa kanału jest tam wysyłana. Domyślnie włączone.</string>
     <string name="clips_empty">Nie znaleziono klipów. Spróbuj dłuższego okresu lub większej liczby kanałów.</string>
     <string name="clips_empty_favorites">Brak klipów z ulubionych. Oznacz kanały gwiazdką albo przełącz na wszystkie obserwowane.</string>
     <string name="clips_source_followed">Wszystkie obserwowane</string>
@@ -337,8 +337,8 @@
     <string name="info_privacy_twitch">Transmisje, filmy, czat, dane kanałów, logowanie i zdarzenia na żywo pochodzą bezpośrednio od Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch przetwarza te dane zgodnie z własną polityką prywatności (twitch.tv/p/legal/privacy-notice). Podstawa prawna: art. 6 ust. 1 lit. b RODO, korzystanie z Twitcha na Twoje żądanie.</string>
     <string name="info_privacy_h_emotes">Usługi emotek</string>
     <string name="info_privacy_emotes">Aby pokazywać emotki zewnętrzne na czacie, aplikacja wczytuje listy i obrazy emotek z BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) i 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Dowiadują się, jaki kanał oglądasz. Podstawa prawna: art. 6 ust. 1 lit. f RODO, czat wyświetlany tak jak na Twitchu.</string>
-    <string name="info_privacy_h_optional">Tylko po włączeniu</string>
-    <string name="info_privacy_optional">Historia czatu: recent-messages.robotty.de dostarcza ostatnie wiadomości czatu kanału. Home Assistant: aplikacja łączy się z wpisanym przez Ciebie brokerem MQTT. Strona na telefon: aplikacja otwiera małą stronę internetową w Twojej sieci domowej. Wszystkie trzy są wyłączone, dopóki nie włączysz ich w ustawieniach. Sprawdzanie aktualizacji (wersja publiczna): aplikacja pyta api.github.com o najnowszą wersję; GitHub widzi Twój adres IP. Jest wyłączone, dopóki go nie włączysz. Instalowanie aktualizacji (opcjonalne): po dotknięciu „Zainstaluj teraz” aplikacja pobiera plik wersji z GitHuba.</string>
+    <string name="info_privacy_h_optional">Inne usługi</string>
+    <string name="info_privacy_optional">Historia czatu: po otwarciu czatu recent-messages.robotty.de dostarcza ostatnie wiadomości kanału i w ten sposób wie, o jaki kanał chodzi. Domyślnie włączona; możesz ją wyłączyć w ustawieniach czatu. Sprawdzanie aktualizacji (wersja publiczna): raz dziennie aplikacja pobiera z github.com listę najnowszej wersji; GitHub widzi Twój adres IP. Domyślnie włączone; Ustawienia → Aplikacja → Szukaj aktualizacji je wyłącza. Home Assistant: aplikacja łączy się z wpisanym przez Ciebie brokerem MQTT. Strona na telefon: aplikacja otwiera małą stronę internetową w Twojej sieci domowej. Obie są wyłączone, dopóki nie włączysz ich w ustawieniach. Podstawa prawna historii czatu i sprawdzania aktualizacji: art. 6 ust. 1 lit. f RODO, czat, który nie zaczyna się pusty, i informacja o nowych wersjach.</string>
     <string name="info_privacy_h_rights">Twoje prawa</string>
     <string name="info_privacy_rights">Masz prawo dostępu, sprostowania, usunięcia, ograniczenia przetwarzania i sprzeciwu (art. 15–21 RODO) oraz prawo wniesienia skargi do organu nadzorczego ochrony danych. Ponieważ aplikacja przechowuje Twoje dane tylko na Twoim urządzeniu, większość tych praw realizujesz sam, wylogowując się lub czyszcząc dane aplikacji. W sprawie danych przechowywanych przez Twitch lub usługi emotek skontaktuj się z nimi.</string>
     <string name="info_licences_intro">ShrugTV jest zbudowane z następujących komponentów open source. Dziękujemy ich autorom.</string>
@@ -643,7 +643,7 @@
     <string name="settings_quiet_from">Od</string>
     <string name="settings_quiet_to">Do</string>
     <string name="settings_update_check">Szukaj aktualizacji</string>
-    <string name="settings_update_check_summary">Raz dziennie aplikacja pyta stronę wydań ShrugTV na GitHubie, czy jest nowsza wersja, i informuje o tym. Bez następnego ustawienia niczego nie pobiera ani nie instaluje; GitHub widzi Twój adres IP. Domyślnie wyłączone.</string>
+    <string name="settings_update_check_summary">Raz dziennie aplikacja pyta stronę wydań ShrugTV na GitHubie, czy jest nowsza wersja, i informuje o tym. Niczego nie pobiera ani nie instaluje; GitHub widzi Twój adres IP. Domyślnie włączone.</string>
     <string name="settings_update_check_now">Sprawdź teraz</string>
     <string name="settings_update_check_now_summary">Pyta od razu, bez dziennego limitu</string>
     <string name="update_available">Dostępna jest wersja %1$s: %2$s</string>

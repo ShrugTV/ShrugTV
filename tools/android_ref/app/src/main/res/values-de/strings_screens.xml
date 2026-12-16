@@ -387,7 +387,7 @@
     </string-array>
     <string name="settings_player_live_rewind">Live-Streams zurückspulen (Aufzeichnung)</string>
     <string name="settings_player_self_heal">Hängenden Stream neu laden</string>
-    <string name="settings_player_self_heal_summary">Puffert das Bild 10 Sekunden lang oder steht es still, obwohl es laufen soll, wird der Stream neu geladen (live am aktuellen Stand, Aufzeichnungen an derselben Stelle), höchstens dreimal; danach erscheint der Fehler. Werbepausen zählen nicht.</string>
+    <string name="settings_player_self_heal_summary">Puffert das Bild 10 Sekunden lang oder steht es still, obwohl es laufen soll, wird der Stream neu geladen (live am aktuellen Stand, Aufzeichnungen an derselben Stelle), höchstens dreimal; danach erscheint der Fehler.</string>
     <string name="settings_player_live_rewind_summary">Hoch in der Steuerleiste wählt eine Zeitleiste ab Streamstart an; links/rechts darauf springt in die Aufzeichnung, die Twitch während der Sendung anlegt, mit Chat und Kategorien. „Live“ führt zurück. Aus: nur das kurze Live-Fenster lässt sich zurückspulen.</string>
     <string name="settings_player_back_to_live_summary">Mehr als 30 s hinter Live (z. B. nach einer Pause): graues LIVE mit Rückstand und ein „Live“-Button in der Steuerleiste</string>
     <string name="settings_player_end_of_stream">Wenn ein Live-Stream endet</string>
@@ -435,7 +435,7 @@
     <string name="settings_mqtt_entities_followed">Gefolgte Kanäle</string>
     <string name="settings_mqtt_entities_followed_summary">Zwei Sensoren mit den Kanälen, denen du folgst, und wer live ist (Titel, Spiel, Zuschauer) als Attribute, für ein dynamisches Dashboard; das Topic wird jede Minute aktualisiert, solange die App offen ist</string>
     <string name="settings_mqtt_entities_events">Ereignisse</string>
-    <string name="settings_mqtt_entities_events_summary">Raid, Stream beendet, gefolgter Kanal live, Werbepause – für Automationen</string>
+    <string name="settings_mqtt_entities_events_summary">Raid, Stream beendet, gefolgter Kanal live – für Automationen</string>
     <string-array name="settings_mqtt_interval_names">
         <item>10 Sekunden</item>
         <item>30 Sekunden</item>
@@ -508,7 +508,7 @@
     <string name="settings_chat_highlight_color">Farbe der Hervorhebung</string>
     <string name="settings_chat_highlight_color_summary">Für hervorgehobene Wörter, Nutzer und Rollen</string>
     <string name="settings_chat_history_category">Chat-Verlauf</string>
-    <string name="settings_chat_history_tip">Zeigt die letzten Nachrichten von vor dem Öffnen des Kanals, damit der Chat am Anfang nicht leer ist. Sie kommen vom Fremddienst recent-messages.robotty.de, der die letzten Nachrichten öffentlicher Twitch-Kanäle vorhält; eingeschaltet geht der Kanalname dorthin. Standardmäßig aus.</string>
+    <string name="settings_chat_history_tip">Zeigt die letzten Nachrichten von vor dem Öffnen des Kanals, damit der Chat am Anfang nicht leer ist. Sie kommen vom Fremddienst recent-messages.robotty.de, der die letzten Nachrichten öffentlicher Twitch-Kanäle vorhält; solange er an ist, geht der Kanalname dorthin. Standardmäßig an.</string>
     <string-array name="settings_chat_highlight_color_names">
         <item>Violett</item>
         <item>Rot</item>
@@ -654,7 +654,7 @@
     <string name="settings_quiet_from">Von</string>
     <string name="settings_quiet_to">Bis</string>
     <string name="settings_update_check">Nach Updates suchen</string>
-    <string name="settings_update_check_summary">Einmal am Tag fragt die App auf der ShrugTV-Release-Seite bei GitHub nach, ob es eine neuere Version gibt, und sagt es dir. Ohne die nächste Einstellung lädt oder installiert sie nichts; GitHub sieht deine IP-Adresse. Standardmäßig aus.</string>
+    <string name="settings_update_check_summary">Einmal am Tag fragt die App auf der ShrugTV-Release-Seite bei GitHub nach, ob es eine neuere Version gibt, und sagt es dir. Sie lädt und installiert nichts; GitHub sieht deine IP-Adresse. Standardmäßig an.</string>
     <string name="settings_update_check_now">Jetzt prüfen</string>
     <string name="settings_update_check_now_summary">Fragt sofort nach, ohne das Tageslimit</string>
     <string name="update_available">Version %1$s ist da: %2$s</string>

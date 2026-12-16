@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P38 (edition extras): the update notice of the public edition. -->
+<resources>
+    <string name="webos_update_hint">Installiert: %1$s. Öffne den Homebrew Channel und aktualisiere ShrugTV dort.</string>
+    <string name="webos_update_open">Homebrew Channel öffnen</string>
+    <string name="webos_update_toast">Version %1$s ist da – aktualisiere sie im Homebrew Channel</string>
+    <string name="webos_update_no_hbchannel">Der Homebrew Channel ließ sich nicht öffnen. Öffne ihn über die App-Liste.</string>
+</resources>

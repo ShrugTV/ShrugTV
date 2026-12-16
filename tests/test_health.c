@@ -92,7 +92,7 @@ int main(void)
     CHECK_EQ(v.v[1].ms, 10000);
     CHECK_EQ(v.v[1].attempt, 1);
 
-    /* pausedOrAdBreakIsNoStall */
+    /* pausedOrHeldIsNoStall */
     health_init(&h);
     v = run(&h, 0, 60, 0, 1, 0, pos_0);
     CHECK_EQ(v.n, 0);

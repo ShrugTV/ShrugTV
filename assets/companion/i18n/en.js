@@ -25,7 +25,7 @@ window.T.en = {
     verAvailable: v => `Version ${v} is available`, verCheck: 'Check now', verChecking: 'Checking …', verInstall: 'Install update',
     verInstallConfirm: v => `Download version ${v} and start the installation on the TV? The TV asks you to confirm.`,
     verRelease: 'Release page', verInstallOff: 'Installing from the app is off. Switch it on in the TV settings: App → Install updates in the app.',
-    verAutoOff: 'The daily check is off (Settings → About → Check for updates); "Check now" works anyway.',
+    verAutoOff: 'The daily check is off (Settings → App → Check for updates); "Check now" works anyway.',
     verDownloading: p => `Downloading … ${p} %`, verVerifying: 'Checked. Confirm the installation on the TV with OK.',
     verErrors: { disabled: 'Installing from the app is switched off.', none: 'No newer version known. Check first.', need_permission: 'Allow "Install unknown apps" for ShrugTV on the TV, then try again.',
       permission_unavailable: 'This TV has no screen for "Install unknown apps".', no_file: 'The release has no installable file.', bad_checksum: 'The checksum does not match, nothing was installed.',

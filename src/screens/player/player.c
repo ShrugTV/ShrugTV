@@ -93,8 +93,8 @@ static void emit(int pev)
 
 /* The current item learned its channel or stream info later (pl_zap.c lookups): the same item
  * once more as PEV_ITEM_CHANGED, on the bus only. statstrack takes the same id as "fill in the channel" (name and
- * category), startres remembers the login; the extensions are left out, they would take it for a new item (the ad
- * break sign, the highlights overlay and the live card would close). */
+ * category), startres remembers the login; the extensions are left out, they would take it for a new item (P32's
+ * state, the highlights overlay and the live card would close). */
 static void chat_for_item(void);
 
 void pl_announce_info(void)

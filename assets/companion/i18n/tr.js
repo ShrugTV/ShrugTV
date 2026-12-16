@@ -50,7 +50,7 @@ window.T.tr = {
     verAvailable: v => `${v} sürümü hazır`, verCheck: 'Şimdi kontrol et', verChecking: 'Kontrol ediliyor …', verInstall: 'Güncellemeyi yükle',
     verInstallConfirm: v => `${v} sürümü indirilip TV\'de kurulum başlatılsın mı? TV sizden onay ister.`,
     verRelease: 'Sürüm sayfası', verInstallOff: "Uygulamadan kurulum kapalı. TV ayarlarından açın: Uygulama → Güncellemeleri uygulamadan yükle.",
-    verAutoOff: 'Günlük kontrol kapalı (Ayarlar → Hakkında → Güncellemeleri denetle); "Şimdi kontrol et" yine de çalışır.',
+    verAutoOff: 'Günlük kontrol kapalı (Ayarlar → Uygulama → Güncellemeleri denetle); "Şimdi kontrol et" yine de çalışır.',
     verDownloading: p => `İndiriliyor … %${p}`, verVerifying: "Doğrulandı. Kurulumu TV'de Tamam ile onaylayın.",
     verErrors: { disabled: 'Uygulamadan kurulum kapalı.', none: 'Bilinen daha yeni sürüm yok. Önce kontrol edin.', need_permission: 'TV\'de ShrugTV için "Bilinmeyen uygulamaları yükle" iznini verin, sonra tekrar deneyin.',
       permission_unavailable: 'Bu TV\'de "Bilinmeyen uygulamaları yükle" ekranı yok.', no_file: 'Sürümde yüklenebilir dosya yok.', bad_checksum: 'Sağlama toplamı uyuşmuyor, hiçbir şey yüklenmedi.',

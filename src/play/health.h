@@ -31,7 +31,7 @@ void health_init(Health *h);
 /* New item (zap, archive, a play() not started by the watch): stall timers start again; the reload counter and the
  * give-up only for a new item (new_item = 1). The watch's own reload passes 0. */
 void health_reset(Health *h, int new_item);
-/* Once a second. wants: playWhenReady and nothing else holds the picture (paused, ad break, loading the recording);
+/* Once a second. wants: playWhenReady and nothing else holds the picture (paused, ps_set_hold, loading the recording);
  * buffering / ready: the pipeline's state; pos: playback position in ms. */
 HealthVerdict health_check(Health *h, long long now_ms, int wants, int buffering, int ready, long long pos);
 const char *health_kind_name(HealthKind k);

@@ -50,7 +50,7 @@ window.T.zh = {
     verAvailable: v => `有可用的新版本 ${v}`, verCheck: '立即检查', verChecking: '正在检查 …', verInstall: '安装更新',
     verInstallConfirm: v => `下载版本 ${v} 并在电视上开始安装?电视会要求你确认。`,
     verRelease: '发布页面', verInstallOff: '已关闭通过应用安装。请在电视设置中开启:应用 → 通过应用安装更新。',
-    verAutoOff: '每日检查已关闭(设置 → 关于 → 检查更新);“立即检查”仍可使用。',
+    verAutoOff: '每日检查已关闭(设置 → 应用 → 检查更新);“立即检查”仍可使用。',
     verDownloading: p => `正在下载 … ${p} %`, verVerifying: '已校验。请在电视上按确定键确认安装。',
     verErrors: { disabled: '已关闭通过应用安装。', none: '没有已知的新版本。请先检查。', need_permission: '请在电视上允许 ShrugTV“安装未知应用”,然后重试。',
       permission_unavailable: '这台电视没有“安装未知应用”的界面。', no_file: '该版本没有可安装的文件。', bad_checksum: '校验值不匹配,未安装任何内容。',

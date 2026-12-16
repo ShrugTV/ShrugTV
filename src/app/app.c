@@ -49,7 +49,7 @@
 
 #define APP_ID "com.shrug.shrugtv.webos"
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.1.0"          /* the builds pass pkg/appinfo.json's version */
+#define SHRUG_VERSION "3.2.0"          /* the builds pass pkg/appinfo.json's version */
 #endif
 static SDL_Window *app_win;
 #define MAX_SLEEP_MS 1000

@@ -91,12 +91,14 @@ def build(tree):
     advanced = set(kotlin_set(model, 'ADVANCED_KEYS'))
     hidden_keys = re.search(r'hiddenKeys[^=]*=\s*if \(BuildConfig\.UPDATE_CHECK\) emptySet\(\) else setOf\(([^)]*)\)',
                             model)
-    hidden_pages = re.search(r'hiddenPages[^=]*=\s*if \(BuildConfig\.AD_FREE\) emptySet\(\) else setOf\(([^)]*)\)',
+    hidden_pages = re.search(r'hiddenPages[^=]*=\s*if \(BuildConfig\.PROXY_PAGE\) emptySet\(\) else setOf\(([^)]*)\)',
                              model)
     if not hidden_keys or not hidden_pages:
         sys.exit('gen_settings: hiddenKeys/hiddenPages not found in SettingsModel.kt')
     homelab_hides = set(re.findall(r'"([^"]+)"', hidden_keys.group(1)))     # UPDATE_CHECK = false (homelab)
-    oss_hides = set(re.findall(r'"([^"]+)"', hidden_pages.group(1)))        # AD_FREE = false (oss)
+    # the public edition shows the check and "Check now" (src/services/update.c), never the in-app install
+    always_hidden = {'pref_update_install'} & homelab_hides
+    oss_hides = set(re.findall(r'"([^"]+)"', hidden_pages.group(1)))        # PROXY_PAGE = false (oss)
     browser = set(kotlin_set(api, 'BROWSER_ACTIONS'))
 
     root = ET.fromstring(xml_text.encode('utf-8'))
@@ -149,8 +151,10 @@ def build(tree):
         if depth == 1 and kind == 'SN_SCREEN':
             flags.append('SNF_RAIL')
         edition = None
-        if key in homelab_hides:
-            edition = 'SNF_EDITION'               # no update check in this app yet, in no edition
+        if key in always_hidden:
+            edition = 'SNF_EDITION'               # no in-app install, in no edition
+        elif key in homelab_hides:
+            edition = '(PREFS_EDITION_HOMELAB ? SNF_EDITION : 0)'   # the private edition never asks
         elif key in oss_hides:
             edition = '(PREFS_EDITION_HOMELAB ? 0 : SNF_EDITION)'
         step = 0

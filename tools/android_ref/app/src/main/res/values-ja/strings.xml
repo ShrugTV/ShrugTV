@@ -122,7 +122,7 @@
     <string name="settings_player_replay">「リプレイ」ボタン</string>
     <string name="settings_player_replay_summary">ライブ配信では、バーの「画質」の次に「リプレイ」が表示されます。少し戻って(必要なら録画まで)再生し、その部分を再生し終えると自動でライブに戻ります。「ライブ」、チャンネル切替、シークで途中でも終了します。</string>
     <string name="settings_player_replay_seconds">リプレイの長さ</string>
-    <string name="settings_player_self_heal_summary">再生中のはずの映像が10秒間バッファリングまたは停止したら、配信を再読み込みします(ライブは最新位置、アーカイブは同じ位置)。最大3回まで、その後はエラーを表示します。広告中は数えません。</string>
+    <string name="settings_player_self_heal_summary">再生中のはずの映像が10秒間バッファリングまたは停止したら、配信を再読み込みします(ライブは最新位置、アーカイブは同じ位置)。最大3回まで、その後はエラーを表示します。</string>
     <string name="settings_player_live_rewind_summary">コントロールバーで上を押すと配信開始からのタイムラインを選べ、左/右で放送中にTwitchが作る録画へ、チャットやカテゴリーとともに戻れます。「ライブ」で戻ります。オフ: 短いライブ範囲のみ巻き戻せます。</string>
     <string name="settings_player_back_to_live_summary">ライブより30秒以上遅れた場合(一時停止後など): 遅延を示すグレーのLIVE表示と、コントロールバーの「ライブ」ボタンを表示します</string>
     <string name="settings_player_end_of_stream">ライブ配信が終了したとき</string>
@@ -170,7 +170,7 @@
     <string name="settings_mqtt_entities_followed">フォロー中のチャンネル</string>
     <string name="settings_mqtt_entities_followed_summary">フォロー中のチャンネルと配信中の人（タイトル、ゲーム、視聴者数）を属性として持つ2つのセンサー。動的なダッシュボード用で、アプリを開いている間は毎分トピックが更新されます</string>
     <string name="settings_mqtt_entities_events">イベント</string>
-    <string name="settings_mqtt_entities_events_summary">レイド、配信終了、フォロー中チャンネルのライブ開始、広告 - 自動化用</string>
+    <string name="settings_mqtt_entities_events_summary">レイド、配信終了、フォロー中チャンネルのライブ開始 - 自動化用</string>
     <string name="settings_companion_category">スマホとブラウザ</string>
     <string name="settings_companion_tip">アプリ不要でスマホをリモコンとキーボードに：オンにして「スマホを接続」を選び、同じWi-FiでQRコードを読み取ります。スマホで再生中の内容を見て、TVを操作し、チャットに書き込み、チャンネルを送れます。パソコンのブラウザ（アドレスとPINはQRコードの横）ではすべての設定を変更し、ライブログを見られます。ペアリング済みの端末は自動で再接続します。</string>
     <string name="settings_companion_enabled">スマホコンパニオン</string>
@@ -242,7 +242,7 @@
     <string name="settings_chat_highlight_color">ハイライトカラー</string>
     <string name="settings_chat_highlight_color_summary">ハイライトする語、ユーザー、役割に使います</string>
     <string name="settings_chat_history_category">チャット履歴</string>
-    <string name="settings_chat_history_tip">チャンネルを開く前の直近のメッセージを表示し、開始時にチャットが空にならないようにします。公開Twitchチャンネルの最近のメッセージを保持する外部サービス recent-messages.robotty.de から取得し、オンにするとチャンネル名がそこへ送信されます。デフォルトはオフです。</string>
+    <string name="settings_chat_history_tip">チャンネルを開く前の直近のメッセージを表示し、開始時にチャットが空にならないようにします。公開Twitchチャンネルの最近のメッセージを保持する外部サービス recent-messages.robotty.de から取得し、オンの間はチャンネル名がそこへ送信されます。デフォルトはオンです。</string>
     <string name="clips_empty">クリップが見つかりません。期間を長くするか、チャンネルを増やしてください。</string>
     <string name="clips_empty_favorites">お気に入りのクリップはありません。チャンネルをお気に入りに登録するか、フォロー中すべてに切り替えてください。</string>
     <string name="clips_source_followed">フォロー中すべて</string>
@@ -337,8 +337,8 @@
     <string name="info_privacy_twitch">配信、動画、チャット、チャンネルデータ、サインイン、ライブイベントは、Twitch Interactive, Inc.から直接届きます(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net)。Twitchはこのデータを自社のプライバシーポリシー(twitch.tv/p/legal/privacy-notice)に基づいて処理します。法的根拠: GDPR第6条第1項(b)、ご希望のTwitchの利用。</string>
     <string name="info_privacy_h_emotes">エモートサービス</string>
     <string name="info_privacy_emotes">チャットにサードパーティのエモートを表示するため、アプリはBetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)、7TV(7tv.io、cdn.7tv.app、events.7tv.io)からエモートの一覧と画像を読み込みます。これらのサービスは、あなたが視聴しているチャンネルを知ることになります。法的根拠: GDPR第6条第1項(f)、Twitchと同じチャット表示。</string>
-    <string name="info_privacy_h_optional">オンにした場合のみ</string>
-    <string name="info_privacy_optional">チャット履歴: recent-messages.robotty.de がチャンネルの直近のチャットメッセージを提供します。Home Assistant: アプリは入力したMQTTブローカーに接続します。スマホ用ページ: アプリは家庭内ネットワークで小さなウェブページを公開します。この3つは、設定で有効にするまでオフです。 アップデートの確認(公開版):アプリが api.github.com に最新バージョンを問い合わせ、GitHub には IP アドレスが見えます。有効にするまでオフです。 アップデートのインストール(任意):「今すぐインストール」をタップすると、アプリが GitHub からバージョンのファイルをダウンロードします。</string>
+    <string name="info_privacy_h_optional">その他のサービス</string>
+    <string name="info_privacy_optional">チャット履歴: チャットを開くと recent-messages.robotty.de がチャンネルの直近のメッセージを提供し、どのチャンネルかを知ることになります。デフォルトでオンで、チャット設定でオフにできます。アップデートの確認(公開版): 1日に1回、アプリが github.com から最新バージョンの一覧を読み込み、GitHub には IP アドレスが見えます。デフォルトでオンで、設定 → アプリ → アップデートを確認 でオフにできます。Home Assistant: アプリは入力したMQTTブローカーに接続します。スマホ用ページ: アプリは家庭内ネットワークで小さなウェブページを公開します。この2つは、設定で有効にするまでオフです。チャット履歴とアップデートの確認の法的根拠: GDPR第6条第1項(f)、開始時に空にならないチャットと新しいバージョンのお知らせ。</string>
     <string name="info_privacy_h_rights">あなたの権利</string>
     <string name="info_privacy_rights">あなたには、アクセス、訂正、削除、制限、異議申し立ての権利(GDPR第15条から第21条)と、データ保護監督機関に苦情を申し立てる権利があります。アプリはデータを端末内にのみ保持するため、これらの権利の多くは、サインアウトやアプリデータの消去でご自身で行使できます。Twitchやエモートサービスが保有するデータについては、各社にお問い合わせください。</string>
     <string name="info_licences_intro">ShrugTVは、以下のオープンソースコンポーネントで作られています。作者の皆さまに感謝します。</string>
@@ -643,7 +643,7 @@
     <string name="settings_quiet_from">開始</string>
     <string name="settings_quiet_to">終了</string>
     <string name="settings_update_check">アップデートを確認</string>
-    <string name="settings_update_check_summary">1日1回、ShrugTV の GitHub リリースページに新しいバージョンがあるか問い合わせて知らせます。次の設定がなければ、ダウンロードやインストールは一切行いません。GitHub には IP アドレスが見えます。初期設定はオフです。</string>
+    <string name="settings_update_check_summary">1日1回、ShrugTV の GitHub リリースページに新しいバージョンがあるか問い合わせて知らせます。ダウンロードやインストールは一切行いません。GitHub には IP アドレスが見えます。初期設定はオンです。</string>
     <string name="settings_update_check_now">今すぐ確認</string>
     <string name="settings_update_check_now_summary">1日の制限なしですぐに問い合わせます</string>
     <string name="update_available">バージョン %1$s が利用できます: %2$s</string>

@@ -50,7 +50,7 @@ window.T.pl = {
     verAvailable: v => `Dostępna jest wersja ${v}`, verCheck: 'Sprawdź teraz', verChecking: 'Sprawdzanie …', verInstall: 'Zainstaluj aktualizację',
     verInstallConfirm: v => `Pobrać wersję ${v} i rozpocząć instalację na telewizorze? Telewizor poprosi o potwierdzenie.`,
     verRelease: 'Strona wydania', verInstallOff: 'Instalowanie z aplikacji jest wyłączone. Włącz je w ustawieniach telewizora: Aplikacja → Instaluj aktualizacje w aplikacji.',
-    verAutoOff: 'Codzienne sprawdzanie jest wyłączone (Ustawienia → O aplikacji → Sprawdzaj aktualizacje); "Sprawdź teraz" i tak działa.',
+    verAutoOff: 'Codzienne sprawdzanie jest wyłączone (Ustawienia → Aplikacja → Szukaj aktualizacji); "Sprawdź teraz" i tak działa.',
     verDownloading: p => `Pobieranie … ${p} %`, verVerifying: 'Sprawdzono. Potwierdź instalację na telewizorze przyciskiem OK.',
     verErrors: { disabled: 'Instalowanie z aplikacji jest wyłączone.', none: 'Brak znanej nowszej wersji. Najpierw sprawdź.', need_permission: 'Zezwól ShrugTV na "Instalowanie nieznanych aplikacji" na telewizorze i spróbuj ponownie.',
       permission_unavailable: 'Ten telewizor nie ma ekranu "Instalowanie nieznanych aplikacji".', no_file: 'Wydanie nie ma pliku do zainstalowania.', bad_checksum: 'Suma kontrolna się nie zgadza, nic nie zainstalowano.',

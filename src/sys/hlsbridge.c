@@ -901,8 +901,8 @@ static void *produce(void *arg)
             for (int i = 0; i < 20 && running; i++) usleep(100000);
             continue;
         }
-        /* The rewrites of the Android parser, in its order: unmuted -> muted, the playlist hook (ad handling of P32,
-         * only after its decision gate), then the prefetch lines of low latency as segments (player_live-v3) */
+        /* The rewrites of the Android parser, in its order: unmuted -> muted, the playlist hook (P32's seamless
+         * playback), then the prefetch lines of low latency as segments (player_live-v3) */
         size_t cap = raw.len + raw.len / 2 + 4096;
         char *text = malloc(cap);
         if (!text) {
@@ -1513,8 +1513,8 @@ static int resolve_live(const char *master_url, char *out, int n, int ahead, int
     if ((fmp4 && !ahead && !playlist_hook) || (!fmp4 && !ff_ready)) {
         buf_free(&v);
         /* The TV plays fMP4 itself (and without FFmpeg there is nothing better to try); with a quality limit it gets
-         * the chosen variant, so its own bitrate switching cannot go above it. A playlist hook (P32's ad handling)
-         * must see every live playlist, so with one set fMP4 is passed on through the bridge instead */
+         * the chosen variant, so its own bitrate switching cannot go above it. A playlist hook (P32's seamless
+         * playback) must see every live playlist, so with one set fMP4 is passed on through the bridge instead */
         snprintf(out, (size_t)n, "%s", top ? master_url : variant_url);
         fprintf(stderr, "bridge: %s, direct\n", fmp4 ? "fMP4" : "TS but no FFmpeg");
         return 0;

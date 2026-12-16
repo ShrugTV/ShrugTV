@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P38 (edition extras): the update notice of the public edition.
+     Languages other than English and German fall back to English. -->
+<resources>
+    <!-- dialog text under update_title ("Version %1$s is available"); %1$s = the running version -->
+    <string name="webos_update_hint">Installed: %1$s. Open the Homebrew Channel and update ShrugTV there.</string>
+    <!-- the dialog's button that launches the Homebrew Channel -->
+    <string name="webos_update_open">Open Homebrew Channel</string>
+    <!-- the daily reminder toast for a version already offered; %1$s = the new version -->
+    <string name="webos_update_toast">Version %1$s is available – update it in the Homebrew Channel</string>
+    <!-- the Homebrew Channel could not be launched -->
+    <string name="webos_update_no_hbchannel">Could not open the Homebrew Channel. Open it from the app list.</string>
+</resources>

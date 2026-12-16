@@ -159,7 +159,7 @@ static PsHooks hooks;
 static char cur_key[160];            /* "L:<login>", "V:<id>", "C:<slug>" */
 static Item cur_item;
 static Health health;
-static int (*hold_fn)(void);        /* ps_set_hold: an ad break holds the picture, the stall watch waits */
+static int (*hold_fn)(void);        /* ps_set_hold: the picture waits on purpose, so the stall watch waits too */
 static Retry retry;
 static Uint32 retry_at;             /* a retry is due then (0 = none) */
 static int final_error;             /* the retries or the watch gave up: the error stands until a new start */
@@ -1484,13 +1484,12 @@ int ps_current_slot(void)
 }
 
 Uint32 ps_last_start_ms(void) { return last_start_ms; }
-/* Member-wise: a NULL member keeps a hook another package set (P38 sets usher_url, P32 token_player_type, each
- * from its own REGISTER_INIT); NULL clears all. */
+/* Member-wise: a NULL member keeps a hook another package set (P38 sets usher_url from its own REGISTER_INIT); NULL
+ * clears all. */
 void ps_set_hooks(const PsHooks *h)
 {
     if (!h) { memset(&hooks, 0, sizeof hooks); return; }
     if (h->usher_url) hooks.usher_url = h->usher_url;
-    if (h->token_player_type) hooks.token_player_type = h->token_player_type;
 }
 const char *ps_error(void) { return status_text; }
 void ps_set_hold(int (*holds)(void)) { hold_fn = holds; }

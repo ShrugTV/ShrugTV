@@ -25,7 +25,7 @@ window.T.de = {
     verAvailable: v => `Version ${v} ist verfügbar`, verCheck: 'Jetzt prüfen', verChecking: 'Prüfe …', verInstall: 'Update installieren',
     verInstallConfirm: v => `Version ${v} laden und die Installation am Fernseher starten? Der Fernseher fragt dich nach der Bestätigung.`,
     verRelease: 'Release-Seite', verInstallOff: 'Das Installieren aus der App ist aus. Am Fernseher einschalten: App → Updates in der App installieren.',
-    verAutoOff: 'Die tägliche Prüfung ist aus (Einstellungen → Über → Nach Updates suchen); „Jetzt prüfen“ geht trotzdem.',
+    verAutoOff: 'Die tägliche Prüfung ist aus (Einstellungen → App → Nach Updates suchen); „Jetzt prüfen“ geht trotzdem.',
     verDownloading: p => `Lade … ${p} %`, verVerifying: 'Geprüft. Bestätige die Installation am Fernseher mit OK.',
     verErrors: { disabled: 'Das Installieren aus der App ist ausgeschaltet.', none: 'Keine neuere Version bekannt. Erst prüfen.', need_permission: 'Erlaube am Fernseher „Unbekannte Apps installieren“ für ShrugTV und versuche es erneut.',
       permission_unavailable: 'Dieser Fernseher hat keinen Bildschirm für „Unbekannte Apps installieren“.', no_file: 'Das Release hat keine installierbare Datei.', bad_checksum: 'Die Prüfsumme stimmt nicht, es wurde nichts installiert.',

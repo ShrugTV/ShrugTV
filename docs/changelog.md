@@ -2,6 +2,17 @@
 
 All notable changes of ShrugTV, newest first. Versions follow [SemVer](https://semver.org).
 
+## 3.2.0 – 2026-12-16
+
+### New
+- The app tells you when a **new version** is out: it asks the release page on GitHub once a day and shows a notice on
+  Home, on LG with a button that opens the Homebrew Channel. Settings → App → *Check for updates* turns it off,
+  *Check now* asks at once.
+
+### Changed
+- The privacy page (in the app and `PRIVACY.md`) now lists the update check and says that it and the chat history are
+  on by default; the chat history's own hint said "off by default".
+
 ## 3.1.0 – 2026-12-16
 
 ### New

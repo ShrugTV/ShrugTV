@@ -10,6 +10,7 @@
  */
 #include "hub.h"
 #include "jw.h"
+#include "prefs_ids.h"
 #include "utf.h"
 
 #include <ctype.h>
@@ -358,8 +359,8 @@ static void build(Build *b, const char (*qualities)[40], int nq)
     b->group = HA_EVENTS;
     begin_entity(b, "events", "Events");
     jw_kstr(w, "state_topic", d->event_topic);
-    static const char *const EV[] = { "raid", "stream_ended", "followed_live", "ad_break_start", "ad_break_end" };
-    kstrs(w, "event_types", EV, 5);
+    static const char *const EV[] = { "raid", "stream_ended", "followed_live" };
+    kstrs(w, "event_types", EV, (int)(sizeof EV / sizeof *EV));
     jw_kstr(w, "icon", "mdi:bell-ring-outline");
     end_entity(b, "event", "events");
 

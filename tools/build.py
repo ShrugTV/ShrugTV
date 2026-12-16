@@ -942,7 +942,16 @@ def compile_objects(ctx, files):
 
 def link_pc(ctx, out_exe, objs, extra=()):
     os.makedirs(os.path.dirname(out_exe), exist_ok=True)
-    cmd = [zig(), 'cc', '-target', 'x86_64-windows-gnu', '-g'] + pc_flags() + list(objs) + list(extra) + ['-o', out_exe]
+    objs = list(objs)
+    # Windows caps a command line at 32767 characters: with many packages in --pkg the object paths alone passed that
+    # (WinError 206, 2026-12-16, about 190 objects). Then the objects go into a response file, which zig cc (clang)
+    # reads; forward slashes, because a backslash escapes in that file.
+    if sum(len(o) + 3 for o in objs) > 24000:
+        rsp = out_exe + '.objs.rsp'
+        with open(rsp, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write('\n'.join('"%s"' % o.replace('\\', '/') for o in objs) + '\n')
+        objs = ['@' + rsp.replace('\\', '/')]
+    cmd = [zig(), 'cc', '-target', 'x86_64-windows-gnu', '-g'] + pc_flags() + objs + list(extra) + ['-o', out_exe]
     r = run_cc(cmd, ctx.env())
     sys.stderr.write(r.stderr)
     return r.returncode == 0

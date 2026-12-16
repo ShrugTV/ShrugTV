@@ -136,7 +136,7 @@
     <string name="settings_player_replay">"Replay" button</string>
     <string name="settings_player_replay_summary">In live streams the bar shows "Replay" right after "Quality": it jumps back a little (into the recording if needed) and returns to live by itself once that part has played. "Live", switching the channel or seeking end it early.</string>
     <string name="settings_player_replay_seconds">Replay length</string>
-    <string name="settings_player_self_heal_summary">If the picture buffers or stands still for 10 seconds while it should play, the stream is loaded again (live at the live edge, recordings at the same spot), at most three times; then the error shows. Ad breaks do not count.</string>
+    <string name="settings_player_self_heal_summary">If the picture buffers or stands still for 10 seconds while it should play, the stream is loaded again (live at the live edge, recordings at the same spot), at most three times; then the error shows.</string>
     <string name="settings_player_live_rewind_summary">Up on the control bar selects a timeline from the start of the stream; left/right on it jump back into the recording Twitch makes during the broadcast, with its chat and categories. "Live" returns. Off: only the short live window can be rewound.</string>
     <string name="settings_player_back_to_live_summary">More than 30 s behind the live edge (e.g. after a pause): grey LIVE with the delay and a "Live" button in the control bar</string>
     <string name="settings_player_end_of_stream">When a live stream ends</string>
@@ -184,7 +184,7 @@
     <string name="settings_mqtt_entities_followed">Followed channels</string>
     <string name="settings_mqtt_entities_followed_summary">Two sensors with the channels you follow and who is live (title, game, viewers) as attributes, for a dynamic dashboard; the topic is updated every minute while the app is open</string>
     <string name="settings_mqtt_entities_events">Events</string>
-    <string name="settings_mqtt_entities_events_summary">Raid, stream ended, followed channel live, ad break – for automations</string>
+    <string name="settings_mqtt_entities_events_summary">Raid, stream ended, followed channel live – for automations</string>
     <string-array name="settings_mqtt_interval_names">
         <item>10 seconds</item>
         <item>30 seconds</item>
@@ -262,7 +262,7 @@
     <string name="settings_chat_highlight_color">Highlight colour</string>
     <string name="settings_chat_highlight_color_summary">For highlighted words, users and roles</string>
     <string name="settings_chat_history_category">Chat history</string>
-    <string name="settings_chat_history_tip">Shows the last messages from before you opened the channel, so the chat is not empty at the start. They come from the third-party service recent-messages.robotty.de, which keeps the recent messages of public Twitch channels; switching it on sends the channel name there. Off by default.</string>
+    <string name="settings_chat_history_tip">Shows the last messages from before you opened the channel, so the chat is not empty at the start. They come from the third-party service recent-messages.robotty.de, which keeps the recent messages of public Twitch channels; while it is on, the channel name goes there. On by default.</string>
     <string-array name="settings_chat_highlight_color_names">
         <item>Purple</item>
         <item>Red</item>

@@ -1,6 +1,6 @@
 /* CONTRACT v1 - owner: P00b, implemented by P16. Destination: src/contracts/hub.h.
  * The playback hub (companion.md 4.1/5.2, login_misc.md 7, uncovered U6): a copied snapshot of what plays, events
- * (raid, stream_ended, followed_live, ad_break_*), and the command router with Android's exact parser
+ * (raid, stream_ended, followed_live and the like), and the command router with Android's exact parser
  * (HubCommandRouter.parse, unit-tested). Producers: the player modes (fill_hub), main thread. Consumers: the companion
  * (httpd thread, /api/state and WS "state"), MQTT (wave 4). Commands from those threads go through hub_dispatch,
  * which posts EV_HUB_CMD to the main thread; REGISTER_HUB sinks execute them. */

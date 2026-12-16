@@ -37,11 +37,12 @@ import xml.etree.ElementTree as ET
 with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'res_webos', 'edition.txt'),
           encoding='utf-8') as _f:
     EDITION = _f.read().strip()
-NO_UPDATES = {'pref_update_check', 'pref_update_check_now', 'pref_update_install'}   # no update check in this app yet
+NO_UPDATES = {'pref_update_check', 'pref_update_check_now', 'pref_update_install'}   # the private edition never asks
 EDITIONS = {
-    # hiddenPages (AD_FREE = false hides the proxy page) and hiddenKeys (UPDATE_CHECK = false hides the update entries)
+    # hiddenPages (PROXY_PAGE = false hides the proxy page) and hiddenKeys (UPDATE_CHECK = false hides the update
+    # entries); the public edition has the update check (src/services/update.c) but no in-app install
     'homelab': {'pages': set(), 'keys': NO_UPDATES},
-    'oss': {'pages': {'pref_ProxyServer'}, 'keys': NO_UPDATES},
+    'oss': {'pages': {'pref_ProxyServer'}, 'keys': {'pref_update_install'}},
 }
 
 ADVANCED_KEYS = {

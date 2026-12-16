@@ -51,7 +51,8 @@ HealthVerdict health_check(Health *h, long long now, int wants, int buffering, i
         h->have_pos = 1;
         h->last_move_at = now;
     }
-    /* A pause (Home button, ad break, user pause) is no standstill: the frozen timer starts again when playing resumes */
+    /* A pause (Home button, a picture held on purpose, user pause) is no standstill: the frozen timer starts again when
+     * playing resumes */
     if (!wants) h->last_move_at = now;
     HealthKind kind = !wants ? HK_NONE
                     : buffering ? HK_BUFFERING

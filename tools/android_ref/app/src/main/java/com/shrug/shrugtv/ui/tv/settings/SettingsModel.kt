@@ -116,7 +116,7 @@ object SettingsModel {
     private const val NS = "http://schemas.android.com/apk/res/android"
 
     /** Reads the root page; the defaults of all switches end up in [standards] (for dependencies). */
-    private val hiddenPages: Set<String?> = if (BuildConfig.AD_FREE) emptySet() else setOf()
+    private val hiddenPages: Set<String?> = if (BuildConfig.PROXY_PAGE) emptySet() else setOf()
 
     /** Entries the private edition leaves out: it is rolled out by tools/deploy.sh and never asks for updates. */
     private val hiddenKeys: Set<String> = if (BuildConfig.UPDATE_CHECK) emptySet() else setOf("pref_update_check", "pref_update_check_now", "pref_update_install")

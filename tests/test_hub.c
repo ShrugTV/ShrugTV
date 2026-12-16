@@ -437,19 +437,22 @@ static void snapshot_mapping(void)
     CHECK(!strcmp(s.thumbnail_url, "https://box"));
 }
 
+/* An event without data */
+#define EV_NO_DATA "stream_ended"
+
 static void events(void)
 {
     fk_ws_n = 0;
     hub_event("raid", "{\"from\":\"a\",\"to\":\"b\",\"to_id\":\"7\"}");
     hub_event("stream_ended", "{\"channel\":null}");
-    hub_event("ad_break_start", NULL);
+    hub_event(EV_NO_DATA, NULL);
     hub_event("followed_live", " { } ");
     hub_event("", "{}");
     CHECK(fk_ws_n == 4);
     CHECK_STR(fk_ws_type[0], "event");
     CHECK_STR(fk_ws_json[0], "{\"event_type\":\"raid\",\"from\":\"a\",\"to\":\"b\",\"to_id\":\"7\"}");
     CHECK_STR(fk_ws_json[1], "{\"event_type\":\"stream_ended\",\"channel\":null}");
-    CHECK_STR(fk_ws_json[2], "{\"event_type\":\"ad_break_start\"}");
+    CHECK_STR(fk_ws_json[2], "{\"event_type\":\"" EV_NO_DATA "\"}");
     CHECK_STR(fk_ws_json[3], "{\"event_type\":\"followed_live\"}");
 }
 

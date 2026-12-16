@@ -10,10 +10,12 @@
  * - POST /api/devices/remove {"id":"..."}: settings guard first, then non-POST or a foreign Origin -> 400
  *   {"error":"method"}; id = Gson asString of any primitive (not format-checked); {"ok":bool}. pair_forget restarts
  *   the server 500 ms later (Companion.restart).
- * - /api/update: UpdateApi.info of the homelab edition (UPDATE_CHECK and UPDATE_INSTALL false): status
- *   "unsupported", edition "private". /api/update/check and /install: non-POST 400 "method", foreign Origin 403
- *   "origin", settings off 403 "disabled", then the info; install records Android's fail("disabled") (phase "error",
- *   message "disabled"), which then stays for the process like Android's @Volatile fields.
+ * - /api/update: UpdateApi.info. The private edition (UPDATE_CHECK and UPDATE_INSTALL false): status "unsupported",
+ *   edition "private". The public edition: update.c's state (edition "public", check_supported, status
+ *   available/current/unknown, latest; no install). /api/update/check and /install: non-POST 400
+ *   "method", foreign Origin 403 "origin", settings off 403 "disabled", then the info; check starts update.c's check
+ *   in the public edition; install records Android's fail("disabled") (phase "error", message "disabled"), which then
+ *   stays for the process like Android's @Volatile fields.
  *   "android" carries the OS line the page labels "Android" (app.js 2102): "webOS <release>" on the TV, "PC" on the
  *   PC (a neutral field needs app.js in both apps: proposal in P30.md).
  * - REGISTER_ACTION pref_companion_disconnect: pair_forget(NULL) (sessions, devices, restart) and Android's hint.
@@ -27,6 +29,7 @@
 #include "sj.h"
 #include "strings_ids.h"
 #include "tr.h"
+#include "update.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,7 +111,7 @@ int api_devices_remove(const struct HttpReq *req_, struct HttpResp *resp_)
     return HTTP_DONE;
 }
 
-/* ---- /api/update (UpdateApi.info of an edition without update source) ---- */
+/* ---- /api/update (UpdateApi.info; the public edition's state comes from update.c) ---- */
 
 static volatile int install_failed;   /* UpdateApi.fail("disabled") happened */
 
@@ -159,7 +162,10 @@ static void update_info(HttpResp *o)
     JsonW w;
     jw_init(&w, 0);
     /* Build.MODEL: the same device name as the log tab (log.c) */
-    api_update_json(&w, install_failed, app_version(), app_is_tv() ? "webOS" : "PC", os);
+    if (update_supported())
+        update_write_json(&w, install_failed, app_version(), app_is_tv() ? "webOS" : "PC", os);
+    else
+        api_update_json(&w, install_failed, app_version(), app_is_tv() ? "webOS" : "PC", os);
     http_json(o, 200, &w);
 }
 
@@ -183,7 +189,8 @@ REGISTER_HTTP("*", "/api/update/check", api_update_check, 0);
 int api_update_check(const struct HttpReq *req_, struct HttpResp *resp_)
 {
     if (update_guard(req_, resp_)) return HTTP_DONE;
-    update_info(resp_);                 /* UPDATE_CHECK false: nothing starts, "checking" stays false */
+    update_check_now(0);                /* private edition: nothing starts, "checking" stays false */
+    update_info(resp_);
     return HTTP_DONE;
 }
 
