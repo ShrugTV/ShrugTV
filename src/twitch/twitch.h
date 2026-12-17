@@ -17,7 +17,9 @@ typedef struct {
     int64_t expires_at_ms;        /* wall_ms() + expires_in * 1000 */
 } DeviceCode;
 
-/* HLS master playlist of a live channel into url (size n); 0 = ok. Token parameters as Android (login_misc-21). */
+/* HLS master playlist of a live channel into url (size n); 0 = ok. Token parameters as Android (login_misc-21).
+ * These three return -2 when the GQL request got no answer at all (no network), -1 for any other failure
+ * (the error card tells them apart). */
 int tw_playback_url(const char *login, char *url, int n);
 /* HLS master playlist of a video, the best MP4 of a clip; 0 = ok, -1 also when url is too small */
 int tw_vod_url(const char *vod_id, char *url, size_t n);

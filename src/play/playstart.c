@@ -27,6 +27,7 @@
 #include "jobs.h"
 #include "media.h"
 #include "net.h"
+#include "playerr.h"
 #include "playlist.h"
 #include "prefs.h"
 #include "prefs_ids.h"
@@ -305,7 +306,7 @@ static int playback_url(const char *login, char *url, int n, int warm)
     if (rc == 0) tok_store(login, url);
     SDL_CondBroadcast(tok_cond);
     SDL_UnlockMutex(lock);
-    return rc == 0 ? 0 : -1;
+    return rc == 0 ? 0 : rc == -2 ? -2 : -1;      /* -2: no answer at all */
 }
 
 /* A start that failed must not take the same token again: it may be the cause. restart_item (every retry) and
@@ -368,7 +369,8 @@ static int clip_url(const char *slug, char *url, size_t n, int *kept)
     SDL_UnlockMutex(lock);
     *kept = i >= 0;
     if (i >= 0) return 0;
-    if (tw_clip_url(slug, url, n) != 0) return -1;
+    int rc = tw_clip_url(slug, url, n);
+    if (rc != 0) return rc;                 /* -2: no answer (the error card's cause) */
     SDL_LockMutex(lock);
     clip_store(slug, url);
     SDL_UnlockMutex(lock);
@@ -397,7 +399,8 @@ static void vod_key_of(const char *id, char *out, size_t n)
  * a few KB are fine on the worker threads (default stack, do_token always had one). */
 static int live_url(const char *login, char *url, int n, int warm)
 {
-    if (playback_url(login, url, n, warm) != 0) return -1;
+    int rc = playback_url(login, url, n, warm);
+    if (rc != 0) return rc;
     if (hooks.usher_url) {
         char alt[4400];
         if (hooks.usher_url(login, url, alt, sizeof alt)) snprintf(url, (size_t)n, "%s", alt);
@@ -455,6 +458,20 @@ static int prepared_for(const char *login, const char *sig, char *out, size_t n)
 static int refused_status(const char *playable)
 {
     return !strncmp(playable, "!http ", 6) ? atoi(playable + 6) : 0;
+}
+
+/* The failure text of a refused master for playerr.c: "master HTTP <status> [<usher's error_code>]"
+ * (media_prepare's "!http 403 content_geoblocked") */
+static void refusal_text(const char *playable, int status, char *out, size_t n)
+{
+    const char *code = !strncmp(playable, "!http ", 6) ? strchr(playable + 6, ' ') : NULL;
+    snprintf(out, n, "master HTTP %d%s%.48s", status, code ? " " : "", code ? code + 1 : "");
+}
+
+/* The failure text of a token request that failed (tw_playback_url and the others: -2 = no answer at all) */
+static const char *token_failure(int rc)
+{
+    return rc == -2 ? "no network" : "token refused";
 }
 
 /* A prefetch that gave nothing (worker thread): it is no longer in flight (ps_idle) and not asked again at once */
@@ -629,7 +646,8 @@ static void do_play(PsJob *j)
     SDL_UnlockMutex(lock);
     char url[4400];
     warm_hosts(j->login, j->warm);
-    int ok = live_url(j->login, url, sizeof url, j->warm) == 0;
+    int tok_rc = live_url(j->login, url, sizeof url, j->warm);
+    int ok = tok_rc == 0;
     fprintf(stderr, "time %u: playback token\n", SDL_GetTicks());
     /* Superseded while the token came (the next zap, Back): no bridge for it. media_stop's abort is gone by now,
      * bridge_resolve clears it, so the bridge would be built in full with the next start waiting behind it on this
@@ -654,7 +672,8 @@ static void do_play(PsJob *j)
             /* the kept token was refused: once more with a new one at once, not after the retry's 2 s */
             fprintf(stderr, "time %u: master of %s answered %d, new token\n", SDL_GetTicks(), j->login, refused);
             forget_token(j->login);
-            ok = live_url(j->login, url, sizeof url, 0) == 0;
+            tok_rc = live_url(j->login, url, sizeof url, 0);
+            ok = tok_rc == 0;
             SDL_LockMutex(lock);
             live = j->seq == play_seq;
             SDL_UnlockMutex(lock);
@@ -694,10 +713,13 @@ static void do_play(PsJob *j)
         } else if (ok && refused == 404) {
             snprintf(status_text, sizeof status_text, "%s", OFFLINE_TEXT);
             start_final = 1;
+        } else if (ok) {
+            /* a fresh token refused as well: another one 2 s later would not do better. usher's error_code goes on
+             * (geo block, subscribers only) */
+            refusal_text(playable, refused, status_text, sizeof status_text);
+            start_final = refused == 401 || refused == 403;
         } else {
-            /* a fresh token refused as well: another one 2 s later would not do better */
-            snprintf(status_text, sizeof status_text, "Playback failed");
-            start_final = ok && (refused == 401 || refused == 403);
+            snprintf(status_text, sizeof status_text, "%s", token_failure(tok_rc));
         }
     }
     SDL_UnlockMutex(lock);
@@ -792,10 +814,24 @@ static void do_play_vod(PsJob *j)
             fprintf(stderr, "time %u: url ready (clip prepared)\n", SDL_GetTicks());
         }
     }
+    char why[80] = "";
+    int final = 0;
+    if (ok != 0) snprintf(why, sizeof why, "%s", token_failure(ok));
     ok = ok == 0;
     if (ok && j->item.kind == IT_VOD && !prepared) {
-        if (bridge_resolve_vod(url, playable, sizeof playable, j->start_ms, slot) == 0)
+        int rc = bridge_resolve_vod(url, playable, sizeof playable, j->start_ms, slot);
+        if (rc == 0) {
             snprintf(url, sizeof url, "%s", playable);
+        } else if (rc <= -400) {
+            /* usher refused the recording (gone, subscribers only, restricted; the code in playable): the TV would
+             * fetch the same refusal. Final when it is gone or usher said why, else the retries run as before
+             * */
+            char code[80];
+            snprintf(code, sizeof code, "!http %d %.48s", -rc, playable);
+            refusal_text(code, -rc, why, sizeof why);
+            ok = 0;
+            final = rc == -404 || playable[0];
+        }
     }
     SDL_LockMutex(lock);
     if (j->seq == play_seq) {
@@ -805,7 +841,8 @@ static void do_play_vod(PsJob *j)
             play_start_ms = j->start_ms > 0 ? j->start_ms : 0;
             play_ready = 1;
         } else {
-            snprintf(status_text, sizeof status_text, "Playback failed");
+            snprintf(status_text, sizeof status_text, "%s", why[0] ? why : "Playback failed");
+            start_final = final;
         }
     }
     SDL_UnlockMutex(lock);
@@ -1013,7 +1050,8 @@ static void fail_for_good(const char *why)
     snprintf(status_text, sizeof status_text, "%s", why);
     SDL_UnlockMutex(lock);
     if (media_state() != MEDIA_ERROR) media_force_error(why);
-    fprintf(stderr, "playstart: %s, giving up (%s)\n", why, cur_key[0] ? cur_key : "-");
+    fprintf(stderr, "playstart: %s, giving up (%s), cause %s\n", why, cur_key[0] ? cur_key : "-",
+            perr_name(perr_classify(why, is_live)));
 }
 
 static void watch(Uint32 now)
@@ -1113,7 +1151,7 @@ static void watch(Uint32 now)
     case HV_GIVE_UP:
         fprintf(stderr, "playstart: stall %s for %lld ms after %d reloads%s\n", health_kind_name(v.kind), v.ms,
                 HEALTH_MAX_RELOADS, heal ? "" : " (self heal off: only logged)");
-        if (heal) fail_for_good("Playback stalled");
+        if (heal) fail_for_good(v.kind == HK_FROZEN ? "Playback stalled (frozen)" : "Playback stalled (buffering)");
         break;
     default:
         break;
@@ -1766,6 +1804,7 @@ int ps_tick(Uint32 now)
  * ps_offline [dwell_only]  plays (or only rests on) an official channel that is offline now: usher's 404 ends the
  *                       start at once, without retries
  * ps_media <what> [n]   the control API: pause, resume, seek <ms>, rate <r>, volume <pct>, quality <height>
+ * ps_fail <text>        the item that plays fails for good with that text (the error card's cause)
  * ps_stop               stops (Back out of the player)
  * ps_tick publishes media_state, media_pos_ms, media_dur_ms, live_offset_ms, ps_reloads, ps_retries,
  * ps_final_error, ps_cap and ps_prefetch (0 none, 1 in flight, 2 prepared) as metrics for "assert"/"until metric". */
@@ -1980,6 +2019,16 @@ int td_ps_replay(const char *td_args_)
     (void)td_args_;
     if (!td_item.login[0]) return 1;
     td_play_now(NULL);
+    return 0;
+}
+
+/* ps_fail <text>: the item that plays fails for good with that failure text, as the retries or the stall watch would
+ * leave it (the error card's cause), e.g. "master HTTP 403 content_geoblocked" */
+REGISTER_TD("ps_fail", td_ps_fail);
+int td_ps_fail(const char *td_args_)
+{
+    if (!td_args_ || !*td_args_ || !want_play) return 1;
+    fail_for_good(td_args_);
     return 0;
 }
 

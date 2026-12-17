@@ -8,8 +8,8 @@ commit 25f65b4a17cfed47410c7bf27b27c56647c1cabc
 app/src/main/res/values*/*.xml
 # homelab edition overlay (data-15: homelab, decided by the author 2026-12-01)
 app/src/homelab/res/values*/*.xml
-# public edition overlay (res_webos/edition.txt "oss", tools/publish.py): imprint and texts
-app/src/oss/res/values*/*.xml
+# the public edition's overlay (oss) is gone since: its about texts and imprint are shared by both
+# editions and live in main/res as strings_about.xml and imprint.xml (port files, not in the Kotlin commit)
 # settings tree and the preference schema
 app/src/main/res/xml/settings.xml
 app/src/main/java/com/shrug/shrugtv/prefs/Prefs.kt

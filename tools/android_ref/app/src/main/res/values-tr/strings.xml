@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">Bu cihazda saklananlar</string>
     <string name="info_privacy_device">Twitch girişiniz (erişim belirteci), ayarlarınız, favorileriniz, videoların izleme ilerlemesi, izleme istatistikleri (hangi kanalları, ne zaman ve ne kadar süre izlediğiniz; 25 ay saklanır, yedeklere dahil olmayan bir veritabanında, İstatistikler sayfasında silinir) ve yerel bir hata günlüğü. Hiçbiri cihazdan çıkmaz. Çıkış yapmak girişi kaldırır; sistem ayarlarından uygulama verilerini temizlemek her şeyi kaldırır.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Yayınlar, videolar, sohbet, kanal verileri, giriş ve canlı olaylar doğrudan Twitch Interactive, Inc.\'ten gelir (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch bu verileri kendi gizlilik politikası uyarınca işler (twitch.tv/p/legal/privacy-notice). Hukuki dayanak: GDPR m. 6(1)(b), istediğiniz Twitch kullanımı.</string>
+    <string name="info_privacy_twitch">Yayınlar, videolar, sohbet, kanal verileri, giriş ve canlı olaylar doğrudan Twitch Interactive, Inc.\'ten gelir (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; kayıtlar ve ileri sarma önizlemeleri, Twitch\'in belirttiği cloudfront.net üzerindeki video sunucularından). Twitch bu verileri kendi gizlilik politikası uyarınca işler (twitch.tv/p/legal/privacy-notice). Hukuki dayanak: GDPR m. 6(1)(b), istediğiniz Twitch kullanımı.</string>
     <string name="info_privacy_h_emotes">Emote hizmetleri</string>
     <string name="info_privacy_emotes">Sohbette üçüncü taraf emote\'ları göstermek için uygulama emote listelerini ve resimlerini BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) ve 7TV\'den (7tv.io, cdn.7tv.app, events.7tv.io) yükler. Bunlar hangi kanalı izlediğinizi öğrenir. Hukuki dayanak: GDPR m. 6(1)(f), sohbetin Twitch\'teki gibi gösterilmesi.</string>
     <string name="info_privacy_h_optional">Diğer hizmetler</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">Metin boyutu</string>
     <string name="theme_text_scale_summary">Uygulamanın tüm metni, cihazda ayarlanan boyutun üzerine.</string>
     <string name="theme_animations">Animasyonlar</string>
-    <string name="theme_animations_summary">Kapalı: resimlerde ve açılış ekranında geçiş efekti yok.</string>
+    <string name="theme_animations_summary">Kapalı: resimlerde, sayfalarda ve açılış ekranında geçiş efekti yok.</string>
     <string name="theme_reset">Her şeyi temaya sıfırla</string>
     <string name="theme_reset_none">Hiçbir şey değişmedi, her şey temadan geliyor</string>
     <string name="theme_from_skin">Temadan</string>

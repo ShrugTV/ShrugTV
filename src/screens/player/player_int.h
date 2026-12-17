@@ -103,6 +103,13 @@ typedef struct {
     Uint32 sugg_at;                  /* countdown start */
     int sugg_countdown;
 
+    /* the failure's cause on the status card and what OK does for it (playerr.h) */
+    int perr;                        /* PerrCause; PERR_NONE while nothing failed */
+    int perr_cap;                    /* the height cap OK lowered to (0 none); kept over pl_retry of the same item */
+    int perr_vod_state;              /* the channel's last recording, for an offline channel: 0 none, 1 loading,
+                                        2 found, 3 there is none */
+    Item perr_vod;
+
     /* cards */
     char raid_name[96], raid_target[96], raid_target_id[24];
     Uint32 raid_until;
@@ -204,6 +211,7 @@ void pl_quality_draw(void);
 void pl_stats_draw(void);
 int  pl_stats_tick(Uint32 now);
 void pl_quality_fetch(void);               /* the master's list (after the start) */
+int  pl_quality_cap(void);                 /* the height cap of what plays (menu choice, else the setting's) */
 
 /* ---- pl_cards.c: centre column, cards, rest screen, leaving note ---- */
 int  pl_cards_tick(Uint32 now);
@@ -216,6 +224,8 @@ void pl_notice(const char *title, const char *text, const char *image, int secon
 void pl_suggest_next(void);                /* offerNext of a live stream */
 void pl_suggest_cancel(void);
 int  pl_status_card_shown(void);
+void pl_cause_update(void);                /* the cause of an ERROR / offline end from ps_error() (status_changed) */
+void pl_card_ok(void);                     /* OK on the status card: the cause's action (retry, lower, leave) */
 
 /* ---- pl_zap.c: zapping, row refetch, neighbour prefetch ---- */
 void pl_zap(int dir);
@@ -248,6 +258,8 @@ int  twp_switcher_list(int list, const TwpCtx *c, ItemList *out);   /* list 0..5
 int  twp_user(Item *it);                   /* avatar / login / name by user id or login, 0 = ok */
 int  twp_follows(const char *user_id);     /* 1 / 0, -1 unknown */
 int  twp_stream(const Item *it, Item *out);   /* Helix stream of its channel, 0 = live */
+/* the channel's newest past broadcast (the offline card's offer): 0 = found, 1 = none, -1 error */
+int  twp_last_archive(const Item *channel, Item *out);
 int  twp_master_qualities(const char *login, PlQuality *out, int max);
 int  twp_parse_master(const char *text, PlQuality *out, int max);   /* pure (tests) */
 

@@ -7,4 +7,5 @@
     <string name="webos_p20_duration_min">%1$d min</string>
     <!-- %1$d = hours, %2$s = minutes with two digits -->
     <string name="webos_p20_duration_h_min">%1$d h %2$s min</string>
+    <string name="webos_home_exit_again">Çıkmak için Geri tuşuna tekrar basın</string>
 </resources>

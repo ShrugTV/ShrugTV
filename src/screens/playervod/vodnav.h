@@ -26,6 +26,11 @@ long seek_press(SeekStepper *s, int dir, uint32_t now_ms, long *total_ms);   /* 
 void seek_hud_text(long total_ms, long target_ms, char *out, size_t n);       /* "+1:30  ->  01:42:10" */
 void vod_hms(long sec, char *out, size_t n);                                  /* "%02d:%02d:%02d" (TimeUtil.hms) */
 void vod_format_time(long ms, char *out, size_t n);                           /* "1:02:03" / "04:05" */
+/* remaining time and end: the wall-clock time the rest takes at speed rate (rate <= 0 = 1.0),
+ * 0 when pos is at or past dur, -1 when dur is not known */
+long vod_left_ms(long pos_ms, long dur_ms, float rate);
+/* a clock time in the app's format pref_clock_time_format: "h:mm a" -> "9:05 PM", "HH:mm" -> "09:05", else "9:05" */
+void vod_clock_hm(int hour, int min, const char *fmt, char *out, size_t n);
 
 /* ---- chapters (VodChapters, GqlParser.parseVideoChapters) ---- */
 typedef struct {
@@ -76,6 +81,24 @@ int  vod_restricted_marker(const char *master_body);            /* 1 = the body 
  * and sorts like sortQualities. Returns the count; out/urls hold max entries. */
 int  vod_restricted_qualities(const char *video_id, const char *token_value_json, const char *broadcast_type,
                               const char *animated_preview_url, char names[][24], char urls[][400], int max);
+
+/* ---- seek previews (storyboards) ---- */
+/* GQL video.seekPreviewsURL names <base>/storyboards/<id>-info.json: a list with one entry per quality ("low", "high")
+ * of count tiles, interval seconds apart, on sprite sheets (images) of cols x rows tiles of width x height px. */
+#define VOD_SB_SHEETS 16
+typedef struct {
+    int count, cols, rows, w, h;  /* tiles in all; tiles per sheet cols x rows; tile size in px */
+    long interval_ms;
+    int nimg;
+    char img[VOD_SB_SHEETS][96];  /* sheet file names, relative to the info file's folder */
+} VodStoryboard;
+/* the "high" entry, else the first usable one; 0 = usable (count clamped to the sheets' tiles) */
+int  vod_parse_storyboard(const struct Sj *root, VodStoryboard *out);
+/* the tile shown for position ms (clamped to the first and the last tile): its index, sheet, column and row; -1 when
+ * sb is not usable */
+int  vod_storyboard_tile(const VodStoryboard *sb, long ms, int *sheet, int *col, int *row);
+/* <folder of info_url>/<file>; 0 = ok */
+int  vod_storyboard_url(const char *info_url, const char *file, char *out, size_t n);
 
 /* ---- for the other player extensions (P34, cr_P34.md 3) ---- */
 /* 1 = the mode's own overlay (speed menu, chapters) is shown: player_overlay_open() does not see it, and Back must

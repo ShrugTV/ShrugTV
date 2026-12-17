@@ -61,11 +61,13 @@ static void url_encode(const char *s, char *out, size_t n)
     out[o] = 0;
 }
 
-/* The body of a GQL POST; malloc'd, NULL unless HTTP 200 */
-static char *gql_text(const char *body)
+/* The body of a GQL POST; malloc'd, NULL unless HTTP 200. *no_answer = 1 when no answer came at all (status 0: no
+ * network), so the error card can say so */
+static char *gql_text(const char *body, int *no_answer)
 {
     Buf b;
     tapi__gql_raw(NULL, body, &b);
+    *no_answer = b.status == 0;
     if (b.status == 200 && b.data) return b.data;
     buf_free(&b);
     return NULL;
@@ -95,6 +97,7 @@ int tw_playback_url(const char *login, char *url, int n)
     TapiOpts po = { NETP_PLAY, 0, 0 };                /* the start path: first through the net gate */
     Buf b;
     tapi__gql_raw(&po, body, &b);
+    int no_answer = b.status == 0;
     Sj *o = b.status == 200 ? sj_parse(b.data) : NULL;
     buf_free(&b);
     Sj *tok = sj_get(sj_get(o, "data"), "streamPlaybackAccessToken");
@@ -115,10 +118,10 @@ int tw_playback_url(const char *login, char *url, int n)
             free(value);
         }
     } else {
-        LOGW("twitch", "no playback token for %s", clean);
+        LOGW("twitch", "no playback token for %s%s", clean, no_answer ? " (no answer)" : "");
     }
     sj_free(o);
-    return ok ? 0 : -1;
+    return ok ? 0 : no_answer ? -2 : -1;
 }
 
 int tw__parse_vod_token(const char *json, const char *vod_id, char *url, size_t n)
@@ -192,8 +195,9 @@ int tw_vod_url(const char *vod_id, char *url, size_t n)
              "platform: \\\"%s\\\",\\r\\n    playerBackend:\\\"%s\\\"\\r\\n    playerType:\\\"%s\\\"\\r\\n  })    "
              "{    value    signature    __typename  }  \\r\\n}\",\"variables\":{}}",
              id, "android", "mediaplayer", "mobile");
-    char *text = gql_text(body);
-    int r = text ? tw__parse_vod_token(text, id, url, n) : -1;
+    int no_answer = 0;
+    char *text = gql_text(body, &no_answer);
+    int r = text ? tw__parse_vod_token(text, id, url, n) : no_answer ? -2 : -1;
     free(text);
     return r;
 }
@@ -206,8 +210,9 @@ int tw_clip_url(const char *slug, char *url, size_t n)
     snprintf(body, sizeof body, "{\"query\":\"{ clip(slug: \\\"%s\\\") { videoQualities { frameRate quality sourceURL } "
              "playbackAccessToken(params: { platform: \\\"web\\\", playerBackend: \\\"mediaplayer\\\", "
              "playerType: \\\"site\\\" }) { signature value } } }\"}", s);
-    char *text = gql_text(body);
-    int r = text ? tw__parse_clip_url(text, url, n) : -1;
+    int no_answer = 0;
+    char *text = gql_text(body, &no_answer);
+    int r = text ? tw__parse_clip_url(text, url, n) : no_answer ? -2 : -1;
     free(text);
     return r;
 }

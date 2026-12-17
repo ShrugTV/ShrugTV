@@ -120,6 +120,9 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | **Low latency** | On LG the picture is about 6 s behind live. |
 | **Hero home screen** | A muted live preview of the selected stream; rows can be shown, hidden and reordered. Multiview shows two streams side by side. |
 | **Channel switcher** | Up in the player opens a list of followed, same category, recent and top streams; Up/Down again cycles the list. |
+| **Recordings** | Time left and the clock time it ends, picture previews while you seek, and a choice to resume or start over. |
+| **Clear errors** | When a stream cannot play, the app says why (no network, not in your region, offline, too slow) and offers the step that helps. |
+| **First start** | A short tour of the remote and the main pages; after an update, a card with what is new. |
 | **Replay and live rewind** | Jump back in a live stream and return to live with one key. |
 | **Chat** | Animated new messages, merged spam, 7TV, BTTV and FFZ emotes, highlights, filters, layout next to or over the video, adjustable width, height, font and position. |
 | **Clips** | The best clips of the channels you follow in one list, by period and order (also relative to channel size); page and home row, growing while you scroll, played one after the other with the next one preloaded, title, the chat of the original stream, previous and next clip, a jump to the recording. |
@@ -136,7 +139,7 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | Key | Does |
 |---|---|
 | **OK** | Opens the control bar |
-| **Back** | In a live stream: asks whether to go on in the mini player; Back again leaves |
+| **Back** | In a live stream: asks whether to go on in the mini player; Back again leaves. On the home page it moves up to the top row and the side menu first; Back twice there exits |
 | **Play/Pause** | In the mini player: back to full screen |
 | **OK, held** | On a card: its menu. In the channel switcher: multiview with that channel |
 | **Menu (≡)** | Opens "More" (LG remotes have no such key: it is a button in the control bar) |

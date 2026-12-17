@@ -25,6 +25,7 @@
 #include "img.h"
 #include "log.h"
 #include "media.h"
+#include "playerr.h"
 #include "playstart.h"
 #include "prefs.h"
 #include "prefs_ids.h"
@@ -425,7 +426,9 @@ void pl_retry(void)
      * followed or not as before: the reset showed "Auto" over an audio-only stream and dropped the heart until the
      * next channel */
     int q_cur = pl.q_cur, q_last = pl.q_last_picture, nq = pl.nq, q_loaded = pl.q_loaded, followed = pl.followed;
+    int perr_cap = pl.perr_cap;
     reset_item_state();
+    pl.perr_cap = perr_cap;
     pl.q_cur = q_cur;
     pl.q_last_picture = q_last;
     pl.nq = nq;
@@ -767,7 +770,7 @@ static void ok_in_picture(void)
         return;
     }
     if (pl.sugg_state == 2) { Item s = pl.sugg; pl_play_item(&s, NULL, 0); return; }
-    if (pl_status_card_shown()) { pl_retry(); return; }
+    if (pl_status_card_shown()) { pl_card_ok(); return; }
     if (pl.q_cur >= 0 && pl.q_cur < pl.nq && pl.q[pl.q_cur].height == -1) { pl_toggle_audio_only(); return; }
     pl_bar_open(1, 0);
 }
@@ -865,7 +868,11 @@ static void status_changed(PlStatus old)
         emit(PEV_PAUSED);
     }
     if (pl.status == PS_PLAYING && pl.builtin == 1) pl_zap_tokens();
-    if ((pl.status == PS_ENDED || pl.status == PS_ERROR) && pl.builtin == 1) pl_suggest_next();
+    if (pl.status == PS_ERROR || pl.status == PS_ENDED) pl_cause_update();
+    /* a cause that a lower quality or the network decides offers no other channel */
+    if ((pl.status == PS_ENDED || (pl.status == PS_ERROR && perr_suggest_next((PerrCause)pl.perr))) &&
+        pl.builtin == 1)
+        pl_suggest_next();
     /* a channel that was offline from the start did not end a stream the hub saw */
     if (pl.status == PS_ENDED && pl.builtin == 1 && !start_found_offline()) hub_event("stream_ended", NULL);
     pl_publish();
@@ -1186,6 +1193,9 @@ void pl_publish(void)
         h.status = map[pl.status];
         h.playing = pl.status == PS_PLAYING;
         h.paused = pl.status == PS_PAUSED;
+        /* the cause of a failure or of an offline end, for HA */
+        if (pl.status == PS_ERROR || pl.status == PS_ENDED)
+            snprintf(h.error, sizeof h.error, "%s", perr_name((PerrCause)pl.perr));
         snprintf(h.avatar_url, sizeof h.avatar_url, "%s", pl.cur.avatar);
         char q[64];
         snprintf(h.quality, sizeof h.quality, "%s", pl_quality_label(q, sizeof q));

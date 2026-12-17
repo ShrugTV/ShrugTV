@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P22 (context menu). -->
+<resources>
+    <string name="webos_ctx_from_beginning">Von vorne abspielen</string>
+</resources>

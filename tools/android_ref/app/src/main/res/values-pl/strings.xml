@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">Przechowywane na tym urządzeniu</string>
     <string name="info_privacy_device">Twoje logowanie do Twitcha (token dostępu), ustawienia, ulubione, postęp oglądania filmów, statystyki oglądania (jakie kanały oglądano, kiedy i jak długo; przechowywane 25 miesięcy w bazie danych, która nie wchodzi do kopii zapasowych, usuwane na stronie Statystyki) oraz lokalny dziennik błędów. Nic z tego nie opuszcza urządzenia. Wylogowanie usuwa logowanie; wyczyszczenie danych aplikacji w ustawieniach systemu usuwa wszystko.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Transmisje, filmy, czat, dane kanałów, logowanie i zdarzenia na żywo pochodzą bezpośrednio od Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch przetwarza te dane zgodnie z własną polityką prywatności (twitch.tv/p/legal/privacy-notice). Podstawa prawna: art. 6 ust. 1 lit. b RODO, korzystanie z Twitcha na Twoje żądanie.</string>
+    <string name="info_privacy_twitch">Transmisje, filmy, czat, dane kanałów, logowanie i zdarzenia na żywo pochodzą bezpośrednio od Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; nagrania i ich podglądy przewijania z serwerów wideo wskazanych przez Twitch, w cloudfront.net). Twitch przetwarza te dane zgodnie z własną polityką prywatności (twitch.tv/p/legal/privacy-notice). Podstawa prawna: art. 6 ust. 1 lit. b RODO, korzystanie z Twitcha na Twoje żądanie.</string>
     <string name="info_privacy_h_emotes">Usługi emotek</string>
     <string name="info_privacy_emotes">Aby pokazywać emotki zewnętrzne na czacie, aplikacja wczytuje listy i obrazy emotek z BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) i 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Dowiadują się, jaki kanał oglądasz. Podstawa prawna: art. 6 ust. 1 lit. f RODO, czat wyświetlany tak jak na Twitchu.</string>
     <string name="info_privacy_h_optional">Inne usługi</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">Rozmiar tekstu</string>
     <string name="theme_text_scale_summary">Cały tekst aplikacji, ponad rozmiarem ustawionym na urządzeniu.</string>
     <string name="theme_animations">Animacje</string>
-    <string name="theme_animations_summary">Wyłączone: brak płynnego pojawiania się obrazów i ekranu startowego.</string>
+    <string name="theme_animations_summary">Wyłączone: brak płynnego przejścia obrazów, stron i ekranu startowego.</string>
     <string name="theme_reset">Przywróć wszystko do motywu</string>
     <string name="theme_reset_none">Nic nie zmieniono, wszystko pochodzi z motywu</string>
     <string name="theme_from_skin">Z motywu</string>

@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">この端末に保存される情報</string>
     <string name="info_privacy_device">Twitchのサインイン情報(アクセストークン)、設定、お気に入り、動画の視聴位置、視聴統計(どのチャンネルをいつどれだけ見たか。25か月間保持され、バックアップに含まれないデータベースに保存され、統計ページで削除できます)、およびローカルのエラーログ。これらが端末の外に出ることはありません。サインアウトするとサインイン情報が削除され、システム設定でアプリのデータを消去するとすべて削除されます。</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">配信、動画、チャット、チャンネルデータ、サインイン、ライブイベントは、Twitch Interactive, Inc.から直接届きます(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net)。Twitchはこのデータを自社のプライバシーポリシー(twitch.tv/p/legal/privacy-notice)に基づいて処理します。法的根拠: GDPR第6条第1項(b)、ご希望のTwitchの利用。</string>
+    <string name="info_privacy_twitch">配信、動画、チャット、チャンネルデータ、サインイン、ライブイベントは、Twitch Interactive, Inc.から直接届きます(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net。録画とそのシークプレビューは、Twitchが指定する cloudfront.net 上の動画サーバーから)。Twitchはこのデータを自社のプライバシーポリシー(twitch.tv/p/legal/privacy-notice)に基づいて処理します。法的根拠: GDPR第6条第1項(b)、ご希望のTwitchの利用。</string>
     <string name="info_privacy_h_emotes">エモートサービス</string>
     <string name="info_privacy_emotes">チャットにサードパーティのエモートを表示するため、アプリはBetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)、7TV(7tv.io、cdn.7tv.app、events.7tv.io)からエモートの一覧と画像を読み込みます。これらのサービスは、あなたが視聴しているチャンネルを知ることになります。法的根拠: GDPR第6条第1項(f)、Twitchと同じチャット表示。</string>
     <string name="info_privacy_h_optional">その他のサービス</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">文字サイズ</string>
     <string name="theme_text_scale_summary">端末で設定したサイズに加えて、アプリのすべての文字に適用されます。</string>
     <string name="theme_animations">アニメーション</string>
-    <string name="theme_animations_summary">オフ: 画像とスタート画面のフェードを行いません。</string>
+    <string name="theme_animations_summary">オフ: 画像、ページ、スタート画面のフェードを行いません。</string>
     <string name="theme_reset">すべてスキンの設定に戻す</string>
     <string name="theme_reset_none">変更はありません。すべてスキンの設定です</string>
     <string name="theme_from_skin">スキンに従う</string>

@@ -66,6 +66,27 @@ void vod_format_time(long ms, char *out, size_t n)
     else snprintf(out, n, "%02ld:%02ld", m, sec);
 }
 
+long vod_left_ms(long pos_ms, long dur_ms, float rate)
+{
+    if (dur_ms <= 0) return -1;
+    if (pos_ms < 0) pos_ms = 0;
+    if (pos_ms >= dur_ms) return 0;
+    if (rate <= 0.0f) rate = 1.0f;
+    return (long)((double)(dur_ms - pos_ms) / (double)rate + 0.5);
+}
+
+void vod_clock_hm(int hour, int min, const char *fmt, char *out, size_t n)
+{
+    if (fmt && !strcmp(fmt, "h:mm a")) {
+        int h = hour % 12;
+        snprintf(out, n, "%d:%02d %s", h ? h : 12, min, hour < 12 ? "AM" : "PM");
+    } else if (fmt && !strcmp(fmt, "HH:mm")) {
+        snprintf(out, n, "%02d:%02d", hour, min);
+    } else {
+        snprintf(out, n, "%d:%02d", hour, min);
+    }
+}
+
 /* ---- chapters ---- */
 
 int chapter_index_at(const VodChapter *c, int n, long pos)
@@ -346,4 +367,81 @@ int vod_restricted_qualities(const char *video_id, const char *token_value_json,
             snprintf(urls[k], 400, "%s/%s/index-dvr.m3u8", base, ord[i]);
     }
     return k;
+}
+
+/* ---- seek previews (storyboards) ---- */
+
+static int sb_file_ok(const char *f)
+{
+    if (!f || !f[0] || strstr(f, "..")) return 0;
+    for (const char *p = f; *p; p++)
+        if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '-' ||
+              *p == '_' || *p == '.'))
+            return 0;
+    return 1;
+}
+
+static int sb_entry(const Sj *e, VodStoryboard *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!e || e->type != SJ_OBJ) return -1;
+    out->count = (int)sj_ll(e, "count", 0);
+    out->cols = (int)sj_ll(e, "cols", 0);
+    out->rows = (int)sj_ll(e, "rows", 0);
+    out->w = (int)sj_ll(e, "width", 0);
+    out->h = (int)sj_ll(e, "height", 0);
+    const Sj *iv = sj_get(e, "interval");
+    double sec = iv && iv->type == SJ_NUM ? iv->num : 0;
+    out->interval_ms = (long)(sec * 1000.0 + 0.5);
+    const Sj *im = sj_get(e, "images");
+    if (im && im->type == SJ_ARR)
+        for (int i = 0; i < sj_len(im) && out->nimg < VOD_SB_SHEETS; i++) {
+            const Sj *f = sj_at(im, i);
+            if (!f || f->type != SJ_STR || !sb_file_ok(f->str) || strlen(f->str) >= sizeof out->img[0]) break;
+            snprintf(out->img[out->nimg++], sizeof out->img[0], "%s", f->str);
+        }
+    if (out->count <= 0 || out->cols <= 0 || out->rows <= 0 || out->w <= 0 || out->h <= 0 || out->interval_ms <= 0 ||
+        out->nimg <= 0 || out->cols > 64 || out->rows > 256 || out->w > 2048 || out->h > 2048)
+        return -1;
+    long all = (long)out->nimg * out->cols * out->rows;
+    if (out->count > all) out->count = (int)all;
+    return 0;
+}
+
+int vod_parse_storyboard(const Sj *root, VodStoryboard *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!root || root->type != SJ_ARR) return -1;
+    VodStoryboard tmp;
+    int have = 0;
+    for (int i = 0; i < sj_len(root); i++) {
+        const Sj *e = sj_at(root, i);
+        if (sb_entry(e, &tmp)) continue;
+        if (!strcmp(sj_str(e, "quality"), "high")) { *out = tmp; return 0; }
+        if (!have) { *out = tmp; have = 1; }
+    }
+    if (!have) memset(out, 0, sizeof *out);
+    return have ? 0 : -1;
+}
+
+int vod_storyboard_tile(const VodStoryboard *sb, long ms, int *sheet, int *col, int *row)
+{
+    if (!sb || sb->count <= 0 || sb->interval_ms <= 0 || sb->cols <= 0 || sb->rows <= 0) return -1;
+    long i = ms <= 0 ? 0 : ms / sb->interval_ms;
+    if (i >= sb->count) i = sb->count - 1;
+    long per = (long)sb->cols * sb->rows, in = i % per;
+    if (sheet) *sheet = (int)(i / per);
+    if (col) *col = (int)(in % sb->cols);
+    if (row) *row = (int)(in / sb->cols);
+    return (int)i;
+}
+
+int vod_storyboard_url(const char *info_url, const char *file, char *out, size_t n)
+{
+    if (!info_url || strncmp(info_url, "https://", 8) || !sb_file_ok(file)) return -1;
+    const char *slash = strrchr(info_url, '/');
+    if (!slash || slash < info_url + 8) return -1;
+    int len = (int)(slash - info_url) + 1;
+    int w = snprintf(out, n, "%.*s%s", len, info_url, file);
+    return w > 0 && (size_t)w < n ? 0 : -1;
 }

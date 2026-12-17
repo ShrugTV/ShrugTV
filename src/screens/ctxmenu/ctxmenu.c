@@ -10,7 +10,8 @@
  * accentLight), then the list (tv-material3 ListItem: 48/64 dp, 16 dp radius focus fill in the focus colour, black
  * content, scale 1.05; headline titleMedium 13 sp, supporting bodySmall 10 sp, a trailing Switch).
  *
- * Entries, in Android's order: Follow (loading / Follow / Unfollow; opens NAV_FOLLOW_QR, whose Back result 36797
+ * Entries: first, only on a recording with a saved position, "Play from the beginning" (webOS only,:
+ * opens the player with start_ms 0 instead of the resume rule); then in Android's order: Follow (loading / Follow / Unfollow; opens NAV_FOLLOW_QR, whose Back result 36797
  * re-reads the follow state; a change invalidates the followed-channel cache and emits EV_FOLLOW), Channel profile,
  * favourite (only while follows == 1), live history add / remove, Use filters, Hide channel, Hide category, Hide
  * reruns. The follow state of a channel is only asked once the user profile is loaded (AppState.userProfileLoaded);
@@ -55,8 +56,8 @@
 /* QrDialogs.kt FollowQrActivity.response: the follow state may have changed */
 #define FOLLOW_RESULT 36797
 
-typedef enum { E_FOLLOW, E_PROFILE, E_FAVORITE, E_HIST_ADD, E_HIST_REMOVE, E_FILTERS, E_HIDE_CHANNEL, E_HIDE_CATEGORY,
-               E_HIDE_RERUNS, E__N } EntryKind;
+typedef enum { E_FROM_START, E_FOLLOW, E_PROFILE, E_FAVORITE, E_HIST_ADD, E_HIST_REMOVE, E_FILTERS, E_HIDE_CHANNEL,
+               E_HIDE_CATEGORY, E_HIDE_RERUNS, E__N } EntryKind;
 
 typedef struct {
     Item it;
@@ -72,6 +73,7 @@ typedef struct {
     ListNav nav;
     float list_top;               /* y of the list viewport (below the header) */
     int follow_reads;             /* loadFollow calls (testdrive) */
+    int resumable;                /* a recording with a saved position: "Play from the beginning" */
 } Ctx;
 
 extern const ScreenDef ctxmenu_def;
@@ -90,6 +92,7 @@ static void build_entries(Ctx *c)
     /* the focused entry, kept by kind below */
     EntryKind had = c->n > 0 && c->nav.idx >= 0 && c->nav.idx < c->n ? c->e[c->nav.idx] : E__N;
     int n = 0;
+    if (c->resumable) c->e[n++] = E_FROM_START;
     c->e[n++] = E_FOLLOW;
     if (!c->game) {
         c->e[n++] = E_PROFILE;
@@ -118,6 +121,7 @@ static void build_entries(Ctx *c)
 static const char *entry_title(const Ctx *c, EntryKind k)
 {
     switch (k) {
+    case E_FROM_START: return tr(S_webos_ctx_from_beginning);
     case E_FOLLOW:
         return tr(c->follows == 1 ? S_dialog_menu_unfollow : c->follows == 0 ? S_dialog_menu_follow
                                                                                : S_dialog_menu_follow_loading);
@@ -341,6 +345,11 @@ static void cm_enter(Screen *s, const void *arg)
     c->ch_filtered = c->it.name[0] && filter_hides_channel(c->it.name);
     c->cat_filtered = c->game_name[0] && filter_hides_category(c->game_name);
     if (!c->game) c->favorite = c->it.user_id[0] && fav_has(c->it.user_id);
+    /* a recording the user has watched part of (clips have no saved position) */
+    if (c->it.kind == IT_VOD) {
+        long long vid = c->it.vod_id > 0 ? c->it.vod_id : atoll(c->it.id);
+        c->resumable = vid > 0 && progress_position_ms(vid) > 0;
+    }
     c->nav.idx = 0;
     build_entries(c);
     load_follow(s, 0);
@@ -354,6 +363,16 @@ static void run_entry(Screen *s, EntryKind k)
 {
     Ctx *c = s->st;
     switch (k) {
+    case E_FROM_START: {
+        Item it = c->it;          /* the menu's state goes with nav_pop */
+        NavArg a = { 0 };
+        a.item = &it;
+        a.row = it.row;
+        a.start_ms = 0;           /* not the resume rule: from 0 */
+        nav_pop();
+        nav_go(NAV_PLAYER, &a);
+        return;
+    }
     case E_FOLLOW: {
         NavArg a = { 0 };
         a.item = &c->it;
@@ -633,13 +652,14 @@ static int kind_of(const char *s)
     return -1;
 }
 
-/* ctxmenu_open <stream|channel|game|vod|clip> <user_id|game_id> <login> "<name>" "<game>" "<title>" ["<avatar>"]:
- * opens NAV_CTXMENU (and NAV_FOLLOW_QR from it) for a made-up card */
+/* ctxmenu_open <stream|channel|game|vod|clip> <user_id|game_id> <login> "<name>" "<game>" "<title>" ["<avatar>"]
+ * [<vod id>]: opens NAV_CTXMENU (and NAV_FOLLOW_QR from it) for a made-up card; a recording's id (its saved position
+ * decides "Play from the beginning") */
 REGISTER_TD("ctxmenu_open", td_ctxmenu_open);
 int td_ctxmenu_open(const char *args)
 {
-    char *av[7], buf[1200];
-    int n = td_args(args, av, 7, buf, sizeof buf);
+    char *av[8], buf[1200];
+    int n = td_args(args, av, 8, buf, sizeof buf);
     int k = n > 0 ? kind_of(av[0]) : -1;
     if (n < 6 || k < 0) { td_fail("ctxmenu_open: usage ctxmenu_open <kind> <id> <login> <name> <game> <title>"); return 1; }
     static const ItemKind kinds[] = { IT_STREAM, IT_CHANNEL, IT_GAME, IT_VOD, IT_CLIP };
@@ -659,6 +679,10 @@ int td_ctxmenu_open(const char *args)
         snprintf(it.game, sizeof it.game, "%s", av[4]);
         snprintf(it.title, sizeof it.title, "%s", av[5]);
         if (n > 6) snprintf(it.avatar, sizeof it.avatar, "%s", av[6]);
+        if (n > 7 && it.kind == IT_VOD) {
+            snprintf(it.id, sizeof it.id, "%s", av[7]);
+            it.vod_id = atoll(av[7]);
+        }
         if (it.kind == IT_STREAM) { snprintf(it.type, sizeof it.type, "live"); it.live = 1; }
     }
     NavArg a = { 0 };

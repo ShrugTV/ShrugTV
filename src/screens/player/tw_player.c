@@ -132,7 +132,7 @@ int twp_row(const TwpCtx *c, ItemList *out)
 }
 
 /* SwitcherLists.kt: 0 followed, 1 same category, 2 category in your language, 3 recently watched, 4 top streams,
- * 5 top in your language; each sorted by viewers (HomeData.kt:64-69) */
+ * 5 top in your language; each sorted by viewers (HomeData.kt:64-69), followed with the favourites in front */
 int twp_switcher_list(int list, const TwpCtx *c, ItemList *out)
 {
     static const RowType rows[TWP_LISTS] = {
@@ -144,6 +144,8 @@ int twp_switcher_list(int list, const TwpCtx *c, ItemList *out)
     int r = twp_row(&cc, out);
     if (r == 0) {
         sort_viewers(out);
+        /* followed: favourites first while the pref is on, as in the zapping row and on Home */
+        if (list == 0 && pref_bool(PREF_pref_favorites_in_front_of_followed)) tw_favourites_front(out);
         if (out->n) {
             TapiOpts o = opts();
             tapi_users_fill(&o, out);   /* avatars of the info row */
@@ -264,4 +266,29 @@ int twp_master_qualities(const char *login, PlQuality *out, int max)
     int n = text ? twp_parse_master(text, out, max) : 0;
     free(text);
     return n;
+}
+
+int twp_last_archive(const Item *channel, Item *out)
+{
+    Item ch = *channel;
+    if (!ch.user_id[0] && twp_user(&ch) != 0) return -1;
+    if (!ch.user_id[0]) return -1;
+    TapiOpts o = opts();
+    Sj *root = NULL;
+    char q[96];
+    snprintf(q, sizeof q, "videos?user_id=%s&first=1&type=archive", ch.user_id);
+    int st = tapi_helix(&o, q, &root);
+    Sj *v = root ? sj_at(sj_get(root, "data"), 0) : NULL;
+    if (st < 200 || st > 299 || !v) { sj_free(root); return st >= 200 && st <= 299 ? 1 : -1; }
+    memset(out, 0, sizeof *out);
+    tapi_item_video(out, v);
+    sj_free(root);
+    if (!out->id[0]) return 1;
+    out->row = ROW_CHANNEL_VIDEOS;
+    out->offset_s = -1;
+    out->progress_pct = -1;
+    if (!out->login[0]) snprintf(out->login, sizeof out->login, "%s", ch.login);
+    if (!out->name[0]) snprintf(out->name, sizeof out->name, "%s", ch.name);
+    if (!out->avatar[0]) snprintf(out->avatar, sizeof out->avatar, "%s", ch.avatar);
+    return 0;
 }

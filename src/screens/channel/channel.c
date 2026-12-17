@@ -11,7 +11,11 @@
  * past broadcasts, highlights, uploads, popular clips (7 days) as card rows (VodCard 320 px), each only with entries
  * left after the VodSeen filter; a StatusNote ("No videos ...") when all four are empty.
  * Banner (browse-22): Android draws it only when Movie.bannerUrl is set, which nothing in the app fills, so it never
- * shows; Item has no banner field either, so this page has no banner (open question to the author, docs/arch/P23.md).
+ * shows; Item has no banner field either. Instead the page has a picture backdrop like the home hero
+ *: the top 1920 x 680 px (scrolling with the header) show the live stream's preview picture,
+ * offline the newest recording's, under the hero's baked gradient (backdrop.c, heroDim); it fades in once loaded.
+ * While the Watch row has the focus the muted live preview plays there (preview.h; not under the mini player,
+ * ps_preview refuses then).
  *
  * Behaviour as Android: live check, follow check (signed in), favourite, and the four rows load at once; a row pages
  * when a card within its last 4 is on screen and it has a cursor; a failed later page ends that row's paging. Watch:
@@ -21,7 +25,9 @@
  * Scrolling: TV bring-into-view, the focused element at 0.3 of the screen.
  */
 #include "account.h"
+#include "anim.h"
 #include "app.h"
+#include "backdrop.h"
 #include "cards.h"
 #include "channel.h"
 #include "events.h"
@@ -33,6 +39,7 @@
 #include "keys.h"
 #include "playstart.h"
 #include "prefs.h"
+#include "preview.h"
 #include "prefs_ids.h"
 #include "reg.h"
 #include "scr.h"
@@ -113,6 +120,7 @@ static TextStyle st_small(void) { return text_style(12, FW_REGULAR); }
 
 #ifdef SHRUG_DESKTOP
 static int channel_td_signed_in = -1;   /* testdrive: replays run signed out */
+static int channel_td_backdrop = 1;     /* testdrive: channel_backdrop_draw 0 leaves it out (A/B frame time) */
 #endif
 
 static int signed_in(void)
@@ -300,6 +308,53 @@ static void dwell(Ch *c)
 {
     if (c->area == FA_BUTTONS && c->btn == B_WATCH && c->live) ps_dwell(&c->stream);
     else ps_dwell_clear();
+}
+
+/* ---- backdrop ---- */
+
+/* The picture behind the header: the live stream's preview; before the live check the opener's stream card (the same
+ * picture, often in the cache from home already); offline the newest past broadcast, highlight or upload with a
+ * picture of its own (the broadcast still running has Twitch's "processing" placeholder under /_404/; clips are left
+ * out: their thumbnails turn into Twitch's grey 404 picture at 800x450). NULL = none (yet). src: BD_* */
+enum { BD_NONE, BD_LIVE, BD_OPENER, BD_VOD };
+static const char *backdrop_thumb(const Ch *c, int *src)
+{
+    *src = BD_NONE;
+    if (c->live) {
+        if (!c->stream.thumb[0]) return NULL;
+        *src = BD_LIVE;
+        return c->stream.thumb;
+    }
+    if (!c->live_checked) {
+        if (c->ch.kind != IT_STREAM || !c->ch.thumb[0]) return NULL;
+        *src = BD_OPENER;
+        return c->ch.thumb;
+    }
+    for (int r = 0; r < 3; r++)
+        for (int i = 0; i < c->rows[r].videos.n && i < 4; i++) {
+            const char *t = c->rows[r].videos.v[i].thumb;
+            if (!t[0] || strstr(t, "/_404/")) continue;
+            *src = BD_VOD;
+            return t;
+        }
+    return NULL;
+}
+
+static void backdrop_req(const Screen *s, ImgReq *rq)
+{
+    memset(rq, 0, sizeof *rq);
+    rq->w = (int)BACKDROP_W;          /* the hero's size and URL: the same cache entry as its picture */
+    rq->h = (int)BACKDROP_H;
+    rq->crossfade_ms = anim_enabled() ? 250 : 1;
+    rq->group = s->gen;
+    rq->visible = 0;                  /* decoration: the cards' pictures go first */
+}
+
+/* the muted live preview: the Watch row has the focus, the header is at the top, no mini player */
+static const Item *preview_item(const Ch *c)
+{
+    if (!c->live || c->area != FA_BUTTONS || ps_mini_on()) return NULL;
+    return &c->stream;
 }
 
 /* ---- loading ---- */
@@ -684,6 +739,7 @@ static void ch_leave(Screen *s)
 {
     Ch *c = s->st;
     ps_dwell_clear();
+    preview_want(s->gen, NULL, rectf(0, 0, 0, 0), 1);
     /* nobody waits for a raised prefetch any more: back to JP_BACKGROUND (and NETP_BACKGROUND, tw_browse.c opts), so
      * it does not queue before the next page's jobs; its answers still fill the cache (review) */
     PfEnt *e = c->ch.user_id[0] ? pf_find(c->ch.user_id, 0) : NULL;
@@ -691,7 +747,11 @@ static void ch_leave(Screen *s)
     for (int r = 0; r < ROWS; r++) { items_free(&c->rows[r].videos); items_free(&c->rows[r].shown); }
 }
 
-static void ch_pause(Screen *s) { (void)s; ps_dwell_clear(); }
+static void ch_pause(Screen *s)
+{
+    ps_dwell_clear();
+    preview_want(s->gen, NULL, rectf(0, 0, 0, 0), 1);
+}
 static void ch_resume(Screen *s) { dwell(s->st); }
 
 static int arrow(const KeyEv *k) { return k->act == KA_DOWN || k->act == KA_REPEAT; }
@@ -847,6 +907,10 @@ static int ch_tick(Screen *s, Uint32 now)
 {
     (void)now;
     Ch *c = s->st;
+    int redraw = backdrop_bake();      /* once per skin, shared with the hero; draw() never rasterises */
+    /* the whole 16:9 picture across the width, its middle 680 px show (the hero's window), moved with the header */
+    preview_want(s->gen, preview_item(c),
+                 rectf(0, (BACKDROP_H - SCREEN_H) / 2 - scroller_offset(&c->vert), SCREEN_W, SCREEN_H), 1);
     /* paging: a card within the last 4 of a row on screen (composed), the row has a cursor */
     float off = c->vert.s.x;
     for (int r = 0; r < ROWS; r++) {
@@ -860,19 +924,48 @@ static int ch_tick(Screen *s, Uint32 now)
         float x = w_cardrow_item_x(&cr, z->shown.n - 4 < 0 ? 0 : z->shown.n - 4, &w);
         if (PAD_L + x - hoff < SCREEN_W) more(s, r);
     }
-    return 0;
+    return redraw;
 }
 
 static void ch_draw(Screen *s)
 {
     Ch *c = s->st;
     gfx_tag("channel");
-    gfx_page_background(rectf(0, 0, SCREEN_W, SCREEN_H));
+    /* gfx_begin_frame already cleared to the solid background: one full-screen pass fewer (home does the same) */
+    if (T.s.background != BG_SOLID) gfx_page_background(rectf(0, 0, SCREEN_W, SCREEN_H));
     float off = scroller_offset(&c->vert);
     HeadGeo g;
     head_geo(c, &g);
     float top = PAD_T - off;
     int pressed = keys_down(K_OK);
+
+    /* backdrop: nothing until the picture is there, then it fades in with its gradient (the gradient over the plain
+     * page colour alone would show nothing on a solid background and darken a gradient one) */
+#ifdef SHRUG_DESKTOP
+    if (BACKDROP_H - off > 0 && channel_td_backdrop) {
+#else
+    if (BACKDROP_H - off > 0) {
+#endif
+        Rectf box = rectf(0, -off, BACKDROP_W, BACKDROP_H);
+        float live = preview_shown(s->gen);
+        int src;
+        const char *thumb = backdrop_thumb(c, &src);
+        char url[sizeof c->stream.thumb + 16];
+        url[0] = 0;
+        ImgReq rq;
+        memset(&rq, 0, sizeof rq);
+        if (thumb) {
+            item_pic_url(thumb, 800, 450, url, sizeof url);
+            backdrop_req(s, &rq);
+        }
+        int pic = url[0] && img_get(url, &rq).tex;
+        if (live > 0) gfx_punch(box);
+        if (pic && live < 1) img_draw(url, &rq, box, 0x00000000u, 1 - live);
+        if (pic || live > 0) backdrop_gradient(0, -off);
+#ifdef SHRUG_DESKTOP
+        td_metric("channel_backdrop", pic ? 1 : 0);
+#endif
+    }
 
     /* header */
     if (top + g.h > -dp(40)) {
@@ -910,8 +1003,8 @@ static void ch_draw(Screen *s)
             }
     }
 
-    /* rows: the LazyColumn ends at the padding (end 48 dp), so the rows are cut at x 1824 */
-    gfx_push_clip(rectf(0, 0, SCREEN_W - dp(48), SCREEN_H));
+    /* rows: cut at the screen edge (cardrow.c clips there), not at the LazyColumn's end padding (x 1824) like
+     * Android: a card cut by the screen says "more to the right" */
     for (int r = 0; r < ROWS; r++) {
         if (!row_visible(c, r)) continue;
         float y = row_y(c, r) - off;
@@ -921,7 +1014,6 @@ static void ch_draw(Screen *s)
         cr.pressed = c->area == FA_ROW && c->row == r && pressed;
         w_cardrow(c, &cr, y, c->area == FA_ROW && c->row == r);
     }
-    gfx_pop_clip();
     int kind;
     if (note_kind(c, &kind))
         w_status_note(fid(c, 2, 0), (NoteKind)kind, tr(S_channel_no_videos), PAD_L, row_y(c, ROWS) - off,
@@ -959,7 +1051,7 @@ void channel_route(const struct NavArg *a)
 #ifdef SHRUG_DESKTOP
 /* testdrive: channel_signed_in <0|1|auto> - stands in for acc_profile_loaded (replays run signed out);
  * channel_is <what> <value> - focus (button:<n>|row:<r>:<col>|retry), live, follows, favorite, rows (visible count),
- * row<r> (loaded count) */
+ * row<r> (loaded count), backdrop (none|live|opener|vod: the picture's source) */
 REGISTER_TD("channel_signed_in", td_channel_signed_in);
 int td_channel_signed_in(const char *args)
 {
@@ -980,6 +1072,30 @@ int td_channel_follows(const char *args)
     return 0;
 }
 
+/* channel_backdrop_draw <0|1>: draw the backdrop (default) or leave it out, to compare frame times in one run */
+REGISTER_TD("channel_backdrop_draw", td_channel_backdrop_draw);
+int td_channel_backdrop_draw(const char *args)
+{
+    channel_td_backdrop = args ? atoi(args) : 1;
+    app_dirty();
+    return 0;
+}
+
+/* channel_offline: the open page as if the live check had said "offline" (the backdrop then takes a recording) */
+REGISTER_TD("channel_offline", td_channel_offline);
+int td_channel_offline(const char *args)
+{
+    (void)args;
+    Screen *s = nav_find(&channel_def);
+    if (!s) { td_fail("channel_offline: no channel page"); return 1; }
+    Ch *c = s->st;
+    c->live = 0;
+    c->live_checked = 1;
+    c->live_ask = ~0u;            /* a live answer still on its way loses */
+    app_dirty();
+    return 0;
+}
+
 REGISTER_TD("channel_is", td_channel_is);
 int td_channel_is(const char *args)
 {
@@ -994,6 +1110,12 @@ int td_channel_is(const char *args)
     } else if (!strcmp(av[0], "live")) snprintf(got, sizeof got, "%d", c->live);
     else if (!strcmp(av[0], "follows")) snprintf(got, sizeof got, "%d", c->follows);
     else if (!strcmp(av[0], "favorite")) snprintf(got, sizeof got, "%d", c->favorite);
+    else if (!strcmp(av[0], "backdrop")) {
+        static const char *const names[] = { "none", "live", "opener", "vod" };
+        int src;
+        backdrop_thumb(c, &src);
+        snprintf(got, sizeof got, "%s", names[src]);
+    }
     else if (!strcmp(av[0], "rows")) {
         int n = 0;
         for (int r = 0; r < ROWS; r++) n += row_visible(c, r);

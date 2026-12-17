@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P22 (context menu). -->
+<resources>
+    <!-- entry of a recording card with a saved position: starts it at 0 instead of the saved position -->
+    <string name="webos_ctx_from_beginning">Play from the beginning</string>
+</resources>

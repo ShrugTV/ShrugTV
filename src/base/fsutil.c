@@ -75,7 +75,19 @@ char *fs_join(char *out, size_t n, const char *dir, const char *name)
     return out;
 }
 
+static FsHook fs_hook;
+void fs_set_hook(FsHook hook) { fs_hook = hook; }
+
+static int write_atomic(const char *path, const void *data, size_t n);
+
 int fs_write_atomic(const char *path, const void *data, size_t n)
+{
+    int r = write_atomic(path, data, n);
+    if (r == 0 && fs_hook) fs_hook(path, data, n, 0);
+    return r;
+}
+
+static int write_atomic(const char *path, const void *data, size_t n)
 {
     char tmp[1100];
     if (!path || snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return -1;
@@ -149,7 +161,9 @@ int fs_exists(const char *path) { return path && f_exists(path); }
 int fs_remove(const char *path)
 {
     if (!path) return -1;
-    return f_remove(path) == 0 || !f_exists(path) ? 0 : -1;
+    int r = f_remove(path) == 0 || !f_exists(path) ? 0 : -1;
+    if (r == 0 && fs_hook) fs_hook(path, NULL, 0, 1);
+    return r;
 }
 
 int fs_mkdirs(const char *dir)

@@ -1051,7 +1051,7 @@ static void sp_draw(Screen *s)
     gfx_tag(NULL);
 }
 
-/* Android: the activity's default window animation; the kernel does not animate TRANS_* yet */
+/* Android: the activity's default window animation; here the kernel's 160 ms page fade (scr.c) */
 const ScreenDef stats_def = {
     "stats", sizeof(Stats), SCR_OPAQUE | SCR_OK_ON_DOWN, TRANS_FADE, TRANS_FADE,
     sp_enter, NULL, NULL, NULL, sp_key, NULL, NULL, sp_draw, sp_event, NULL

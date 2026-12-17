@@ -259,7 +259,7 @@
     <string name="theme_text_scale">Text size</string>
     <string name="theme_text_scale_summary">All text of the app, on top of the size set on the device.</string>
     <string name="theme_animations">Animations</string>
-    <string name="theme_animations_summary">Off: no fading of pictures and of the splash screen.</string>
+    <string name="theme_animations_summary">Off: no fading of pictures, pages and the splash screen.</string>
     <string name="theme_reset">Reset everything to the skin</string>
     <string name="theme_reset_none">Nothing changed, everything comes from the skin</string>
     <string name="theme_from_skin">From the skin</string>

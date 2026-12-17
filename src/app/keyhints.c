@@ -1,0 +1,230 @@
+/* The key legend of the pages (keyhints.h): the long OK for the context menu is invisible
+ * otherwise. A strip of key chips at the top right, in the empty band above the page titles (y 24-68 on home,
+ * category, browse and channel: it covers no card and no hero text; at the bottom the next row is always cut there).
+ * Shown only while a card has the focus in this frame (cards.c card_focused_now), so the hero buttons and the page
+ * buttons get none. No network, no setting: the counter of long-OK menus lives in priv/hints.json and is read the
+ * first time the legend is due (1 s after the first page), not at start. */
+
+#include "keyhints.h"
+#include "app.h"
+#include "cards.h"
+#include "gfx.h"
+#include "jw.h"
+#include "model.h"
+#include "player.h"
+#include "scr.h"
+#include "sj.h"
+#include "store.h"
+#include "strings_ids.h"
+#include "text.h"
+#include "theme.h"
+#include "tr.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define DELAY_MS 1000        /* after the page came up or a fast scroll ended */
+#define FAST_MS 300          /* two arrow presses closer than this are a fast scroll */
+#define IN_MS 250
+#define OUT_MS 150
+#define PRIV_NAME "hints"
+
+static struct {
+    int loaded, opens;
+    unsigned page_gen;       /* the page on top when last looked, 0 = none of ours */
+    Uint32 ready_at;         /* the legend may show from then on */
+    Uint32 last_move;        /* last arrow press (KA_DOWN) */
+    int menu_pending;        /* a long OK on a page: count it when the context menu is on top next */
+    unsigned menu_ver;       /* nav_version() at that long OK */
+    int shown;               /* the target of the last frame */
+    Uint32 since;            /* when shown last changed */
+    float from;              /* the alpha at that moment */
+} kh;
+
+static int is_page(const Screen *t)
+{
+    if (!t || !t->def || !t->def->name) return 0;
+    const char *n = t->def->name;
+    return !strcmp(n, "home") || !strcmp(n, "category") || !strcmp(n, "channel");
+}
+
+static int top_is(const char *name)
+{
+    Screen *t = nav_top();
+    return t && t->def && t->def->name && !strcmp(t->def->name, name);
+}
+
+int keyhints_wanted(int opens, int page, int card, int mini, Uint32 now, Uint32 ready_at)
+{
+    return opens < KEYHINTS_MAX_OPENS && page && card && !mini && (Sint32)(now - ready_at) >= 0;
+}
+
+int keyhints_parse_opens(const char *json)
+{
+    if (!json) return 0;
+    Sj *o = sj_parse(json);
+    long long n = o ? sj_num(o, "menu_opens") : 0;
+    sj_free(o);
+    return n < 0 ? 0 : n > 1000 ? 1000 : (int)n;
+}
+
+static void load(void)
+{
+    char *json = NULL;
+    kh.loaded = 1;
+    if (priv_read(PRIV_NAME, &json) == 0) kh.opens = keyhints_parse_opens(json);
+    free(json);
+}
+
+static void save(void)
+{
+    JsonW w;
+    jw_init(&w, 0);
+    jw_obj(&w);
+    jw_kint(&w, "menu_opens", kh.opens);
+    jw_end(&w);
+    if (priv_write(PRIV_NAME, jw_cstr(&w)) != 0) fprintf(stderr, "keyhints: could not save the counter\n");
+    jw_free(&w);
+}
+
+static void hold_off(Uint32 now)
+{
+    kh.ready_at = now + DELAY_MS;
+    app_dirty_at(kh.ready_at);
+}
+
+void keyhints_key(const KeyEv *k)
+{
+    Uint32 now = app_now();
+    if (k->code == K_UP || k->code == K_DOWN || k->code == K_LEFT || k->code == K_RIGHT) {
+        if (k->act == KA_REPEAT || (k->act == KA_DOWN && kh.last_move && now - kh.last_move < FAST_MS)) hold_off(now);
+        if (k->act == KA_DOWN) kh.last_move = now;
+    } else if (k->code == K_OK && k->act == KA_LONG && is_page(nav_top())) {
+        kh.menu_pending = 1;
+        kh.menu_ver = nav_version();
+    }
+}
+
+int keyhints_tick(Uint32 now)
+{
+    if (kh.menu_pending && nav_version() != kh.menu_ver) {
+        kh.menu_pending = 0;
+        if (top_is("ctxmenu")) {
+            if (!kh.loaded) load();
+            if (kh.opens < KEYHINTS_MAX_OPENS) {
+                kh.opens++;
+                save();
+                fprintf(stderr, "keyhints: context menu by long OK %d/%d\n", kh.opens, KEYHINTS_MAX_OPENS);
+            }
+        }
+    }
+    Screen *t = nav_top();
+    unsigned g = is_page(t) ? t->gen : 0;
+    if (g != kh.page_gen) {
+        kh.page_gen = g;
+        if (g) hold_off(now);
+    }
+    if (g && !kh.loaded && (Sint32)(now - kh.ready_at) >= 0) load();
+    /* app_dirty_at keeps one deadline, the earliest, and forgets it once it fired: ask again until ours is due */
+    if (g && (Sint32)(kh.ready_at - now) > 0) app_dirty_at(kh.ready_at);
+    return 0;
+}
+
+static float alpha_at(Uint32 now)
+{
+    Uint32 dur = kh.shown ? IN_MS : OUT_MS;
+    float f = (float)(now - kh.since) / (float)dur;
+    if (f >= 1) return kh.shown ? 1.0f : 0.0f;
+    if (f < 0) f = 0;
+    if (kh.shown) return kh.from + (1 - kh.from) * (1 - (1 - f) * (1 - f));   /* decelerate */
+    return kh.from * (1 - f * f);                                            /* accelerate */
+}
+
+/* ---- drawing ---- */
+
+typedef struct { const char *cap; Argb dot; const char *label; } Chip;
+
+#define H 40.0f              /* strip height (20 dp) */
+#define TOP 26.0f            /* above every page title (category/browse 76, home hero line 72, channel 120) */
+#define RIGHT 96.0f          /* the right content edge of the pages (160 + 1664) */
+
+void keyhints_draw(void)
+{
+    Uint32 now = app_now();
+    Item it;
+    Screen *t = nav_top();
+    int page = kh.loaded && kh.page_gen && t && t->gen == kh.page_gen;
+    int card = page && card_focused_now(&it) && it.kind != IT_ACTION;
+    int want = keyhints_wanted(kh.opens, page, card, mini_on(), now, kh.ready_at);
+    if (want != kh.shown) {
+        kh.from = alpha_at(now);
+        kh.shown = want;
+        kh.since = now;
+    }
+    float a = alpha_at(now);
+    if (now - kh.since < (kh.shown ? IN_MS : OUT_MS)) app_animating();
+    if (a <= 0.003f) return;
+    if (!card) return;       /* fading out after the card lost the focus: nothing to describe any more */
+
+    int watch = it.kind == IT_STREAM || it.kind == IT_VOD || it.kind == IT_CLIP;
+    int fav = it.user_id[0] && it.kind != IT_GAME && it.kind != IT_CLIP;   /* colorkeys.c: red */
+    Chip c[5];
+    int n = 0;
+    c[n++] = (Chip){ tr(S_webos_keyhint_ok), 0, tr(watch ? S_webos_keyhint_watch : S_webos_keyhint_open) };
+    c[n++] = (Chip){ tr(S_webos_keyhint_ok), 0, tr(S_webos_keyhint_hold_menu) };
+#ifndef SHRUG_ANDROID
+    /* Android TV and Fire TV pass no colour keys to the app (pl_mini.c); red before yellow and blue as on the remote */
+    if (fav) c[n++] = (Chip){ NULL, 0xFFE91916u, tr(S_webos_keyhint_favorite) };
+    c[n++] = (Chip){ NULL, 0xFFF5C518u, tr(S_webos_keyhint_search) };
+    c[n++] = (Chip){ NULL, 0xFF3D8BFFu, tr(S_webos_keyhint_settings) };
+#else
+    (void)fav;
+#endif
+    TextStyle ls = text_style(11, FW_MEDIUM), ks = text_style(9, FW_SEMIBOLD);
+    ls.tracking = 0;
+    ks.tracking = 0;
+    float lh = text_line_height(&ls), kh_ = text_line_height(&ks);
+    float cap_h = kh_ + 4, pad = dp(10), gap = dp(14), lead_gap = dp(4), dot_r = 6;
+    float lw[5], lead[5], w = pad * 2;
+    for (int i = 0; i < n; i++) {
+        lw[i] = text_measure(c[i].label, &ls, NULL).w;
+        lead[i] = c[i].cap ? text_measure(c[i].cap, &ks, NULL).w + dp(10) : dot_r * 2;
+        w += lead[i] + lead_gap + lw[i] + (i ? gap : 0);
+    }
+    Rectf r = rectf(SCREEN_W - RIGHT - w, TOP, w, H);
+    gfx_tag("keyhints");
+    gfx_push_alpha(a);
+    gfx_rrect(r, H / 2, argb_fade(T.c.background, 0.88f));
+    float x = r.x + pad, cy = r.y + H / 2;
+    for (int i = 0; i < n; i++) {
+        if (i) x += gap;
+        if (c[i].cap) {
+            Rectf k = rectf(x, cy - cap_h / 2, lead[i], cap_h);
+            gfx_rrect_stroke(k, rad(4), 2, T.c.textMuted);
+            text_draw(c[i].cap, &ks, NULL, k.x + dp(5), k.y + 2, T.c.text);
+        } else {
+            gfx_circle(x + dot_r, cy, dot_r, c[i].dot);
+        }
+        x += lead[i] + lead_gap;
+        text_draw(c[i].label, &ls, NULL, x, cy - lh / 2, T.c.textMedium);
+        x += lw[i];
+    }
+    gfx_pop_alpha();
+    gfx_tag(NULL);
+}
+
+#ifdef SHRUG_DESKTOP
+int keyhints_dbg(char *out, size_t n)
+{
+    snprintf(out, n, "shown %d opens %d alpha %.2f", kh.shown, kh.opens, (double)alpha_at(app_now()));
+    return 0;
+}
+
+void keyhints_dbg_reset(int opens)
+{
+    kh.loaded = 1;
+    kh.opens = opens;
+    app_dirty();
+}
+#endif

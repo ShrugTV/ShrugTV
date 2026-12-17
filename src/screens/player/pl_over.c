@@ -74,10 +74,18 @@ static int setting_cap(void)
     return v == 2 ? 720 : v == 3 ? 480 : 1080;
 }
 
+int pl_quality_cap(void)
+{
+    if (pl.perr_cap) return pl.perr_cap;            /* lowered on the error card */
+    if (pl.q_cur >= 0 && pl.q_cur < pl.nq) return pl.q[pl.q_cur].height;
+    return setting_cap();
+}
+
 void pl_quality_select(int i)
 {
     pl_dismiss_overlay();   /* beforeSelect = dismissOverlay: all overlays close */
     if (i < 0 || i >= pl.nq) return;
+    pl.perr_cap = 0;
     if (pl.q[i].height == 0) {
         pl.q_cur = -1;
         media_set_quality(setting_cap());

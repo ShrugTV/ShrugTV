@@ -34,6 +34,9 @@ typedef struct HubState {
                                          live */
     long position_s, duration_s;      /* VOD/clip, -1 = null */
     char clip[128];                   /* clip slug, "" = null */
+    /* v1 append: why playback failed (playerr.h perr_name: "network", "geo", "offline", ...),
+       "" = nothing failed. Only MQTT's state carries it ("error", absent when ""); /api/state stays Android's */
+    char error[24];
 } HubState;
 
 void hub_publish(const HubState *s);  /* main thread; copies under a mutex; WS "state" debounced 300 ms */

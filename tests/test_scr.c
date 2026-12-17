@@ -3,12 +3,16 @@
  * Unit test of the screen stack and routes (src/app/scr.c, P00b): push/pop, unique gens and nav_alive, pause/resume
  * under opaque screens, key routing (modal, pass-unhandled), what ticks and what draws, results, close/replace/reset,
  * the job/image group drop on leave, routes (registered winner, "not ported yet", names) and a covering overlay
- * (nav_cover: frame 1 alone, then warm passes at most every 100 ms).
+ * (nav_cover: frame 1 alone, then warm passes at most every 100 ms) and the page transitions
+ * (snapshot before the change, fade over the new page, never with a video screen or the switch off).
  */
 #define SDL_MAIN_HANDLED   /* a plain main(), not SDL_main */
 #include "scr.h"
 #include "app.h"
 #include "reg.h"
+#include "anim.h"
+#include "gfx.h"
+#include "theme.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -33,9 +37,37 @@ void gfx_punch(Rectf r) { (void)r; punches++; }
 static int left_out, defers;         /* shapes the next deferring pass leaves out, passes begun */
 void gfx_defer_begin(int us) { (void)us; defers++; }
 int gfx_defer_end(void) { int n = left_out; left_out = 0; return n; }
-
-/* ---- a log of callbacks ---- */
 static char log_[2048];
+/* the snapshot of the page transitions (one cached layer): what was drawn into it, how often it was laid over a frame
+ * and with what alpha; snap_lost = another layer took its slot */
+Theme T;
+static int snap_ok = 1, snap_lost, snap_takes, snap_draws, animating, anim_on = 1;
+static unsigned snap_gen;
+static float snap_alpha;
+static int fake_layer;
+Layer *gfx_cached_layer(uint64_t key, int w, int h) { (void)key; (void)w; (void)h; return snap_ok ? (Layer *)&fake_layer : NULL; }
+int gfx_cached_begin(Layer *l, unsigned gen)
+{
+    if (!l) return 0;
+    if (!snap_lost && gen == snap_gen) return 0;
+    snap_lost = 0;
+    snap_gen = gen;
+    snap_takes++;
+    strcat(log_, "[snap ");
+    return 1;
+}
+void gfx_cached_end(void) { strcat(log_, "] "); }
+void gfx_cached_draw(Layer *l, Rectf r, float a) { (void)l; (void)r; snap_draws++; snap_alpha = a; }
+void gfx_cached_free(Layer *l) { (void)l; }
+float preview_shown(unsigned owner) { (void)owner; return 0; }
+void gfx_fill(Rectf r, Argb c) { (void)r; (void)c; }
+int anim_enabled(void) { return anim_on; }
+Uint64 SDL_GetPerformanceCounter(void) { return 0; }
+Uint64 SDL_GetPerformanceFrequency(void) { return 1000000; }
+float ease(Ease e, float t) { (void)e; return t; }
+void app_animating(void) { animating++; }
+
+/* ---- a log of callbacks (log_ above) ---- */
 static void L(const char *who, const char *what)
 {
     size_t n = strlen(log_);
@@ -64,6 +96,8 @@ DEF(over_def, "over", SCR_OVERLAY | SCR_PASS_UNHANDLED | SCR_SCRIM);
 DEF(modal_def, "modal", SCR_OVERLAY | SCR_MODAL);
 DEF(video_def, "video", SCR_OPAQUE | SCR_VIDEO | SCR_TICK_BELOW);
 DEF(notported_def, "notported", SCR_OPAQUE);
+static const ScreenDef fpage_def = { "fpage", sizeof(St), SCR_OPAQUE, TRANS_FADE, TRANS_FADE, s_enter, s_leave, s_pause,
+                                     s_resume, s_key, NULL, s_tick, s_draw, s_event, s_result };
 
 /* the generated route table: only NAV_HOME is registered */
 static int home_routed;
@@ -197,6 +231,90 @@ static void test_cover(void)
     fake_now = 1234;
 }
 
+/* page transitions */
+static void test_fade(void)
+{
+    nav_reset(&home_def, NULL);
+    log_[0] = 0;
+    snap_takes = snap_draws = animating = 0;
+    /* push of a fading page: the old page is drawn into the snapshot before the new one enters */
+    Screen *f = nav_push(&fpage_def, NULL);
+    LOGIS("[snap home.draw ] home.pause fpage.enter ");
+    CHECK(snap_takes == 1);
+    /* frame 0: the new page, then the snapshot over it, already one frame (16 of 160 ms) along */
+    nav_draw();
+    LOGIS("fpage.draw ");
+    CHECK(snap_draws == 1 && animating == 1 && snap_alpha > 0.89f && snap_alpha < 0.91f);
+    /* keys go to the new page at once */
+    KeyEv k;
+    memset(&k, 0, sizeof k);
+    k.code = K_LEFT;
+    nav_key(&k);
+    LOGIS("fpage.key ");
+    fake_now += 72;
+    nav_draw();
+    CHECK(snap_draws == 2 && snap_alpha > 0.44f && snap_alpha < 0.46f);
+    /* a second change while it runs keeps the snapshot and the clock */
+    nav_pop();
+    CHECK(snap_takes == 1);
+    log_[0] = 0;
+    fake_now += 72;
+    nav_draw();
+    LOGIS("home.draw ");
+    CHECK(snap_draws == 2 && animating == 2);   /* 160 ms over: no snapshot, no further frame */
+    /* pop of the fading page later: a fresh snapshot of it */
+    nav_push(&fpage_def, NULL);
+    nav_draw();
+    fake_now += 200;
+    nav_draw();
+    log_[0] = 0;
+    snap_takes = 0;
+    nav_pop();
+    LOGIS("[snap fpage.draw ] fpage.leave home.resume ");
+    CHECK(snap_takes == 1);
+    fake_now += 200;
+    nav_draw();
+    log_[0] = 0;
+    /* no fade: a TRANS_NONE page, the switch off, no render targets, a video screen before or after */
+    snap_takes = 0;
+    nav_push(&page_def, NULL);
+    nav_pop();
+    anim_on = 0;
+    nav_push(&fpage_def, NULL);
+    nav_pop();
+    anim_on = 1;
+    snap_ok = 0;
+    nav_push(&fpage_def, NULL);
+    nav_pop();
+    snap_ok = 1;
+    CHECK(snap_takes == 0);
+    nav_push(&video_def, NULL);
+    nav_push(&fpage_def, NULL);                 /* over the player */
+    nav_pop();                                  /* back to the player */
+    CHECK(snap_takes == 0);
+    nav_pop();
+    /* a player pushed while a fade runs ends it at once */
+    f = nav_push(&fpage_def, NULL);
+    CHECK(snap_takes == 1);
+    snap_draws = 0;
+    nav_push(&video_def, NULL);
+    nav_draw();
+    CHECK(snap_draws == 0);
+    (void)f;
+    /* another cached layer took the snapshot's slot: the fade ends instead of showing foreign content */
+    nav_reset(&home_def, NULL);
+    nav_push(&fpage_def, NULL);
+    snap_draws = 0;
+    snap_lost = 1;
+    log_[0] = 0;
+    nav_draw();
+    LOGIS("fpage.draw [snap ] ");
+    CHECK(snap_draws == 0);
+    nav_reset(&home_def, NULL);
+    log_[0] = 0;
+    fake_now = 1234;
+}
+
 int main(void)
 {
     KeyEv k;
@@ -291,6 +409,7 @@ int main(void)
 
     test_ok_on_down();
     test_cover();
+    test_fade();
 
     if (fails) { printf("test_scr: %d failure(s)\n", fails); return 1; }
     printf("test_scr: ok\n");

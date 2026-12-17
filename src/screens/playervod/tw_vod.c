@@ -1,11 +1,13 @@
 /*
  * Twitch requests of the VOD and clip player (P27; player_vod.md 2.4-2.7). Worker threads only (jobs.h): chapters
  * (GQL video.moments), the clip's source recording (GQL clip.video), the clip channel's live check (GQL
- * user.stream), the next-recording candidates (Helix videos) and the channel avatar of an item opened by id.
+ * user.stream), the next-recording candidates (Helix videos), the channel avatar of an item opened by id and the
+ * storyboards of the seek previews (GQL video.seekPreviewsURL, then the info file).
  * The GQL calls are anonymous with a 3000 ms timeout and raw query strings like GqlApi.postQuery.
  */
 #include "pv_int.h"
 
+#include "net.h"
 #include "sj.h"
 #include "store.h"
 #include "tapi.h"
@@ -147,5 +149,43 @@ int twv_avatar(const char *user_id, char *avatar, size_t n)
     int r = l.v[0].avatar[0] ? 0 : -1;
     if (!r) snprintf(avatar, n, "%s", l.v[0].avatar);
     items_free(&l);
+    return r;
+}
+
+/* The seek previews of a recording: GQL video.seekPreviewsURL names the info file of its
+ * storyboards, which is fetched and parsed here. 0 = sb is usable; info_url holds the file's URL (the sheets lie
+ * beside it). */
+int twv_storyboard(const char *video_id, char *info_url, size_t n, VodStoryboard *sb)
+{
+    memset(sb, 0, sizeof *sb);
+    if (n) info_url[0] = 0;
+    if (!digits_only(video_id) || strlen(video_id) > 20) return -1;
+    char body[160];
+    snprintf(body, sizeof body, "{\"query\":\"{ video(id: \\\"%s\\\") { seekPreviewsURL } }\"}", video_id);
+    TapiOpts o = gql_opts();
+    o.prio = NETP_VISIBLE;            /* the user is seeking and waits for the picture */
+    Sj *root = NULL;
+    tapi_gql(&o, body, &root);
+    const Sj *data = root ? sj_get(root, "data") : NULL;
+    const Sj *video = data && data->type == SJ_OBJ ? sj_get(data, "video") : NULL;
+    const char *url = video && video->type == SJ_OBJ ? sj_str(video, "seekPreviewsURL") : "";
+    int ok = !strncmp(url, "https://", 8) && strlen(url) < n;
+    if (ok) snprintf(info_url, n, "%s", url);
+    sj_free(root);
+    if (!ok) return -1;
+    NetOpts no;
+    memset(&no, 0, sizeof no);
+    no.prio = NETP_VISIBLE;
+    no.timeout_ms = 5000;
+    no.max_bytes = 64 * 1024;
+    Buf b;
+    memset(&b, 0, sizeof b);
+    int r = -1;
+    if (net_request_ex(info_url, &no, &b) == 0 && b.status == 200 && b.data) {
+        Sj *j = sj_parse(b.data);
+        r = vod_parse_storyboard(j, sb);
+        sj_free(j);
+    }
+    buf_free(&b);
     return r;
 }

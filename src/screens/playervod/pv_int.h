@@ -15,12 +15,15 @@
 
 typedef enum { PVS_BUFFERING, PVS_PLAYING, PVS_PAUSED, PVS_ENDED, PVS_ERROR } PvStatus;
 typedef enum { PVO_NONE, PVO_SPEED, PVO_CHAPTERS } PvOverlay;
+/* the seek previews' storyboard of the current recording */
+typedef enum { PVSB_IDLE, PVSB_LOADING, PVSB_READY, PVSB_NONE } PvSbState;
 
 #define PV_HUD_SEEK_MS 1200
 #define PV_HUD_NOTE_MS 2000
 #define PV_COUNTDOWN_S 15
 #define PV_NEXT_CLIP_MS 1200
 #define PV_SEEK_DEBOUNCE_MS 250
+#define PV_RESUME_NOTE_MS 3000    /* "Resumed at 1:23:45 · OK: from the beginning" */
 #define PV_END_RESTART_MS 10000   /* a saved position this close to the end starts the recording from the beginning */
 
 typedef struct {
@@ -50,6 +53,13 @@ typedef struct {
     /* the saved position may be the end: decided once the pipeline knows the length */
     int resume_check;
     long resume_pos;
+    /* the resume note: shown once when the resumed recording first plays; OK on the picture
+     * starts it from 0 while the note shows (any other HUD text ends the offer) */
+    int resume_note;              /* 1 = to show at the first picture */
+    Uint32 resume_offer;          /* app_now() until which OK means "from the beginning", 0 = no offer */
+    int ok_swallow;               /* the OK press that took the offer: its release is not the bar's */
+    long tl_end_min;              /* the end's wall-clock minute last drawn (a paused bar ticks with the clock) */
+    int preview_on;               /* the HUD shows a seek step: the seek preview may show with it */
     char hud[160];
     Uint32 hud_until;
     Tween hud_fade;
@@ -84,6 +94,7 @@ typedef struct {
     Tween title_fade;
     Uint32 last_back;
     int internal;                 /* a switch made by this mode: the clip queue stays */
+    int perr_cap;                 /* the height cap OK on the error card lowered to (0 none) */
 } Pv;
 
 extern Pv pv;
@@ -98,6 +109,10 @@ void pv_seek_relative(long delta_ms);
 void pv_jump_chapter(int dir);
 void pv_toggle_pause(void);
 void pv_save_progress(void);
+/* the error card: the cause's sentence id (-1 none), its hint, and OK's action */
+int  pv_cause_text(void);
+void pv_cause_hint(char *out, size_t n);
+void pv_card_ok(void);
 void pv_hud(const char *text, int ms);
 void pv_speed_open(void);
 void pv_chapters_open(void);
@@ -117,8 +132,18 @@ extern const char *const PV_SPEED_LABELS[6];
 void  pv_draw_overlays(void);
 float pv_timeline_height(void);
 void  pv_timeline_draw(Rectf area, int focused);
+int   pv_left_text(long pos, long dur, char *out, size_t n);   /* "-42:10 · ends at 23:15", 0 = none (a clip) */
 float pv_chapters_strip_x(int i);
 const VodChapter *pv_chapter_list(int *n);   /* the overlay's list: the other extension's, else the mode's */
+
+/* pv_preview.c: seek previews from the recording's storyboards */
+void      pv_preview_want(long target_ms);   /* a seek step: loads the storyboard (first time), then the tile's sheet */
+int       pv_preview_tick(void);             /* uploads one band of a decoded sheet; 1 = redraw */
+void      pv_preview_reset(void);            /* frees everything (another item, player closed) */
+int       pv_preview_size(float *w, float *h);   /* 0 = nothing to draw */
+void      pv_preview_draw(float x, float y, long target_ms);
+PvSbState pv_preview_state(void);
+int       pv_preview_sheets(void);           /* sheets uploaded */
 
 /* tw_vod.c (worker threads) */
 int twv_chapters(const char *video_id, VodChapter *out, int max);
@@ -127,5 +152,6 @@ int twv_video(const char *video_id, Item *out);   /* Helix videos?id=: 0 = fille
 int twv_user_live(const char *login);
 int twv_next_candidates(const char *video_id, char user_id[24], long long *pub_ms, ItemList *out);
 int twv_avatar(const char *user_id, char *avatar, size_t n);
+int twv_storyboard(const char *video_id, char *info_url, size_t n, VodStoryboard *sb);   /* 0 = usable */
 
 #endif

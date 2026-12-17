@@ -3,9 +3,9 @@
  * (layout L145-L181, CardRow L341-L360, NavBar/NavButton L363-L395), HomeCache.kt, HomeRowOrder.kt.
  *
  * Layout at 1920 x 1080: the hero (P21's screen "hero", hosted here) paints 0..680 and its info block; the row
- * list starts at y 524 and is clipped there (rows scrolled up vanish under that edge), content padding 12 / 240 px,
- * 44 px between rows; the icon bar (6 round buttons of 64 px, 20 px apart, x 32, centred: y 298..782) and the
- * monthly statistics card lie on top. Below the hero the page background.
+ * list starts at y 524 and is clipped there (rows scrolled up fade out on their way under that edge, row_alpha),
+ * content padding 12 / 240 px, 44 px between rows; the icon bar (6 round buttons of 64 px, 20 px apart, x 32,
+ * centred: y 298..782) and the monthly statistics card lie on top. Below the hero the page background.
  *
  * Focus zones: icon bar, hero, rows. Left anywhere that has nothing on its left goes to the bar's "Home"; Down from the
  * hero goes to the first row (its remembered card), Up from the first row to the hero; Right at a row's end stays;
@@ -39,6 +39,7 @@
 #include "strings_ids.h"
 #include "text.h"
 #include "theme.h"
+#include "toast.h"
 #include "tr.h"
 
 #include <SDL2/SDL.h>
@@ -52,6 +53,7 @@
 #define ROW_GAP 44.0f                     /* spacedBy(22.dp) */
 #define NET_COOLDOWN_MS 60000u            /* NETWORK_COOLDOWN_MS */
 #define BACK_GUARD_MS 1500u               /* PlayerExit.justLeft */
+#define EXIT_AGAIN_MS 2000u               /*: Back, Back leaves the app */
 #define STATS_SHOW_MS 15000u              /* StatsCardGate.SHOW_MS */
 #define NAV_N 7
 /* the hero's still picture as hero.c asks for it (HERO_W x HERO_H, no tick: the time key by URL); the preload must ask
@@ -98,6 +100,7 @@ typedef struct {
     /* misc */
     int active;
     Uint32 player_left_at;
+    Uint32 exit_armed;                    /* Back in the icon bar: a second one within EXIT_AGAIN_MS quits */
     HomeStatsCard stats;
     AppTimer stats_timer;
 } HomeSt;
@@ -106,6 +109,7 @@ static const ScreenDef *hero_def(const HomeSt *st) { return st->hero.def; }
 
 #ifdef SHRUG_DESKTOP
 int home_dbg_no_hero;                     /* testdrive "home_hero_draw 0": measure home's own frame time */
+float home_dbg_row_alpha[RK__N];          /* testdrive "home_row_alpha": each row's alpha last frame, -1 not drawn */
 #endif
 
 static void hero_ev(HomeSt *st, int ev, int a, const void *data)
@@ -910,12 +914,33 @@ static void none_key(HomeSt *st, const KeyEv *k)
     else { st->nav = NAV_HOME_I; set_zone(st, Z_NAV); }
 }
 
+/* Back walks up before it leaves: a lower row -> the first row -> the hero -> the icon bar;
+ * there it arms the exit with a hint, and a second Back within EXIT_AGAIN_MS quits */
+static void back_step(HomeSt *st)
+{
+    Uint32 now = app_now();
+    if (st->zone == Z_ROWS && st->n_vis > 0 && st->fkind != st->vis[0]) {
+        int k0 = st->vis[0];
+        focus_row(st, k0, st->col[k0]);
+        return;
+    }
+    if (st->zone == Z_ROWS && st->hero_focusable) { set_zone(st, Z_HERO); return; }
+    if (st->zone != Z_NAV) {
+        st->nav = NAV_HOME_I;
+        set_zone(st, Z_NAV);
+        return;
+    }
+    if (st->exit_armed && now - st->exit_armed < EXIT_AGAIN_MS) { app_quit(); return; }
+    st->exit_armed = now ? now : 1;
+    toast_hint(tr(S_webos_home_exit_again), (int)EXIT_AGAIN_MS);
+}
+
 static int hm_key(Screen *s, const KeyEv *k)
 {
     HomeSt *st = s->st;
     if (k->code == K_BACK) {
-        /* Back leaves the app at once; right after the player it was meant for the player (PlayerExit) */
-        if (k->act == KA_DOWN && !(st->player_left_at && app_now() - st->player_left_at < BACK_GUARD_MS)) app_quit();
+        /* right after the player it was meant for the player (PlayerExit) */
+        if (k->act == KA_DOWN && !(st->player_left_at && app_now() - st->player_left_at < BACK_GUARD_MS)) back_step(st);
         return 1;
     }
     switch (st->zone) {
@@ -1021,6 +1046,21 @@ static int hm_tick(Screen *s, Uint32 now)
     return r;
 }
 
+/* A row scrolled up under the list's top edge: at rest only its picture edges and name lines
+ * stuck out over the hero (the 76 px left of the row above the focused one), which looked like a drawing error. It
+ * fades out over the whole way up, by the height still showing: whole while its top is at the edge, gone at
+ * ROW_FADE_GONE px (above that rest), so it goes and comes with the scroll and never pops. Per primitive alpha
+ * (gfx_push_alpha): no layer, no target switch; a row that is gone costs nothing. */
+#define ROW_FADE_GONE 110.0f
+
+static float row_alpha(float y, float h)
+{
+    if (y >= LIST_TOP || h <= ROW_FADE_GONE) return 1;
+    float shown = y + h - LIST_TOP;
+    if (shown <= ROW_FADE_GONE) return 0;
+    return (shown - ROW_FADE_GONE) / (h - ROW_FADE_GONE);
+}
+
 static void hm_draw(Screen *s)
 {
     HomeSt *st = s->st;
@@ -1034,6 +1074,9 @@ static void hm_draw(Screen *s)
     float ys[RK__N], hs[RK__N];
     layout(st, ys, hs);
     float top = LIST_TOP - scroller_offset(&st->vert);
+#ifdef SHRUG_DESKTOP
+    for (int k = 0; k < RK__N; k++) home_dbg_row_alpha[k] = -1;
+#endif
     gfx_push_clip(rectf(0, LIST_TOP, SCREEN_W, SCREEN_H - LIST_TOP));
     for (int i = 0; i < st->n_vis; i++) {
         float y = top + ys[i];
@@ -1047,10 +1090,17 @@ static void hm_draw(Screen *s)
             break;
         }
         if (y + hs[i] < LIST_TOP - dp(30)) continue;
+        float a = row_alpha(y, hs[i]);
         int k = st->vis[i];
+#ifdef SHRUG_DESKTOP
+        home_dbg_row_alpha[k] = a;
+#endif
+        if (a <= 0) continue;
         CardRow cr;
         make_row(st, k, &cr);
+        if (a < 1) gfx_push_alpha(a);
         w_cardrow(st, &cr, y, st->zone == Z_ROWS && st->fkind == k);
+        if (a < 1) gfx_pop_alpha();
     }
     gfx_pop_clip();
     bar_draw(st);

@@ -32,9 +32,10 @@ void  spring_to(Spring *s, float target, float stiffness);
 float spring_value(Spring *s);                                /* integrates to app_now(); settles within 0.5 */
 int   spring_done(const Spring *s);
 
-/* T.s.animations (pref_theme_animations). It gates exactly what Android gates: the picture cross-fade
- * (NetImage.kt) and the start splash (StartSplash.kt); those callers check it themselves. Tweens, springs, focus
- * and overlay fades keep animating when it is off (decision (b) of 2026-12-01, cr_P08.md 3). */
+/* T.s.animations (pref_theme_animations). It gates what Android gates, the picture cross-fade (NetImage.kt) and the
+ * start splash (StartSplash.kt), plus the page transitions of the screen stack (scr.c); those
+ * callers check it themselves. Tweens, springs, focus and overlay fades keep animating when it is off (decision (b) of
+ * 2026-12-01, cr_P08.md 3). */
 int   anim_enabled(void);
 int   anim_active(void);          /* app.c: anything read this frame still running */
 

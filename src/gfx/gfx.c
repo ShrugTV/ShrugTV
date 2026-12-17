@@ -625,6 +625,13 @@ static void layers_trim(void)
     }
 }
 
+void gfx_cached_free(Layer *l)
+{
+    if (!l || !l->tex || l == cdraw.l) return;
+    free_target(l->tex, l->w, l->h);
+    memset(l, 0, sizeof *l);
+}
+
 Layer *gfx_cached_layer(uint64_t key, int w, int h)
 {
     ASSERT_MAIN();

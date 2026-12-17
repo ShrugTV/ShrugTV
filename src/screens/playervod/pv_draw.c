@@ -2,16 +2,20 @@
  * Drawing of the VOD and clip mode (P27; player_vod.md 3.1.1-3.6): the timeline row of the control bar
  * (VodProgressBar), the centre column with the seek HUD and the status card (PlayerSeekHud, PlayerStatusCard), the
  * speed menu (PlayerSpeedOverlay), the chapters overlay (PlayerChaptersOverlay) and the clip title plate
- * (PlayerClipTitle). Nothing here changes state or rasterises: text and shapes come from their caches.
+ * (PlayerClipTitle); the seek preview (pv_preview.c) is placed here. Nothing here changes state or rasterises: text
+ * and shapes come from their caches.
  */
 #include "pv_int.h"
 
 #include "app.h"
+#include "clock.h"
 #include "gfx.h"
 #include "icons.h"
 #include "icons_ids.h"
 #include "img.h"
 #include "media.h"
+#include "prefs.h"
+#include "prefs_ids.h"
 #include "strings_ids.h"
 #include "text.h"
 #include "theme.h"
@@ -19,6 +23,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 /* ---- timeline (3.1.1) ---- */
 
@@ -28,6 +33,21 @@ float pv_timeline_height(void)
 {
     TextStyle ts = time_style();
     return text_line_height(&ts) + dp(6) + dp(20);
+}
+
+/* the remaining time at the current speed and the clock time the recording ends, "-42:10 · ends at 23:15"
+ *; 0 = none (a clip, an unknown length) */
+int pv_left_text(long pos, long dur, char *out, size_t n)
+{
+    long left = pv.clip ? -1 : vod_left_ms(pos, dur, pv.rate);
+    if (left < 0) return 0;
+    char l[24], at[24];
+    vod_format_time(left, l, sizeof l);
+    struct tm tm;
+    local_time(wall_ms() + left, &tm);
+    vod_clock_hm(tm.tm_hour, tm.tm_min, pref_str(PREF_pref_clock_time_format), at, sizeof at);
+    TRF(out, n, S_webos_vod_left_ends, TA_S(l), TA_S(at));
+    return 1;
 }
 
 void pv_timeline_draw(Rectf area, int focused)
@@ -42,10 +62,18 @@ void pv_timeline_draw(Rectf area, int focused)
     TextMetrics mp = text_draw(p, &ts, NULL, area.x, area.y, TV.c.text);
     TextMetrics md = text_measure(d, &ts, NULL);
     text_draw(d, &ts, NULL, area.x + area.w - md.w, area.y, TV.c.textMuted);
+    float right = area.x + area.w - md.w;          /* left edge of the texts at the right end */
+    char info[96];
+    if (pv_left_text(pos, dur, info, sizeof info)) {
+        /* a recording: "-42:10 · ends at 23:15" left of the length */
+        TextMetrics mi = text_measure(info, &cs, NULL);
+        right -= dp(24) + mi.w;
+        text_draw(info, &cs, NULL, right, area.y, TV.c.textMedium);
+    }
     int ci = pv.nch ? chapter_index_at(pv.ch, pv.nch, pos) : -1;
     if (ci >= 0) {
-        /* the current chapter's name, centred in the room between the two times with 16 dp on each side */
-        float l = area.x + mp.w + dp(16), r = area.x + area.w - md.w - dp(16);
+        /* the current chapter's name, centred in the room between the times with 16 dp on each side */
+        float l = area.x + mp.w + dp(16), r = right - dp(16);
         if (r > l) {
             TextBox b = { r - l, 1, TXT_CENTER };
             text_draw(pv.ch[ci].name, &cs, &b, l, area.y, focused ? TV.c.focus : TV.c.textMedium);
@@ -79,6 +107,14 @@ void pv_timeline_draw(Rectf area, int focused)
     float hx = played < r ? r : played > w - r ? w - r : played;
     gfx_circle(area.x + hx, cy, r, 0xFFFFFFFF);
     if (focused) gfx_circle_stroke(area.x + hx, cy, r, dp(2), TV.c.focus);
+    /* the seek preview above the playhead, kept inside the row's width */
+    float pw, ph;
+    if (pv_preview_size(&pw, &ph)) {
+        float px = area.x + hx - pw / 2;
+        if (px < area.x) px = area.x;
+        if (px + pw > area.x + area.w) px = area.x + area.w - pw;
+        pv_preview_draw(px, area.y - dp(12) - ph, pos);
+    }
 }
 
 /* ---- centre column: seek HUD and status card (3.2, 3.3) ---- */
@@ -89,17 +125,25 @@ static void centre_column(Rectf va)
     int card = pv_card_shown();
     TextStyle hs = text_style(24, FW_BOLD);
     int hud = hud_a > 0.001f && pv.hud[0];
+    float pw = 0, ph = 0;
+    int bar_tl = player_bar_open() && pv.tl_dur > 0;
+    /* the seek preview: above the playhead while the bar is open, where it stands in place of
+     * the HUD box (it names the target too and would cover the box); above the HUD while the bar is closed */
+    int prev = hud && pv_preview_size(&pw, &ph);
+    if (prev && bar_tl) hud = prev = 0;
     TextMetrics mh = hud ? text_measure(pv.hud, &hs, NULL) : (TextMetrics){ 0 };
     float hud_w = mh.w + dp(48), hud_h = mh.h + dp(24);
-    char title[160] = "", next[400] = "", hint[160] = "";
+    char title[160] = "", next[400] = "", hint[160] = "", cause[200] = "";
     const char *game = "";
     TextStyle ts = text_style(20, FW_BOLD), ns = text_style(16, FW_SEMIBOLD), gs = text_style(14, FW_REGULAR);
     TextBox nb = { dp(640), 2, TXT_CENTER };
-    TextMetrics mt = { 0 }, mn = { 0 }, mg = { 0 }, mi = { 0 };
+    TextMetrics mt = { 0 }, mn = { 0 }, mg = { 0 }, mi = { 0 }, mc = { 0 };
     float card_w = 0, card_h = 0;
     int sugg = card && pv.sugg_state == 2 && pv.status == PVS_ENDED;
     if (card) {
         snprintf(title, sizeof title, "%s", tr(pv.status == PVS_ERROR ? S_player_playback_error : S_player_vod_ended));
+        int cause_id = pv_cause_text();      /* why it failed */
+        if (cause_id >= 0) snprintf(cause, sizeof cause, "%s", tr(cause_id));
         if (sugg) {
             /* a recording is named by its title, else its channel */
             const char *nm = pv.sugg.title[0] ? pv.sugg.title : pv.sugg.name[0] ? pv.sugg.name : pv.sugg.login;
@@ -108,21 +152,30 @@ static void centre_column(Rectf va)
             TRF(next, sizeof next, S_player_next_channel, TA_S(nm), TA_D(left));
             game = pv.sugg.game;
         }
-        snprintf(hint, sizeof hint, "%s", tr(sugg ? S_player_next_hint : S_player_status_hint));
+        if (sugg) snprintf(hint, sizeof hint, "%s", tr(S_player_next_hint));
+        else if (pv.status == PVS_ERROR) pv_cause_hint(hint, sizeof hint);
+        else snprintf(hint, sizeof hint, "%s", tr(S_player_status_hint));
         mt = text_measure(title, &ts, NULL);
+        if (cause[0]) mc = text_measure(cause, &ns, &nb);
         if (next[0]) mn = text_measure(next, &ns, &nb);
         if (game[0]) mg = text_measure(game, &gs, NULL);
         mi = text_measure(hint, &gs, NULL);
         float cw = mt.w;
+        if (mc.w > cw) cw = mc.w;
         if (mn.w > cw) cw = mn.w;
         if (mg.w > cw) cw = mg.w;
         if (mi.w > cw) cw = mi.w;
         card_w = cw + dp(64);
-        card_h = dp(40) + mt.h + (next[0] ? dp(10) + mn.h : 0) + (game[0] ? mg.h : 0) + dp(8) + mi.h;
+        card_h = dp(40) + mt.h + (cause[0] ? dp(6) + mc.h : 0) + (next[0] ? dp(10) + mn.h : 0) + (game[0] ? mg.h : 0) +
+                 dp(8) + mi.h;
     }
     if (!hud && !card) return;
-    float total = (hud ? hud_h : 0) + (card ? card_h : 0) + (hud && card ? dp(12) : 0);
+    float total = (prev ? ph + dp(12) : 0) + (hud ? hud_h : 0) + (card ? card_h : 0) + (hud && card ? dp(12) : 0);
     float y = va.y + (va.h - total) / 2, cx = va.x + va.w / 2;
+    if (prev) {
+        pv_preview_draw(cx - pw / 2, y, pv.seek_target);
+        y += ph + dp(12);
+    }
     if (hud) {
         gfx_push_alpha(hud_a);
         Rectf r = rectf(cx - hud_w / 2, y, hud_w, hud_h);
@@ -139,6 +192,11 @@ static void centre_column(Rectf va)
         float ty = r.y + dp(20);
         text_draw(title, &ts, NULL, cx - mt.w / 2, ty, 0xFFFFFFFF);
         ty += mt.h;
+        if (cause[0]) {
+            ty += dp(6);
+            text_draw(cause, &ns, &nb, cx - dp(320), ty, glass(0.85f));
+            ty += mc.h;
+        }
         if (next[0]) {
             ty += dp(10);
             text_draw(next, &ns, &nb, cx - dp(320), ty, 0xFFFFFFFF);

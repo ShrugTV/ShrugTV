@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">保存在此设备上的内容</string>
     <string name="info_privacy_device">你的 Twitch 登录信息(访问令牌)、设置、收藏、视频观看进度、观看统计(你看了哪些频道、何时看、看了多久;保留 25 个月,存放在不属于备份的数据库中,可在统计页面删除)以及本地错误日志。这些内容都不会离开设备。退出登录会移除登录信息;在系统设置中清除应用数据会移除全部内容。</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">直播、视频、聊天、频道数据、登录和实时事件直接来自 Twitch Interactive, Inc.(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net)。Twitch 按其自身的隐私政策(twitch.tv/p/legal/privacy-notice)处理这些数据。法律依据:GDPR 第 6 条第 1 款 (b) 项,即你所请求的 Twitch 使用。</string>
+    <string name="info_privacy_twitch">直播、视频、聊天、频道数据、登录和实时事件直接来自 Twitch Interactive, Inc.(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net;录像及其拖动预览来自 Twitch 指定的 cloudfront.net 上的视频服务器)。Twitch 按其自身的隐私政策(twitch.tv/p/legal/privacy-notice)处理这些数据。法律依据:GDPR 第 6 条第 1 款 (b) 项,即你所请求的 Twitch 使用。</string>
     <string name="info_privacy_h_emotes">表情服务</string>
     <string name="info_privacy_emotes">为了在聊天中显示第三方表情,应用会从 BetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)和 7TV(7tv.io、cdn.7tv.app、events.7tv.io)加载表情列表和图片。它们会得知你正在观看哪个频道。法律依据:GDPR 第 6 条第 1 款 (f) 项,即像在 Twitch 上一样显示聊天。</string>
     <string name="info_privacy_h_optional">其他服务</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">文字大小</string>
     <string name="theme_text_scale_summary">应用中的所有文字,在设备所设大小的基础上调整。</string>
     <string name="theme_animations">动画</string>
-    <string name="theme_animations_summary">关闭:图片和启动画面不再淡入淡出。</string>
+    <string name="theme_animations_summary">关闭:图片、页面和启动画面不再淡入淡出。</string>
     <string name="theme_reset">全部恢复为主题设置</string>
     <string name="theme_reset_none">没有更改,一切均来自主题</string>
     <string name="theme_from_skin">来自主题</string>

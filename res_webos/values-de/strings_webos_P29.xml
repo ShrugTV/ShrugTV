@@ -3,4 +3,51 @@
 <resources>
     <!-- the same paragraph of the public edition -->
     <string name="webos_info_about_public">Ein inoffizieller Twitch-Client für LG webOS, Android TV und Fire TV: Live-Streams, Videos, Chat und Kanäle, bedienbar mit der Fernbedienung.</string>
+    <string name="webos_info_privacy_h_mirror">Kopie auf dem Fernseher (LG)</string>
+    <string name="webos_info_privacy_mirror">Auf LG legt die App diese Daten (Einstellungen, Favoriten, Wiedergabestand, Statistik, gesehene Clips, die Home-Assistant-Verbindung und die Anmeldung) zusätzlich im Ordner /media/developer/shrugtv-data ab, damit ein versehentliches Deinstallieren nichts kostet: Eine neue Installation übernimmt sie beim ersten Start. Die Kopie bleibt nach dem Deinstallieren auf dem Fernseher; wer alles entfernen will, löscht auch diesen Ordner (zum Beispiel per SSH über den Homebrew Channel).</string>
+    <!-- die Tour beim ersten Start und die Karte „Neu“ (src/screens/tour) -->
+    <string name="webos_tour_counter">%1$d von %2$d</string>
+    <string name="webos_tour_next">Weiter</string>
+    <string name="webos_tour_back">Zurück</string>
+    <string name="webos_tour_done">Los geht\'s</string>
+    <string name="webos_tour_skip_hint">Zurück-Taste: Tour überspringen</string>
+    <string name="webos_tour_key_ok_label">OK</string>
+    <string name="webos_tour_remote_title">Willkommen bei ShrugTV</string>
+    <string name="webos_tour_remote_intro">Ein paar kurze Karten dazu, wie die Fernbedienung hier funktioniert.</string>
+    <string name="webos_tour_key_arrows">Zwischen Karten, Reihen und der Seitenleiste wechseln</string>
+    <string name="webos_tour_key_ok">Die markierte Karte oder Schaltfläche öffnen</string>
+    <string name="webos_tour_key_ok_hold">OK gedrückt halten: mehr zur markierten Karte, etwa Kanalseite, Verlauf oder ausblenden</string>
+    <string name="webos_tour_key_back">Einen Schritt zurück</string>
+    <string name="webos_tour_player_title">Im Player</string>
+    <string name="webos_tour_player_intro">Während ein Live-Stream läuft:</string>
+    <string name="webos_tour_key_zap">Links und rechts: der vorige oder nächste Kanal der Reihe, aus der du kommst</string>
+    <string name="webos_tour_key_switcher">Oben: der Kanalumschalter mit deinen Listen</string>
+    <string name="webos_tour_key_bar">Unten oder OK: die Bedienleiste</string>
+    <string name="webos_tour_key_chat">Blau: Chat ein oder aus</string>
+    <string name="webos_tour_colours_title">Die Farbtasten</string>
+    <string name="webos_tour_colours_intro">Auf der LG-Fernbedienung. Android TV und Fire TV geben sie nicht an die App weiter.</string>
+    <string name="webos_tour_key_red">Auf den Seiten: den markierten Kanal zu den Favoriten oder wieder heraus</string>
+    <string name="webos_tour_key_yellow">Auf den Seiten: Suche. Im Player: nur Ton</string>
+    <string name="webos_tour_key_blue">Auf den Seiten: Einstellungen. Im Player: Chat</string>
+    <string name="webos_tour_key_green">Im Player: in den Mini-Player und zurück</string>
+    <string name="webos_tour_mini_title">Der Mini-Player</string>
+    <string name="webos_tour_mini_intro">Ein Live-Stream kann in einem kleinen Fenster weiterlaufen, während du dich in der App umsiehst.</string>
+    <string name="webos_tour_key_mini_back">Zurück in einem Live-Stream fragt, ob er in der Ecke weiterlaufen soll; OK sagt ja</string>
+    <string name="webos_tour_key_mini_play">Play oder die Karte des Kanals: zurück ins Vollbild</string>
+    <string name="webos_tour_key_mini_close">Rot oder Zurück auf der Startseite: das Fenster schließen</string>
+    <string name="webos_tour_phone_title">Dein Handy als Fernbedienung</string>
+    <string name="webos_tour_phone_intro">Ohne App: Das Handy öffnet eine Seite, die der Fernseher im selben WLAN anbietet.</string>
+    <string name="webos_tour_phone_step1">Einstellungen → Verbindungen → %1$s: „%2$s“ einschalten</string>
+    <string name="webos_tour_phone_step1b">Dann „%1$s“</string>
+    <string name="webos_tour_phone_step2">Den QR-Code mit der Kamera des Handys scannen</string>
+    <string name="webos_tour_phone_step3">Jetzt zeigt das Handy, was läuft, steuert den Fernseher und tippt Suchbegriffe und Chatnachrichten</string>
+    <string name="webos_tour_done_title">Alles bereit</string>
+    <string name="webos_tour_done_intro">Viel Spaß beim Zuschauen.</string>
+    <string name="webos_tour_done_sign_in">Noch nicht angemeldet? „%1$s“ oben auf der Startseite verbindet dein Twitch-Konto.</string>
+    <string name="webos_tour_done_again">Diese Tour noch einmal: Einstellungen → %1$s → %2$s</string>
+    <string name="webos_tour_again_title">Tour</string>
+    <string name="webos_tour_again_text">OK zeigt die kurze Tour noch einmal: Fernbedienung, Player, Mini-Player, Handy und, wo die Fernbedienung sie hat, die Farbtasten.</string>
+    <string name="webos_whatsnew_title">Neu in Version %1$s</string>
+    <string name="webos_whatsnew_close">Schließen</string>
+    <string name="webos_whatsnew_all">Alle Änderungen</string>
 </resources>

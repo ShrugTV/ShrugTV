@@ -1,10 +1,12 @@
 /* The colour keys of the remote on the pages (the author's choice of 2026-12-15), the same on every
  * page: yellow opens the search, blue the settings, red toggles the favourite of the focused card. The player keeps its
- * own (yellow sound only, blue chat; pl_mini.c: green mini player); the mini player takes red and green first. */
+ * own (yellow sound only, blue chat; pl_mini.c: green mini player); the mini player takes red and green first. Over the
+ * tour and the "What's new" card (src/screens/tour) they do nothing: the page below is not the one in front. */
 
 #include "player.h"
 #include "app.h"
 #include "cards.h"
+#include "keyhints.h"
 #include "keys.h"
 #include "model.h"
 #include "scr.h"
@@ -24,9 +26,11 @@ static int top_is(const char *name)
 
 int colorkey(const KeyEv *k)
 {
+    keyhints_key(k);                      /* sees every key the mini player leaves: fast scrolls, long OK (#606) */
     if (k->code != K_RED && k->code != K_YELLOW && k->code != K_BLUE) return 0;
     if (top_is("player") || nav_depth() == 0) return 0;   /* pages opened over the player take them too */
     if (top_is("login") || top_is("splash")) return 0;
+    if (top_is("tour") || top_is("whatsnew")) return 1;   /* the tour and the news card over home: no page action */
     if (k->act != KA_DOWN) return 1;
     switch (k->code) {
     case K_YELLOW:

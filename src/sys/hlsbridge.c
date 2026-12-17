@@ -1,5 +1,6 @@
 #include "hlsbridge.h"
 #include "net.h"
+#include "playerr.h"
 #include "playlist.h"
 #include "quality.h"
 
@@ -1492,14 +1493,17 @@ static int resolve_live(const char *master_url, char *out, int n, int ahead, int
     int top = 0;
     if (m.status != 200 || best_variant(m.data, master_url, variant_url, sizeof variant_url, &top) != 0) {
         long st = m.status;
-        buf_free(&m);
         /* usher refused: 404 = the channel is offline or unknown, 401/403 = the token. Returned
          * as -status, so media_prepare hands no URL on: the TV loaded the master itself, got the same 404 (40404) and
-         * the start path retried twice, 7.4 s to the message (C3, 2026-12-11) */
+         * the start path retried twice, 7.4 s to the message (C3, 2026-12-11). out gets usher's error_code
+         * (content_geoblocked, ...), the error card's cause */
         if (st >= 400 && st < 600) {
-            fprintf(stderr, "bridge %d: master HTTP %ld\n", slot, st);
+            perr_usher_code(m.data, out, (size_t)n);
+            fprintf(stderr, "bridge %d: master HTTP %ld %s\n", slot, st, out);
+            buf_free(&m);
             return -(int)st;
         }
+        buf_free(&m);
         return -1;
     }
     BridgeMasterHook mh = master_hook;
@@ -1714,6 +1718,15 @@ int bridge_resolve_vod(const char *master_url, char *out, int n, long start_ms, 
     Buf m;
     fetch(master_url, &m);
     long t_master = mono_ms() - t0;
+    if (m.status >= 400 && m.status < 500) {
+        /* usher refused the recording (404 gone; 403 subscribers only, restricted): -status, its error_code in out
+         * */
+        long st = m.status;
+        perr_usher_code(m.data, out, (size_t)n);
+        fprintf(stderr, "bridge %d: recording master HTTP %ld %s\n", slot, st, out);
+        buf_free(&m);
+        return -(int)st;
+    }
     if (m.status != 200 || !m.data) { buf_free(&m); return -1; }
     char url[4400];
     int top = 0;

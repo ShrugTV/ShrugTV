@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P27 (VOD and clip player mode). -->
+<resources>
+    <!-- timeline of a recording, before the length: time left at the current speed and the clock time it ends -->
+    <string name="webos_vod_left_ends">−%1$s · ends at %2$s</string>
+    <!-- centre note when a recording continues at its saved position; OK starts it from 0 -->
+    <string name="webos_vod_resumed">Resumed at %1$s · OK: from the beginning</string>
+</resources>

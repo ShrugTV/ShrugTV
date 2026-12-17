@@ -7,6 +7,8 @@
  *   home_duration_is <seconds> "<text>"                              formatDuration of the statistics card
  *   home_hero_draw <0|1>                                             0 = skip the hosted hero's draw (home's own
  *                                                                    frame time; the hero is P21's)
+ *   home_row_alpha <row-id> <op> <v>                                 the row's alpha in the last frame (row_alpha;
+ *                                                                    -1 = not drawn at all), op < <= = >= >
  *   home_perf [mark]                                                 mark: remember the PerfStats counters; without:
  *                                                                    log what rose since the mark (the work of a key)
  */
@@ -16,6 +18,7 @@
 #include "reg.h"
 #include "testdrive.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,6 +84,26 @@ int td_home_duration_is(const char *args)
 #endif
 
 #ifdef SHRUG_DESKTOP
+extern float home_dbg_row_alpha[RK__N];
+
+REGISTER_TD("home_row_alpha", td_home_row_alpha);
+int td_home_row_alpha(const char *args)
+{
+    char *argv[3], buf[128];
+    if (td_args(args, argv, 3, buf, sizeof buf) != 3) { td_fail("home_row_alpha <row-id> <op> <v>"); return 0; }
+    int k = 0;
+    while (k < RK__N && strcmp(home_row_kind(k)->id, argv[0])) k++;
+    if (k == RK__N) { td_fail("home_row_alpha: no row %s", argv[0]); return 0; }
+    float a = home_dbg_row_alpha[k], v = (float)atof(argv[2]);
+    const char *op = argv[1];
+    int ok = !strcmp(op, "<") ? a < v : !strcmp(op, "<=") ? a <= v + 0.001f : !strcmp(op, "=") ? fabsf(a - v) < 0.01f
+           : !strcmp(op, ">=") ? a >= v - 0.001f : !strcmp(op, ">") ? a > v : -1;
+    if (ok < 0) { td_fail("home_row_alpha: op %s", op); return 0; }
+    if (ok) td_log("home row %s alpha %.3f", argv[0], a);
+    else td_fail("home row %s alpha %.3f, expected %s %s", argv[0], a, op, argv[2]);
+    return 0;
+}
+
 REGISTER_TD("home_hero_draw", td_home_hero_draw);
 int td_home_hero_draw(const char *args)
 {

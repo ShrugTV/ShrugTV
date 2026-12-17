@@ -16,6 +16,7 @@
 #include "clock.h"
 #include "health.h"
 #include "net.h"
+#include "playerr.h"
 #include "playlist.h"
 #include "quality.h"
 
@@ -120,7 +121,10 @@ static int check(void *arg)
                 buf_free(&v);
             }
         } else {
-            snprintf(msg, sizeof msg, "usher HTTP %ld", b.status);
+            /* usher's error_code of a refusal goes on, like the TV's bridge */
+            char code[48] = "";
+            if (b.status >= 400) perr_usher_code(b.data, code, sizeof code);
+            snprintf(msg, sizeof msg, "usher HTTP %ld%s%s", b.status, code[0] ? " " : "", code);
         }
         free(q);
         buf_free(&b);

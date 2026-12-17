@@ -341,7 +341,13 @@ static bool on_event(LSHandle *h, LSMessage *msg, void *ctx)
         rate = 1.0f;
         fprintf(stderr, "media: the TV refuses another speed for this stream\n");
     } else if (error) {
-        fail("playback error");
+        /* the pipeline's code and text go into the failure text, playerr.c reads the cause from it
+         *; the C3's codes and texts are not catalogued yet */
+        Sj *e = o ? sj_get(o, "error") : NULL;
+        char why[160];
+        snprintf(why, sizeof why, "playback error %lld %.100s", e ? sj_ll(e, "errorCode", 0) : 0LL,
+                 e ? sj_str(e, "errorText") : "");
+        fail(why);
     } else if (ended && (is_live || vod_bridge) && bridge_slot >= 0 && bridge__live_streaming(bridge_slot)) {
         /* The C3 reports endOfStream for the bridge's endless live.mp4 while the bridge still sends and the buffer
          * keeps growing (seen 1.5 to 3 s after a neighbour prefetch, 2026-12-08): no end, the stream plays on
@@ -504,13 +510,20 @@ static void load(const char *hls_url, long start_ms)
     call("load", payload, on_loaded, (void *)(uintptr_t)generation);
 }
 
-/* A master playlist usher refused (bridge_resolve returns -status) gives no URL but "!http <status>":
+/* A master playlist usher refused (bridge_resolve returns -status) gives no URL but
+ * "!http <status> [<usher's error_code>]":
  * nothing to load, playstart.c reads the status (404 offline: the message at once; 401/403: once more with a new token).
  * Any other failure hands the master itself to the TV, as before. */
 void media_prepare(const char *master_url, char *out, int n, int ahead, int slot)
 {
+    out[0] = 0;
     int rc = bridge_resolve(master_url, out, n, ahead, slot);
-    if (rc <= -400) snprintf(out, (size_t)n, "!http %d", -rc);
+    if (rc <= -400) {
+        /* the bridge left usher's error_code in out: "!http 403 content_geoblocked" */
+        char code[64];
+        snprintf(code, sizeof code, "%s", out);
+        snprintf(out, (size_t)n, "!http %d%s%s", -rc, code[0] ? " " : "", code);
+    }
     else if (rc != 0) snprintf(out, (size_t)n, "%s", master_url);
 }
 

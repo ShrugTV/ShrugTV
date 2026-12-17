@@ -7,13 +7,24 @@
  * A covering overlay (nav_cover, the start splash) paints every pixel itself but must not pause or stop the screens
  * below: they keep ticking, and they are drawn under it only as a warm pass (pictures asked for, texts composed), not
  * in its first frame and at most every COVER_WARM_MS.
+ * Page transitions: a push, pop or replace whose screen has a ScreenDef in/out other than
+ * TRANS_NONE first draws what was visible into a full-frame snapshot (a gfx cached layer of 1920x1080, one extra draw
+ * of the old page, before the stack changes); the new page then draws as usual and the snapshot lies over it, fading
+ * out in FADE_MS ease-out. The snapshot (8 MB) is freed when the fade ends (gfx_cached_free). No fade while a page shows
+ * its muted live preview (its punched hole would stay see-through in the snapshot).
+ * Keys go to the new page from frame 0. Never with the "Animations" switch off, under a covering overlay, or with a
+ * video screen (SCR_VIDEO: player, multiview) visible before or after: those cut hard as before. A second change while
+ * a fade runs keeps the old snapshot and the fade's clock.
  */
 #include "scr.h"
+#include "preview.h"
 #include "app.h"
 #include "gfx.h"
 #include "img.h"
 #include "jobs.h"
 #include "reg.h"
+#include "anim.h"
+#include "theme.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +34,9 @@
 #define MAX_SCREENS 16
 #define COVER_WARM_MS 100
 #define COVER_WARM_US 6000                /* a warm pass bakes shapes and texts for this long, the next frame goes on */
+#define FADE_MS 160                       /* page transition */
+#define FADE_HEAD_MS 16                   /* frame 0 of a fade already shows one frame of progress: the key answers at once */
+#define SNAP_KEY 0x5C2EE0F1ADE00610ull    /* the snapshot's cached layer */
 
 extern const ScreenDef notported_def;     /* notported.c */
 
@@ -35,6 +49,9 @@ static unsigned last_gen, version;
 static struct { unsigned gen; unsigned frames; int warmed, unfinished; Uint32 warm_at; } cover;
 static int warm_below;                    /* this frame is a warm pass: the screens below this index are not seen */
 static int cover_only;
+
+/* the page transition: on = a snapshot lies over the frames, t0 = app_now() of its frame 0 (0 = not drawn yet) */
+static struct { int on; Uint32 t0, capture_us, frames; unsigned gen; float alpha; Layer *snap; } fade;
 
 int nav_cover_only(void) { return cover_only; }
 
@@ -71,6 +88,75 @@ static void destroy(Screen *s)
     free(s);
 }
 
+/* Draws screens [from, n): the frame's scrim and video punch rules, then each screen's draw */
+static void draw_screen(int i)
+{
+    Screen *s = stack[i];
+    unsigned f = s->def->flags;
+    /* Dim behind a dialog-like overlay [assumption: Android dialog dim 0.6 until P12 measures it] */
+    if ((f & SCR_SCRIM) && i > 0) gfx_scrim(ARGB(0x99, 0x000000));
+    if (f & SCR_VIDEO) gfx_punch(rectf(0, 0, SCREEN_W, SCREEN_H));
+    if (s->def->draw) s->def->draw(s);
+}
+
+/* A video screen among the visible ones of the bottom m screens */
+static int video_in(int m)
+{
+    int o = 0;
+    for (int i = m - 1; i >= 0; i--)
+        if (stack[i]->def->flags & SCR_OPAQUE) { o = i; break; }
+    for (int i = o; i < m; i++)
+        if (stack[i]->def->flags & SCR_VIDEO) return 1;
+    return 0;
+}
+
+static int video_visible(void) { return video_in(n); }
+
+/* nav_cover is in effect: its overlay is still on the stack (closing it ends the cover without nav_cover(s, 0)) */
+static int covered(void)
+{
+    for (int i = 0; cover.gen && i < n; i++)
+        if (stack[i]->gen == cover.gen) return 1;
+    return 0;
+}
+
+/* Before a stack change with transition t: freezes what is visible now */
+static void fade_arm(Transition t)
+{
+    if (t == TRANS_NONE || fade.on || !n || covered() || !anim_enabled() || video_visible()) return;
+    /* a page with its muted preview running (hero, channel backdrop) punches a hole the snapshot would keep
+     * see-through: cut hard there too (review of) */
+    for (int i = top_opaque(); i < n; i++) if (preview_shown(stack[i]->gen) > 0) return;
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    Layer *l = gfx_cached_layer(SNAP_KEY, SCREEN_W, SCREEN_H);
+    if (!gfx_cached_begin(l, ++fade.gen)) return;    /* no render targets, or inside another cached layer */
+    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), T.c.background | 0xFF000000u);   /* what gfx_begin_frame clears to */
+    for (int i = top_opaque(); i < n; i++) draw_screen(i);
+    gfx_cached_end();
+    fade.snap = l;
+    fade.capture_us = (Uint32)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
+    fade.on = 1;
+    fade.t0 = 0;
+    fade.frames = 0;
+    fade.alpha = 1;
+}
+
+static void fade_stop(void)
+{
+    fade.on = 0;
+    gfx_cached_free(fade.snap);  /* 8 MB, under BUDGET_LAYER alone: the trim would keep it, so give it back here */
+    fade.snap = NULL;
+}
+
+/* dev_scr.c (testdrive): the state of the page transition */
+void nav_fade_info(int *on, float *alpha, unsigned *capture_us, unsigned *frames)
+{
+    *on = fade.on;
+    *alpha = fade.alpha;
+    *capture_us = fade.capture_us;
+    *frames = fade.frames;
+}
+
 /* Takes the top off the stack without resuming the one below */
 static Screen *take_top(void)
 {
@@ -89,6 +175,8 @@ Screen *nav_push(const ScreenDef *d, const void *arg)
         fprintf(stderr, "scr: stack full, %s not opened\n", d->name);
         return NULL;
     }
+    if (d->flags & SCR_VIDEO) fade_stop();   /* the player cuts hard */
+    else fade_arm(d->in);
     Screen *s = calloc(1, sizeof *s);
     void *st = calloc(1, d->state_size ? d->state_size : 1);
     if (!s || !st) { free(s); free(st); return NULL; }
@@ -116,6 +204,7 @@ Screen *nav_push(const ScreenDef *d, const void *arg)
 void nav_pop(void)
 {
     ASSERT_MAIN();
+    if (n && !video_in(n - 1)) fade_arm(stack[n - 1]->def->out);
     Screen *s = take_top();
     if (!s) return;
     destroy(s);
@@ -126,6 +215,7 @@ void nav_pop(void)
 void nav_pop_result(int code, const void *data)
 {
     ASSERT_MAIN();
+    if (n && !video_in(n - 1)) fade_arm(stack[n - 1]->def->out);
     Screen *s = take_top();
     if (!s) return;
     destroy(s);
@@ -155,6 +245,7 @@ void nav_close(Screen *s)
 void nav_replace(const ScreenDef *d, const void *arg)
 {
     ASSERT_MAIN();
+    if (n && d && !(d->flags & SCR_VIDEO)) fade_arm(stack[n - 1]->def->out != TRANS_NONE ? stack[n - 1]->def->out : d->in);
     Screen *s = take_top();
     if (s) destroy(s);
     nav_push(d, arg);
@@ -163,6 +254,7 @@ void nav_replace(const ScreenDef *d, const void *arg)
 void nav_reset(const ScreenDef *root, const void *arg)
 {
     ASSERT_MAIN();
+    fade_stop();
     Screen *s;
     while ((s = take_top())) destroy(s);
     nav_push(root, arg);
@@ -303,13 +395,26 @@ void nav_draw(void)
             cover.unfinished = gfx_defer_end() > 0;
             if (cover.unfinished) app_dirty();
         }
-        Screen *s = stack[i];
-        unsigned f = s->def->flags;
-        /* Dim behind a dialog-like overlay [assumption: Android dialog dim 0.6 until P12 measures it] */
-        if ((f & SCR_SCRIM) && i > 0) gfx_scrim(ARGB(0x99, 0x000000));
-        if (f & SCR_VIDEO) gfx_punch(rectf(0, 0, SCREEN_W, SCREEN_H));
-        if (s->def->draw) s->def->draw(s);
+        draw_screen(i);
     }
+    if (!fade.on) return;
+    /* the frozen old page over the new one; a video screen or a cover that came up since ends it at once */
+    if (covered() || video_visible()) { fade_stop(); return; }
+    /* another cached layer may have taken the slot since: then the key is gone, or the content is not ours */
+    Layer *l = gfx_cached_layer(SNAP_KEY, SCREEN_W, SCREEN_H);
+    if (l != fade.snap || gfx_cached_begin(l, fade.gen)) {
+        if (l == fade.snap) gfx_cached_end();
+        fade_stop();
+        return;
+    }
+    Uint32 now = app_now();
+    if (!fade.t0) fade.t0 = now - FADE_HEAD_MS;
+    float p = (float)(Uint32)(now - fade.t0) / FADE_MS;
+    if (p >= 1) { fade_stop(); fade.alpha = 0; return; }
+    fade.alpha = 1 - ease(EASE_LINEAR_OUT_SLOW_IN, p);
+    fade.frames++;
+    gfx_cached_draw(fade.snap, rectf(0, 0, SCREEN_W, SCREEN_H), fade.alpha);
+    app_animating();
 }
 
 void nav_broadcast(int ev, int a, void *data)

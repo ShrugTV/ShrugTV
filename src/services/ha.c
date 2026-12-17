@@ -304,6 +304,9 @@ static void build(Build *b, const char (*qualities)[40], int nq)
     static const char *const ST[] = { "idle", "buffering", "playing", "paused", "ended", "error" };
     kstrs(w, "options", ST, 6);
     jw_kstr(w, "icon", "mdi:television-play");
+    /* why playback failed ("network", "geo", "offline", ...) as the status' attribute "error" */
+    jw_kstr(w, "json_attributes_topic", d->state_topic);
+    jw_kstr(w, "json_attributes_template", "{{ {'error': value_json.error | default('')} | tojson }}");
     end_entity(b, "sensor", "status");
 
     begin_entity(b, "channel", "Channel");
@@ -639,6 +642,8 @@ int ha_state_json(const HubState *s, long long now_ms, const char *app_version, 
     jw_kbool(w, "followed", s->followed);
     jw_kbool(w, "favorite", s->favorite);
     jw_kstr(w, "app_version", app_version ? app_version : "");
+    /* the cause of a failure; absent while nothing failed, so the snapshot stays Android's */
+    if (s->error[0]) jw_kstr(w, "error", s->error);
     jw_end(w);
     return w->oom ? -1 : 0;
 }

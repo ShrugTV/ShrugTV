@@ -16,6 +16,7 @@
 #include "clock.h"
 #include "hlsbridge.h"
 #include "net.h"
+#include "playerr.h"
 #include "playlist.h"
 #include "prefs_ids.h"
 #include "quality.h"
@@ -238,7 +239,12 @@ int bridge_resolve(const char *master_url, char *out, int n, int ahead, int slot
         free(q);
     } else {
         fprintf(stderr, "bridge (win): master playlist HTTP %ld\n", b.status);
-        if (b.status) snprintf(out, (size_t)n, "!http %ld", b.status);    /* playstart.c: offline, sub-only ... */
+        if (b.status) {
+            /* playstart.c: offline, sub-only ...; usher's error_code goes on */
+            char code[48] = "";
+            perr_usher_code(b.data, code, sizeof code);
+            snprintf(out, (size_t)n, "!http %ld%s%s", b.status, code[0] ? " " : "", code);
+        }
     }
     buf_free(&b);
     return ok ? 0 : -1;

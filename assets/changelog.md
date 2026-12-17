@@ -1,4 +1,22 @@
-<!-- Generated from docs/changelog.md by tools/gen_changelog.py; do not edit by hand. -->
+<!-- Generated from the changelog by tools/gen_changelog.py; do not edit by hand. -->
+
+## 3.3.0 – 2026-12-17
+
+### New
+- On LG the app keeps a copy of its data (settings, favourites, watch progress, statistics, seen clips, the Home Assistant connection and the sign-in) in `/media/developer/shrugtv-data`. Uninstalling by mistake no longer loses it: a new install takes it back at its first start. The privacy page says how to remove it.
+- A short **tour** at the first start: six cards on the remote, the player, the colour keys, the mini player and the phone as a remote (five on Android TV and Fire TV, which pass no colour keys). Settings → About → *Tour* shows it again.
+- After an update that brings new features, one card lists **what's new**; *All changes* opens the full list. Coming from 3.2, the tour shows once instead.
+- A small **key legend** at the top right of Home, Browse, categories and channel pages ("OK: watch · Hold OK: menu" and the colour keys that do something there). It goes away for good once you have opened the menu by holding OK five times.
+- **Recordings**: the time bar shows the time left and when it ends ("−42:10 · ends at 23:15", at the chosen speed). When a recording resumes, a note says where; **OK** starts it from the beginning. Holding OK on a recording you have started offers *Play from the beginning*.
+- **Seek previews** in recordings: while you skip, a picture of the target time appears above the time bar, with the time and the chapter.
+- **Soft page changes**: pages fade over in a sixth of a second instead of cutting; the *Animations* switch turns it off.
+- **Player errors say why**: no network, region or subscriber-only, channel offline, connection too slow, format not supported. **OK** does what fits: try again, play one quality lower, open the latest recording, or leave.
+- The **channel page** has the stream's picture behind its header (the latest recording's when offline); with *Watch* focused the live preview plays there muted.
+
+### Fixed
+- **Back** on the home page no longer quits at once: it first goes to the top row, the hero and the side menu, and only a second **Back** there exits.
+- In the player, the **Followed** list you open with **Up** now also shows your favourites first (while *Favourites in front of followed streams* is on), the same order as when you zap left and right.
+- Rows on the channel page now run to the edge of the screen, and on Home the row scrolled above the focused one fades away instead of leaving a strip of picture edges and names over the top picture.
 
 ## 3.2.0 – 2026-12-16
 

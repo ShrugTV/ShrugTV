@@ -1,10 +1,11 @@
 /*
  * The info pages of the settings (P29; settings.md 9; Android ui/tv/settings/InfoPages.kt, Changelog.kt, Licences.kt):
- * About, Changes, Privacy, Licences, shown in the settings' right column like a group; the public edition adds the
- * Imprint.
- *  - About: one text card (not focusable): the webOS paragraph (webos_info_about_1, the Android one names Android TV),
- *    info_about_2, the footer with the version.
- *  - Changes: assets/changelog.md (tools/gen_changelog.py from docs/changelog.md) parsed like Changelog.read, one
+ * About, Changes, Privacy, Licences, Imprint, shown in the settings' right column like a group (the imprint in both
+ * editions since).
+ *  - About: one text card (not focusable): the webOS paragraph (webos_info_about_public, the Android one names Android TV),
+ *    info_about_2, the footer with the version; below it the focusable card "Tour", OK shows the tour again
+ *    (src/screens/tour).
+ *  - Changes: assets/changelog.md (tools/gen_changelog.py from the changelog) parsed like Changelog.read, one
  *    focusable card per version with section badges and bullets with **bold** and `code` (Changelog.parts).
  *  - Privacy / Licences: an intro card (not focusable), then focusable section cards. The licences are this port's own
  *    components, not the Android list.
@@ -200,6 +201,32 @@ static void cl_load(void)
     free(t);
 }
 
+/* the parsed changelog for the "What's new" card: versions newest first, the bullets of a version's "New" section */
+int ip_cl_count(void)
+{
+    cl_load();
+    return n_versions;
+}
+
+const char *ip_cl_version(int v)
+{
+    cl_load();
+    return v >= 0 && v < n_versions ? versions[v].number : "";
+}
+
+int ip_cl_new(int v, const char **out, int max)
+{
+    cl_load();
+    if (v < 0 || v >= n_versions) return 0;
+    int n = 0;
+    for (int s = versions[v].first_section; s < versions[v].first_section + versions[v].n_sections; s++) {
+        if (strcmp(sections[s].title, "New")) continue;
+        for (int b = sections[s].first_bullet; b < sections[s].first_bullet + sections[s].n_bullets && n < max; b++)
+            out[n++] = bullets[b];
+    }
+    return n;
+}
+
 #ifdef SHRUG_DESKTOP
 /* testdrive (dev_settings.c): parse a text and describe the result */
 int ip_changelog_describe(const char *text, char *out, size_t n)
@@ -256,17 +283,18 @@ static TextStyle part_style(int kind, float sp)
     return s;
 }
 
-/* lays out (and draws) the bullet text; returns the height (lines x 17 sp, the first line's extra trimmed) */
-static float rich(const char *text, float max_w, float x, float y, int draw)
+/* lays out (and draws) the bullet text in sp with lines line_sp apart; returns the height (the first line's extra
+ * trimmed). The Changes page uses 12 / 17 sp, the "What's new" card (src/screens/tour) larger ones. */
+float ip_rich(const char *text, float sp, float line_sp, float max_w, float x, float y, int draw)
 {
     Part p[64];
     int n = parts(text, p, 64);
-    float lh = 17 * 2.0f * T.s.textScale, cx = 0, line = 0;
-    TextStyle base = part_style(0, 12);
+    float lh = line_sp * 2.0f * T.s.textScale, cx = 0, line = 0;
+    TextStyle base = part_style(0, sp);
     float nat = text_line_height(&base);
     char word[512];
     for (int i = 0; i < n; i++) {
-        TextStyle st = part_style(p[i].kind, 12);
+        TextStyle st = part_style(p[i].kind, sp);
         Argb c = p[i].kind == 1 ? T.c.text : p[i].kind == 2 ? T.c.accentLight : T.c.textMedium;
         int k = 0;
         while (k < p[i].len) {
@@ -289,6 +317,11 @@ static float rich(const char *text, float max_w, float x, float y, int draw)
         }
     }
     return line * lh + nat;
+}
+
+static float rich(const char *text, float max_w, float x, float y, int draw)
+{
+    return ip_rich(text, 12, 17, max_w, x, y, draw);
 }
 
 /* ---------------------------------------------------------------- cards */
@@ -320,6 +353,9 @@ static int privacy_sections(Sect *s)
 {
     static const StrId P[][2] = {
         { S_info_privacy_h_controller, S_info_privacy_controller }, { S_info_privacy_h_device, S_info_privacy_device },
+#if !defined(SHRUG_DESKTOP) && !defined(SHRUG_ANDROID)
+        { S_webos_info_privacy_h_mirror, S_webos_info_privacy_mirror },   /* src/data/datamirror.c, */
+#endif
         { S_info_privacy_h_twitch, S_info_privacy_twitch }, { S_info_privacy_h_emotes, S_info_privacy_emotes },
         { S_info_privacy_h_optional, S_info_privacy_optional },
         { S_info_privacy_h_rights, S_info_privacy_rights },
@@ -493,7 +529,7 @@ static float version_card(int v, float x, float y, float w, int focused, int dra
 
 static void about_texts(const char *pars[2], char *footer, size_t n)
 {
-    pars[0] = tr(S_webos_info_about_public);
+    pars[0] = tr(S_webos_info_about_public);           /* the same in both editions */
     pars[1] = tr(S_info_about_2);
     TRF(footer, n, S_info_about_footer, TA_S(app_version()));
 }
@@ -510,9 +546,12 @@ int ip_layout(int page, float w, float *ys, float *hs, int max, int *focusable_f
         about_texts(pars, foot, sizeof foot);
         ys[0] = 0;
         hs[0] = text_card(pars, 2, foot, 0, 0, w, 0);
-        n = 1;
+        /* the one focusable card: OK shows the tour again (settings_screen.c) */
+        ys[1] = hs[0] + dp(10);
+        hs[1] = section_card(tr(S_webos_tour_again_title), tr(S_webos_tour_again_text), 0, 0, w, 0, 0);
+        n = 2;
         *focusable_from = 1;
-        y = hs[0];
+        y = ys[1] + hs[1];
         break;
     }
     case INFO_CHANGES:
@@ -568,7 +607,8 @@ void ip_draw(int page, float x, float y, float w, float view_h, float scroll, in
             const char *pars[2];
             char foot[160];
             about_texts(pars, foot, sizeof foot);
-            text_card(pars, 2, foot, x, cy, w, 1);
+            if (i == 0) text_card(pars, 2, foot, x, cy, w, 1);
+            else section_card(tr(S_webos_tour_again_title), tr(S_webos_tour_again_text), x, cy, w, focused, 1);
             break;
         }
         case INFO_CHANGES:

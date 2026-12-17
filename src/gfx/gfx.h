@@ -92,6 +92,7 @@ Layer *gfx_cached_layer(uint64_t key, int w, int h);    /* LRU within BUDGET_LAY
 int  gfx_cached_begin(Layer *l, unsigned content_gen);  /* 1 = content changed: draw into it now, then _end */
 void gfx_cached_end(void);
 void gfx_cached_draw(Layer *l, Rectf dst, float alpha);
+void gfx_cached_free(Layer *l);                         /* gives its target back now (NULL: nothing) */
 
 /* Texture bookkeeping: every texture the foundation creates goes through these (PerfStats). */
 SDL_Texture *gfx_create_texture(SDL_Surface *s);        /* counts tex_creations/uploads/bytes */

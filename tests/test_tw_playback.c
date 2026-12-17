@@ -83,9 +83,15 @@ int main(void)
         CHECK(q && strstr(sj_str(q, "query"), "\r\n  videoPlaybackAccessToken"));
         sj_free(q);
     }
+    /* no answer at all (status 0): -2, the error card says "no connection" */
     answer = NULL;
-    CHECK(tw_vod_url("123", buf, sizeof buf) == -1 && tw_vod_url("", buf, sizeof buf) == -1);
-    CHECK(tw_playback_url("Some_Login", buf, sizeof buf) == -1 && strstr(last_body, "\\\"some_login\\\""));
+    CHECK(tw_vod_url("123", buf, sizeof buf) == -2 && tw_vod_url("", buf, sizeof buf) == -1);
+    CHECK(tw_clip_url("slug", buf, sizeof buf) == -2);
+    CHECK(tw_playback_url("Some_Login", buf, sizeof buf) == -2 && strstr(last_body, "\\\"some_login\\\""));
+    /* an answer without a token: -1 */
+    answer = "{\"errors\":[{\"message\":\"service error\"}],\"data\":{\"streamPlaybackAccessToken\":null}}";
+    CHECK(tw_playback_url("Some_Login", buf, sizeof buf) == -1);
+    CHECK(tw_vod_url("123", buf, sizeof buf) == -1);
     answer = "{\"data\":{\"streamPlaybackAccessToken\":{\"value\":\"a b\",\"signature\":\"5ig\"}}}";
     CHECK(tw_playback_url("Some_Login", buf, sizeof buf) == 0);
     CHECK(strstr(buf, "/api/channel/hls/some_login.m3u8?") && strstr(buf, "&&token=a+b&sig=5ig"));

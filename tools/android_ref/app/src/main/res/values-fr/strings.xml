@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">Enregistré sur cet appareil</string>
     <string name="info_privacy_device">Votre connexion Twitch (jeton d\'accès), vos réglages, favoris, progression de lecture des vidéos, les statistiques de visionnage (quelles chaînes vous avez regardées, quand et combien de temps ; conservées 25 mois, dans une base de données exclue des sauvegardes, supprimables sur la page Statistiques) et un journal d\'erreurs local. Rien de tout cela ne quitte l\'appareil. La déconnexion supprime la connexion ; effacer les données de l\'application dans les réglages du système supprime tout.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Les streams, vidéos, le chat, les données de chaînes, la connexion et les événements en direct proviennent directement de Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch traite ces données selon sa propre politique de confidentialité (twitch.tv/p/legal/privacy-notice). Base juridique : art. 6, par. 1, point b) du RGPD, l\'utilisation de Twitch que vous demandez.</string>
+    <string name="info_privacy_twitch">Les streams, vidéos, le chat, les données de chaînes, la connexion et les événements en direct proviennent directement de Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; les rediffusions et leurs aperçus de défilement, depuis les serveurs vidéo indiqués par Twitch, sur cloudfront.net). Twitch traite ces données selon sa propre politique de confidentialité (twitch.tv/p/legal/privacy-notice). Base juridique : art. 6, par. 1, point b) du RGPD, l\'utilisation de Twitch que vous demandez.</string>
     <string name="info_privacy_h_emotes">Services d\'émotes</string>
     <string name="info_privacy_emotes">Pour afficher les émotes tierces dans le chat, l\'application charge des listes et des images d\'émotes depuis BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) et 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Ces services savent quelle chaîne vous regardez. Base juridique : art. 6, par. 1, point f) du RGPD, l\'affichage du chat comme sur Twitch.</string>
     <string name="info_privacy_h_optional">Autres services</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">Taille du texte</string>
     <string name="theme_text_scale_summary">Tout le texte de l\'application, en plus de la taille définie sur l\'appareil.</string>
     <string name="theme_animations">Animations</string>
-    <string name="theme_animations_summary">Désactivé : pas de fondu des images ni de l\'écran de démarrage.</string>
+    <string name="theme_animations_summary">Désactivé : pas de fondu des images, des pages ni de l\'écran de démarrage.</string>
     <string name="theme_reset">Tout remettre comme dans le thème</string>
     <string name="theme_reset_none">Rien de modifié, tout vient du thème</string>
     <string name="theme_from_skin">Du thème</string>

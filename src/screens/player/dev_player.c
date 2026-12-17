@@ -12,10 +12,12 @@
  *   player_is <what> <value>                      overlay (none, controls, switcher, quality, stats, chat), status
  *                                                 (idle, buffering, playing, paused, ended, error), login, bar (index),
  *                                                 more (0/1), hud (text), quality (label), chat (0/1), rest (0/1),
- *                                                 qi (row index), open (0/1)
+ *                                                 qi (row index), open (0/1), cause (none, network, geo, ...:
+ *                                                 the error card's), cap (height cap)
  */
 #include "player_int.h"
 #include "media.h"
+#include "playerr.h"
 
 #include "clock.h"
 #include "jobs.h"
@@ -214,6 +216,8 @@ int td_player_is(const char *td_args_)
     else if (!strcmp(w, "multi")) snprintf(have, sizeof have, "%d", pl_multi_on());
     else if (!strcmp(w, "heard")) snprintf(have, sizeof have, "%d", media_volume() ? 1 : 2);
     else if (!strcmp(w, "open")) snprintf(have, sizeof have, "%d", pl.open);
+    else if (!strcmp(w, "cause")) snprintf(have, sizeof have, "%s", pl.perr ? perr_name((PerrCause)pl.perr) : "none");
+    else if (!strcmp(w, "cap")) snprintf(have, sizeof have, "%d", pl_quality_cap());
     else return 1;
     if (strcmp(have, v)) { td_fail("player_is %s: \"%s\", expected \"%s\"", w, have, v); return 0; }
     td_log("player_is %s %s ok", w, v);

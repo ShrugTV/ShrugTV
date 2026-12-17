@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">Armazenado neste dispositivo</string>
     <string name="info_privacy_device">Seu login da Twitch (token de acesso), suas configurações, favoritos, progresso de reprodução dos vídeos, as estatísticas de visualização (quais canais você assistiu, quando e por quanto tempo; guardadas por 25 meses, em um banco de dados que não faz parte dos backups, apagadas na página Estatísticas) e um log local de erros. Nada disso sai do dispositivo. Sair da conta remove o login; limpar os dados do app nas configurações do sistema remove tudo.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Transmissões, vídeos, chat, dados de canais, login e eventos ao vivo vêm diretamente da Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). A Twitch trata esses dados conforme a própria política de privacidade (twitch.tv/p/legal/privacy-notice). Base legal: Art. 6(1)(b) do GDPR, o uso da Twitch que você solicita.</string>
+    <string name="info_privacy_twitch">Transmissões, vídeos, chat, dados de canais, login e eventos ao vivo vêm diretamente da Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; as gravações e as suas pré-visualizações de avanço, dos servidores de vídeo indicados pela Twitch, em cloudfront.net). A Twitch trata esses dados conforme a própria política de privacidade (twitch.tv/p/legal/privacy-notice). Base legal: Art. 6(1)(b) do GDPR, o uso da Twitch que você solicita.</string>
     <string name="info_privacy_h_emotes">Serviços de emotes</string>
     <string name="info_privacy_emotes">Para mostrar emotes de terceiros no chat, o app carrega listas e imagens de emotes do BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), do FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) e do 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Eles ficam sabendo qual canal você está assistindo. Base legal: Art. 6(1)(f) do GDPR, o chat exibido como na Twitch.</string>
     <string name="info_privacy_h_optional">Outros serviços</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">Tamanho do texto</string>
     <string name="theme_text_scale_summary">Todo o texto do app, somado ao tamanho definido no dispositivo.</string>
     <string name="theme_animations">Animações</string>
-    <string name="theme_animations_summary">Desativado: sem transição suave de imagens e da tela de abertura.</string>
+    <string name="theme_animations_summary">Desativado: sem transição suave de imagens, páginas e da tela de abertura.</string>
     <string name="theme_reset">Redefinir tudo para o tema</string>
     <string name="theme_reset_none">Nada alterado, tudo vem do tema</string>
     <string name="theme_from_skin">Do tema</string>

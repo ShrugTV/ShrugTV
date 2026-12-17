@@ -6,15 +6,19 @@ The same text is in the app under Settings → Privacy.
 
 ## Who is responsible
 
-The operator named in the [imprint](tools/android_ref/app/src/oss/res/values/imprint.xml) (also shown in the app under Settings → Imprint), for the app as distributed from this repository. The app has no server of its own.
+The operator named in the [imprint](tools/android_ref/app/src/main/res/values/imprint.xml) (also shown in the app under Settings → Imprint), for the app as distributed from this repository. The app has no server of its own.
 
 ## Stored on this device
 
 Your Twitch sign-in (access token), your settings, favourites, watch progress of videos, the watch statistics (which channels you watched, when and for how long; kept 25 months, not part of backups, deleted on the Statistics page) and a local error log. Nothing of it leaves the device. Signing out removes the sign-in; clearing the app data in the system settings removes everything.
 
+On LG the app also keeps a copy of this data (including the sign-in and the Home Assistant connection) in the folder
+`/media/developer/shrugtv-data`, so that uninstalling by mistake loses nothing: a new install takes it back at its first
+start. The copy stays on the TV after an uninstall; to remove everything, delete that folder as well.
+
 ## Twitch
 
-Streams, videos, chat, channel data, sign-in and live events come directly from Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch processes this data under its own privacy policy (twitch.tv/p/legal/privacy-notice). Legal basis: Art. 6(1)(b) GDPR, the use of Twitch you ask for.
+Streams, videos, chat, channel data, sign-in and live events come directly from Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; recordings and their seek previews from the video servers Twitch names, on cloudfront.net). Twitch processes this data under its own privacy policy (twitch.tv/p/legal/privacy-notice). Legal basis: Art. 6(1)(b) GDPR, the use of Twitch you ask for.
 
 ## Emote services
 

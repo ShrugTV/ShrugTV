@@ -328,6 +328,15 @@ int card_focused_item(Item *out)
     return 1;
 }
 
+/* The card drawn focused in this frame (the key legend draws after the page, keyhints.c): unlike
+ * card_focused_item it is 0 in the first frame after the focus went to a button */
+int card_focused_now(Item *out)
+{
+    if (!focus_frame || focus_frame != app_perf()->frames) return 0;
+    if (out) *out = focus_it;
+    return 1;
+}
+
 void w_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int focused, int pressed)
 {
     if (focused && it) { focus_it = *it; focus_frame = app_perf()->frames; if (!focus_frame) focus_frame = 1; }

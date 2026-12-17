@@ -753,14 +753,15 @@ static void discovery_tests(void)
         sj_free(o);
     }
     CHECK(shape && unique);
-    /* byte for byte as Gson writes HaDiscovery's first entity */
+    /* byte for byte as Gson writes HaDiscovery's first entity, plus the attribute "error" */
     CHECK_STR(c.payload[0],
               "{\"name\":\"Status\",\"unique_id\":\"shrugtv_wohnzimmer_status\",\"availability_topic\":"
               "\"shrugtv/wohnzimmer/availability\",\"device\":{\"identifiers\":[\"shrugtv_wohnzimmer\"],\"name\":"
               "\"Wohnzimmer\",\"manufacturer\":\"ShrugTV\",\"model\":\"AFTKA\",\"sw_version\":\"1.9.2\"},\"state_topic\":"
               "\"shrugtv/wohnzimmer/state\",\"value_template\":\"{{ value_json.status }}\",\"device_class\":\"enum\","
               "\"options\":[\"idle\",\"buffering\",\"playing\",\"paused\",\"ended\",\"error\"],\"icon\":"
-              "\"mdi:television-play\"}");
+              "\"mdi:television-play\",\"json_attributes_topic\":\"shrugtv/wohnzimmer/state\","
+              "\"json_attributes_template\":\"{{ {'error': value_json.error | default('')} | tojson }}\"}");
     CHECK_STR(c.topic[0], "homeassistant/sensor/shrugtv_wohnzimmer/status/config");
     CHECK(strstr(config_of(&c, "/sensor/shrugtv_wohnzimmer/channel/"),
                  "\"value_template\":\"{{ value_json.channel if value_json.channel else 'none' }}\"") != NULL);
@@ -991,6 +992,14 @@ static void state_json_tests(void)
     CHECK(strstr(jw_cstr(&w), "\"viewers\":12000,\"uptime_min\":61,") != NULL);
     CHECK(strstr(jw_cstr(&w), "\"qualities\":[\"Auto\"]") != NULL);
     CHECK(strstr(jw_cstr(&w), "\"favorite\":true,\"app_version\":\"1.61.1\"}") != NULL);
+    jw_free(&w);
+    /* a failure's cause after app_version, absent above */
+    s.status = HUB_ERROR;
+    snprintf(s.error, sizeof s.error, "geo");
+    jw_init(&w, 0);
+    ha_state_json(&s, 0, "1.61.1", &w);
+    CHECK(strstr(jw_cstr(&w), "\"status\":\"error\",") != NULL);
+    CHECK(strstr(jw_cstr(&w), "\"app_version\":\"1.61.1\",\"error\":\"geo\"}") != NULL);
     jw_free(&w);
 }
 

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the cause of a playback failure on the error card and the action OK
+     takes for it (src/play/playerr.c). Languages other than English and German fall back to
+     English. -->
+<resources>
+    <string name="webos_perr_network">There is no internet connection. Check the network, then try again.</string>
+    <string name="webos_perr_refused">Twitch did not allow playback right now.</string>
+    <string name="webos_perr_geo">This is not available in your region.</string>
+    <string name="webos_perr_subs">Only subscribers of this channel can watch this.</string>
+    <string name="webos_perr_restricted">Access to this recording is restricted.</string>
+    <string name="webos_perr_offline">The channel is offline.</string>
+    <string name="webos_perr_gone">This video is no longer available.</string>
+    <string name="webos_perr_slow">The connection is too slow for this quality.</string>
+    <string name="webos_perr_decoder">This device cannot play the video format.</string>
+    <string name="webos_perr_generic">The video could not be loaded.</string>
+    <!-- card hint; %1$s = the lower quality, e.g. 480p -->
+    <string name="webos_perr_hint_lower">OK: play in %1$s · Back: leave</string>
+    <string name="webos_perr_hint_last_vod">OK: watch the last recording · Back: leave</string>
+    <string name="webos_perr_hint_back">OK or Back: leave</string>
+    <!-- HUD after the lower quality was chosen on the error card; %1$s = e.g. 480p -->
+    <string name="webos_perr_lowered">Quality: %1$s</string>
+</resources>

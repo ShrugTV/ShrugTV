@@ -19,6 +19,7 @@
 #include "pv_ext.h"
 
 #include "app.h"
+#include "clock.h"
 #include "events.h"
 #include "hub.h"
 #include "icons_ids.h"
@@ -26,6 +27,7 @@
 #include "keys.h"
 #include "log.h"
 #include "media.h"
+#include "playerr.h"
 #include "playstart.h"
 #include "prefs.h"
 #include "prefs_ids.h"
@@ -75,6 +77,8 @@ long pv_position(void)
 void pv_hud(const char *text, int ms)
 {
     snprintf(pv.hud, sizeof pv.hud, "%s", text ? text : "");
+    pv.resume_offer = 0;                         /* another note (a seek) ends the resume note's offer */
+    pv.preview_on = 0;                           /* only a seek step shows the preview (pv_seek_step) */
     pv.hud_until = app_now() + (Uint32)ms;
     tween_to(&pv.hud_fade, 1.0f, 300, EASE_OUT_CUBIC);
     app_dirty_at(pv.hud_until);
@@ -356,8 +360,20 @@ static PvStatus status_now(int st)
 static void seek_to(long ms);
 
 /* the recording again from 0: a seek while it plays, a new start once the pipeline ended (no seek after its end) */
+/* the resume note goes with its offer */
+static void end_resume_note(void)
+{
+    if (!pv.resume_offer) return;
+    pv.resume_offer = 0;
+    pv.hud_until = 0;
+    tween_to(&pv.hud_fade, 0.0f, 300, EASE_OUT_CUBIC);
+    app_dirty();
+}
+
 static void from_beginning(void)
 {
+    pv.resume_note = 0;
+    end_resume_note();
     if (media_state() == MEDIA_ENDED || media_state() == MEDIA_ERROR) {
         pv.last_pos = 0;
         ps_play_vod(&pv.cur, 0);
@@ -399,6 +415,23 @@ static void on_error(void)
     }
 }
 
+/* "Resumed at 1:23:45 · OK: from the beginning" for 3 s at the first picture of a resumed recording
+ *. OK, not Left: Left seeks back 10 s on the picture and in the bar's timeline */
+static void show_resume_note(void)
+{
+    pv.resume_note = 0;
+    char t[24], h[160];
+    vod_format_time(pv.resume_pos, t, sizeof t);
+    TRF(h, sizeof h, S_webos_vod_resumed, TA_S(t));
+    pv_hud(h, PV_RESUME_NOTE_MS);
+    pv.resume_offer = pv.hud_until ? pv.hud_until : 1;
+    LOGI(TAG, "resumed at %ld ms: note shown", pv.resume_pos);
+#ifdef SHRUG_DESKTOP
+    static int notes;
+    td_metric("vod_resume_notes", ++notes);
+#endif
+}
+
 static void status_changed(PvStatus old)
 {
     /* It plays again after the end (rewound from the card): the next end looks for its suggestion again and counts
@@ -410,6 +443,7 @@ static void status_changed(PvStatus old)
             pv.started = 1;
             /* the speed is held for the player's lifetime (9); a new load may start at 1.0 */
             if (pv.rate != 1.0f) media_set_rate(pv.rate);
+            if (pv.resume_note) show_resume_note();
         }
         emit(PEV_PLAYING);
         pv_save_progress();                       /* READY */
@@ -547,6 +581,8 @@ void pv_seek_step(int dir)
     char h[96];
     seek_hud_text(total, t, h, sizeof h);
     pv_hud(h, PV_HUD_SEEK_MS);
+    pv.preview_on = 1;                           /* the seek preview of the target */
+    pv_preview_want(t);
 }
 
 void pv_seek_relative(long delta_ms)
@@ -687,6 +723,64 @@ void pv_play_suggestion(void)
     pv.internal = 0;
 }
 
+/* ---- the error card's cause and action (playerr.h) ---- */
+
+static PerrCause pv_cause(void)
+{
+    if (pv.status != PVS_ERROR) return PERR_NONE;
+    const char *why = ps_error();
+    PerrCause c = perr_classify(why[0] ? why : media_error(), 0);
+    return c == PERR_NONE ? PERR_GENERIC : c;
+}
+
+static int pv_lower_cap(void)
+{
+    if (pv.clip) return 0;          /* a clip is one MP4: nothing lower to pick */
+    long v = pref_int(PREF_prefs_VOD_video_quality_v3);
+    int cap = pv.perr_cap ? pv.perr_cap : v == 2 ? 720 : v == 3 ? 480 : 1080;
+    return perr_lower_cap(cap, NULL, 0);
+}
+
+int pv_cause_text(void)
+{
+    return perr_text(pv_cause());
+}
+
+void pv_cause_hint(char *out, size_t n)
+{
+    int cap = pv_lower_cap();
+    switch (perr_action(pv_cause(), cap, 0)) {
+    case PERR_ACT_LOWER: {
+        char hd[16];
+        snprintf(hd, sizeof hd, "%dp", cap);
+        TRF(out, n, S_webos_perr_hint_lower, TA_S(hd));
+        break;
+    }
+    case PERR_ACT_BACK: snprintf(out, n, "%s", tr(S_webos_perr_hint_back)); break;
+    default: snprintf(out, n, "%s", tr(S_player_status_hint)); break;
+    }
+}
+
+void pv_card_ok(void)
+{
+    int cap = pv_lower_cap();
+    PerrCause c = pv_cause();
+    switch (perr_action(c, cap, 0)) {
+    case PERR_ACT_LOWER:
+        LOGI(TAG, "error card (%s): lower quality to %dp", perr_name(c), cap);
+        pv.perr_cap = cap;
+        media_set_quality(cap);    /* the start path keeps the cap for the same recording */
+        pv_retry();
+        break;
+    case PERR_ACT_BACK:
+        player_close();
+        break;
+    default:
+        pv_retry();
+        break;
+    }
+}
+
 void pv_retry(void)
 {
     pv.end_at = 0;
@@ -795,7 +889,9 @@ static void vod_open(const Item *it, const ItemList *queue, int index, long star
     pv.resume_check = 0;
     if (pv.ov != PVO_NONE || pv.xch) { pv.ov = pv.ov_drawn = PVO_NONE; tween_set(&pv.ov_fade, 0); }
     ext_clear();                                /* another extension's chapters overlay ends with the mode's start */
+    pv.preview_on = 0;
     if (!same) {
+        pv_preview_reset();                     /* the seek previews belong to one recording */
         /* chapters belong to one recording (Android keeps the old list until the answer: 2.8, fixed here) */
         pv.nch = 0;
         pv.src_ready = 0;
@@ -816,6 +912,8 @@ static void vod_open(const Item *it, const ItemList *queue, int index, long star
     pv.last_pos = at > 0 ? at : 0;
     pv.resume_check = start_ms < 0 && !pv.clip && at > 0;
     pv.resume_pos = at;
+    pv.resume_note = pv.resume_check;
+    pv.resume_offer = 0;
     media_set_volume(100);
     ps_play_vod(&pv.cur, at > 0 ? at : -1);
     if (pv.rate != 1.0f) media_set_rate(pv.rate);
@@ -905,6 +1003,21 @@ static int vod_key(const KeyEv *k)
 {
     if (!pv.open) return 0;
     int down = k->act == KA_DOWN, rep = k->act == KA_REPEAT;
+    int ok = k->code == K_OK || k->code == K_ENTER;
+    /* the rest of the OK press that took the resume note's offer: the bar acts on its release */
+    if (pv.ok_swallow && ok) { if (k->act == KA_UP) pv.ok_swallow = 0; return 1; }
+    /* the resume note: OK starts from 0, on the picture and in the bar the player opened with;
+     * any other key ends the offer and the note (a seek replaces it with its own) */
+    if (pv.resume_offer && down) {
+        int core_overlay = player_overlay_open() && !player_bar_open();
+        if (ok && pv.ov == PVO_NONE && !core_overlay && pv.status != PVS_ENDED && pv.status != PVS_ERROR) {
+            pv.ok_swallow = 1;
+            LOGI(TAG, "resume note: from the beginning");
+            from_beginning();
+            return 1;
+        }
+        end_resume_note();
+    }
     if (k->code == K_LEFT || k->code == K_RIGHT || k->code == K_FF || k->code == K_RW) pv_seek_series_key(k);
     /* everywhere: FF/RW seek, Play/Pause toggles and saves */
     switch (k->code) {
@@ -957,7 +1070,7 @@ static int vod_key(const KeyEv *k)
     case K_OK: case K_ENTER:
         if (!down) return 0;
         if (pv.sugg_state == 2 && pv.status == PVS_ENDED) { pv_play_suggestion(); return 1; }
-        if (pv.status == PVS_ERROR) { pv_retry(); return 1; }
+        if (pv.status == PVS_ERROR) { pv_card_ok(); return 1; }
         return 0;                                  /* the core opens the bar */
     case K_BACK:
         if (!down || pv.sugg_state != 2 || pv.status != PVS_ENDED) return 0;
@@ -1020,6 +1133,7 @@ static int vod_tick(Uint32 now)
         }
     }
     if (pv.covered) return 0;                      /* nothing visible: no timers, no frames */
+    if (pv_preview_tick() && pv.preview_on) redraw = 1;   /* one band of a decoded storyboard sheet */
     if (was_covered && pv.sugg_state == 2) pv.sugg_at = now;   /* the countdown starts again at 15 */
     if (!player_bar_open()) pv.row_focused = 0;
     /* a core overlay took over (Info -> statistics) */
@@ -1035,12 +1149,21 @@ static int vod_tick(Uint32 now)
             pv.tl_at = now ? now : 1;
         }
         if (pv.status == PVS_PLAYING || pv.tl_dur <= 0) app_dirty_at(pv.tl_at + 500);
+        /* "ends at" follows the clock while paused: a frame when its minute changes */
+        long left = pv.clip ? -1 : vod_left_ms(pv.tl_pos, pv.tl_dur, pv.rate);
+        if (left >= 0) {
+            int64_t w = wall_ms();
+            long m = (long)((w + left) / 60000);
+            if (m != pv.tl_end_min) { pv.tl_end_min = m; redraw = 1; }
+            app_dirty_at(now + (Uint32)(60000 - (w + left) % 60000 + 50));
+        }
     } else {
         pv.tl_at = 0;
         pv.tl_dur = media_duration_ms();
     }
     if (pv.hud_until && (Sint32)(now - pv.hud_until) >= 0) {
         pv.hud_until = 0;
+        pv.resume_offer = 0;
         tween_to(&pv.hud_fade, 0.0f, 300, EASE_OUT_CUBIC);
         redraw = 1;
     }
@@ -1088,12 +1211,16 @@ static void vod_close(void)
     pv.sugg_state = 0;
     pv.end_at = 0;
     pv.row_focused = 0;
+    pv.preview_on = 0;
+    pv_preview_reset();                         /* the storyboard sheets are freed with the player */
+    pv.perr_cap = 0;
 }
 
 static void vod_fill_hub(struct HubState *h)
 {
     static const HubStatus map[] = { HUB_BUFFERING, HUB_PLAYING, HUB_PAUSED, HUB_ENDED, HUB_ERROR };
     h->status = map[pv.status];
+    if (pv.status == PVS_ERROR) snprintf(h->error, sizeof h->error, "%s", perr_name(pv_cause()));   /* #605 */
     h->playing = pv.status == PVS_PLAYING;
     h->paused = pv.status == PVS_PAUSED;
 }

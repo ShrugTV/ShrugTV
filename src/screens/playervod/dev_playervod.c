@@ -15,6 +15,8 @@
  *                                           pos (seconds, +-2), rate, title (0/1 shown), src (0/1), live (0/1),
  *                                           clip (slug), item (id), row (0/1 timeline focused), end (0/1 job)
  *   vod_saved <id> <seconds>                the resume store holds that position (+-2 s)
+ *   vod_is sb <idle|loading|ready|none>     the seek previews' storyboard; vod_is sheets <n>
+ *                                           counts its uploaded sheets, vod_is preview <0|1> whether it is drawn
  *   vod_debounce <0|1>                      treat the recording as remuxed by the bridge (seek series debounced,
  *); vod_is seeks <n> counts the media_seek calls
  */
@@ -104,6 +106,26 @@ static void test_texts(void)
     check_s("hud 10 min", b, "+10:00  \xE2\x86\x92  00:00:00");
     vod_format_time(3723000, b, sizeof b);
     check_s("time h", b, "1:02:03");
+    /* remaining time at the speed and the end's clock time */
+    check_i("left 1x", vod_left_ms(600000, 3000000, 1.0f), 2400000);
+    check_i("left 2x", vod_left_ms(600000, 3000000, 2.0f), 1200000);
+    check_i("left 0.5x", vod_left_ms(600000, 3000000, 0.5f), 4800000);
+    check_i("left 1.5x", vod_left_ms(0, 90000, 1.5f), 60000);
+    check_i("left past end", vod_left_ms(3100000, 3000000, 1.0f), 0);
+    check_i("left no dur", vod_left_ms(1000, -1, 1.0f), -1);
+    check_i("left rate 0", vod_left_ms(0, 5000, 0.0f), 5000);
+    vod_clock_hm(23, 5, "H:mm", b, sizeof b);
+    check_s("clock 24", b, "23:05");
+    vod_clock_hm(9, 5, "H:mm", b, sizeof b);
+    check_s("clock 24 short", b, "9:05");
+    vod_clock_hm(9, 5, "HH:mm", b, sizeof b);
+    check_s("clock 24 padded", b, "09:05");
+    vod_clock_hm(21, 5, "h:mm a", b, sizeof b);
+    check_s("clock 12 pm", b, "9:05 PM");
+    vod_clock_hm(0, 30, "h:mm a", b, sizeof b);
+    check_s("clock 12 midnight", b, "12:30 AM");
+    vod_clock_hm(12, 0, "h:mm a", b, sizeof b);
+    check_s("clock 12 noon", b, "12:00 PM");
     vod_format_time(245000, b, sizeof b);
     check_s("time m", b, "04:05");
     vod_format_time(4000, b, sizeof b);
@@ -253,6 +275,86 @@ static void test_restricted(void)
     check_i("restricted none", vod_restricted_marker("#EXTM3U"), 0);
 }
 
+/* seek previews: the info file as Twitch serves it (2026-12-16: a 14:24 recording, tiles every
+ * 5 s; "low" on one tall sheet, "high" on four sheets of 5 x 10) */
+static void test_storyboard(void)
+{
+    const char *info =
+        "[{\"count\":173,\"width\":160,\"rows\":35,\"images\":[\"7-low-0.jpg\"],\"interval\":5,\"quality\":\"low\","
+        "\"cols\":5,\"height\":90},{\"count\":173,\"width\":220,\"rows\":10,\"images\":[\"7-high-0.jpg\","
+        "\"7-high-1.jpg\",\"7-high-2.jpg\",\"7-high-3.jpg\"],\"interval\":5,\"quality\":\"high\",\"cols\":5,"
+        "\"height\":124}]";
+    Sj *j = sj_parse(info);
+    VodStoryboard sb;
+    check_i("sb parse", vod_parse_storyboard(j, &sb), 0);
+    sj_free(j);
+    check_i("sb high w", sb.w, 220);
+    check_i("sb high h", sb.h, 124);
+    check_i("sb cols", sb.cols, 5);
+    check_i("sb rows", sb.rows, 10);
+    check_i("sb count", sb.count, 173);
+    check_i("sb interval", sb.interval_ms, 5000);
+    check_i("sb sheets", sb.nimg, 4);
+    check_s("sb sheet 2", sb.img[2], "7-high-2.jpg");
+    int sh = -9, c = -9, r = -9;
+    check_i("tile 0", vod_storyboard_tile(&sb, 0, &sh, &c, &r), 0);
+    check_i("tile 0 sheet", sh, 0);
+    check_i("tile 0 col", c, 0);
+    check_i("tile 0 row", r, 0);
+    check_i("tile 4.999 s", vod_storyboard_tile(&sb, 4999, &sh, &c, &r), 0);
+    check_i("tile 5 s", vod_storyboard_tile(&sb, 5000, &sh, &c, &r), 1);
+    check_i("tile 5 s col", c, 1);
+    /* 4:07 = tile 49, the last of sheet 0 (col 4, row 9); 4:10 = tile 50, the first of sheet 1 */
+    check_i("tile 49", vod_storyboard_tile(&sb, 247000, &sh, &c, &r), 49);
+    check_i("tile 49 sheet", sh, 0);
+    check_i("tile 49 col", c, 4);
+    check_i("tile 49 row", r, 9);
+    check_i("tile 50", vod_storyboard_tile(&sb, 250000, &sh, &c, &r), 50);
+    check_i("tile 50 sheet", sh, 1);
+    check_i("tile 50 col", c, 0);
+    check_i("tile 50 row", r, 0);
+    check_i("tile 137", vod_storyboard_tile(&sb, 687000, &sh, &c, &r), 137);
+    check_i("tile 137 sheet", sh, 2);
+    check_i("tile 137 col", c, 2);
+    check_i("tile 137 row", r, 7);
+    /* past the end: the last tile (172 = sheet 3, col 2, row 4); before the start: the first */
+    check_i("tile past end", vod_storyboard_tile(&sb, 99999999, &sh, &c, &r), 172);
+    check_i("tile past end sheet", sh, 3);
+    check_i("tile past end col", c, 2);
+    check_i("tile past end row", r, 4);
+    check_i("tile negative", vod_storyboard_tile(&sb, -500, &sh, &c, &r), 0);
+    VodStoryboard none;
+    memset(&none, 0, sizeof none);
+    check_i("tile unusable", vod_storyboard_tile(&none, 1000, &sh, &c, &r), -1);
+    /* only "low": taken; fractional interval; count clamped to the sheets' tiles */
+    j = sj_parse("[{\"count\":300,\"width\":160,\"rows\":2,\"images\":[\"a.jpg\"],\"interval\":2.5,\"quality\":"
+                 "\"low\",\"cols\":5,\"height\":90}]");
+    check_i("sb low only", vod_parse_storyboard(j, &sb), 0);
+    sj_free(j);
+    check_i("sb low w", sb.w, 160);
+    check_i("sb low interval", sb.interval_ms, 2500);
+    check_i("sb low count clamped", sb.count, 10);
+    /* broken: not a list, missing numbers, a file name with a path */
+    j = sj_parse("{\"count\":1}");
+    check_i("sb object", vod_parse_storyboard(j, &sb), -1);
+    sj_free(j);
+    j = sj_parse("[{\"count\":10,\"images\":[\"a.jpg\"],\"interval\":5,\"quality\":\"high\"}]");
+    check_i("sb no size", vod_parse_storyboard(j, &sb), -1);
+    sj_free(j);
+    j = sj_parse("[{\"count\":10,\"width\":1,\"height\":1,\"rows\":1,\"cols\":1,\"images\":[\"../x.jpg\"],"
+                 "\"interval\":5}]");
+    check_i("sb bad file", vod_parse_storyboard(j, &sb), -1);
+    sj_free(j);
+    check_i("sb null", vod_parse_storyboard(NULL, &sb), -1);
+    char u[200];
+    check_i("sb url", vod_storyboard_url("https://d.cloudfront.net/abc_x_1_2/storyboards/7-info.json", "7-high-1.jpg",
+                                         u, sizeof u), 0);
+    check_s("sb url text", u, "https://d.cloudfront.net/abc_x_1_2/storyboards/7-high-1.jpg");
+    check_i("sb url http", vod_storyboard_url("http://d/x/7-info.json", "a.jpg", u, sizeof u), -1);
+    check_i("sb url slash file", vod_storyboard_url("https://d/x/7-info.json", "y/a.jpg", u, sizeof u), -1);
+    check_i("sb url short", vod_storyboard_url("https://d/x/7-info.json", "a.jpg", u, 10), -1);
+}
+
 REGISTER_TD("vod_selftest", td_vod_selftest);
 int td_vod_selftest(const char *td_args_)
 {
@@ -264,6 +366,7 @@ int td_vod_selftest(const char *td_args_)
     test_next();
     test_queue();
     test_restricted();
+    test_storyboard();
     td_log("vod_selftest: %d failed", fails);
     return fails ? 1 : 0;
 }
@@ -491,8 +594,15 @@ int td_vod_is(const char *td_args_)
     else if (!strcmp(w, "hud")) snprintf(got, sizeof got, "%s", pv.hud_until ? pv.hud : "");
     else if (!strcmp(w, "pos")) snprintf(got, sizeof got, "%ld", pv_position() / 1000);
     else if (!strcmp(w, "seeks")) snprintf(got, sizeof got, "%d", pv.seeks_sent);
+    else if (!strcmp(w, "sb")) {
+        static const char *sbs[] = { "idle", "loading", "ready", "none" };
+        snprintf(got, sizeof got, "%s", sbs[pv_preview_state()]);
+    }
+    else if (!strcmp(w, "sheets")) snprintf(got, sizeof got, "%d", pv_preview_sheets());
+    else if (!strcmp(w, "preview")) { float pw, ph; snprintf(got, sizeof got, "%d", pv_preview_size(&pw, &ph)); }
+    else if (!strcmp(w, "left")) { if (!pv_left_text(pv.tl_pos, pv.tl_dur, got, sizeof got)) got[0] = 0; }
     else { td_fail("vod_is: unknown %s", w); return 1; }
-    if (!strcmp(w, "hud")) ok = v[0] ? strstr(got, v) != NULL : !got[0];
+    if (!strcmp(w, "hud") || !strcmp(w, "left")) ok = v[0] ? strstr(got, v) != NULL : !got[0];
     else if (!strcmp(w, "pos")) ok = labs(atol(got) - atol(v)) <= 2;
     else ok = !strcmp(got, v);
     td_metric("vod_pos_s", (double)(pv_position() / 1000));

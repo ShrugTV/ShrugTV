@@ -729,7 +729,7 @@
     <string name="theme_text_scale">Textgröße</string>
     <string name="theme_text_scale_summary">Aller Text der App, zusätzlich zur Größe am Gerät.</string>
     <string name="theme_animations">Animationen</string>
-    <string name="theme_animations_summary">Aus: kein Überblenden von Bildern und Startbild.</string>
+    <string name="theme_animations_summary">Aus: kein Überblenden von Bildern, Seiten und Startbild.</string>
     <string name="theme_reset">Alles auf den Skin zurücksetzen</string>
     <string name="theme_reset_none">Nichts geändert, alles kommt vom Skin</string>
     <string name="theme_from_skin">Vom Skin</string>

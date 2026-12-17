@@ -13,6 +13,7 @@
 #include "gfx.h"
 #include "img.h"
 #include "jobs.h"
+#include "keyhints.h"
 #include "keys.h"
 #include "log.h"
 #include "media.h"
@@ -26,6 +27,7 @@
 #include "text.h"
 #include "toast.h"
 #include "player.h"
+#include "datamirror.h"
 #ifdef SHRUG_DESKTOP
 #include "testdrive.h"
 #endif
@@ -49,7 +51,7 @@
 
 #define APP_ID "com.shrug.shrugtv.webos"
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.2.0"          /* the builds pass pkg/appinfo.json's version */
+#define SHRUG_VERSION "3.3.0"          /* the builds pass pkg/appinfo.json's version */
 #endif
 static SDL_Window *app_win;
 #define MAX_SLEEP_MS 1000
@@ -598,6 +600,7 @@ static void draw_frame(void)
     in_draw = 1;
     gfx_begin_frame();
     nav_draw();
+    keyhints_draw();                 /* over the page, under the mini player and the toasts */
     mini_draw();
     toast_draw();
     gfx_end_frame();
@@ -706,6 +709,7 @@ static void loop(void)
         if (nav_tick(now)) dirty = 1;
         stall_check(&st, "screen ticks");
         if (toast_tick(now)) dirty = 1;
+        if (keyhints_tick(now)) dirty = 1;
         if (ps_tick(now)) dirty = 1;
         if (preview_tick(now)) dirty = 1;
         stall_check(&st, "toast, playstart");
@@ -917,6 +921,8 @@ int app_run(int argc, char **argv)
     post_lock = SDL_CreateMutex();
     log_init(app_data_dir());
     (void)now_ms();
+    /* LG: a copy of the data outside the app folder, restored after an uninstall */
+    datamirror_init(app_data_dir(), NULL);
     prefs_load(app_data_dir());
     char ca[800];
     snprintf(ca, sizeof ca, "%scacert.pem", app_asset_dir());

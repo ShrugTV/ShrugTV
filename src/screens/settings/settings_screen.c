@@ -677,7 +677,7 @@ static void enter_info(St *st)
     int info = info_of(st->sel);
     if (info < 0) return;
     layout(st);
-    if (st->info_first >= st->info_n) return;           /* About: nothing to focus on the right */
+    if (st->info_first >= st->info_n) return;           /* a page without a focusable card */
     st->in_list = 1;
     st->info_focus = st->info_first;
     scroller_focus(&st->info_sc, st->info_y[st->info_focus], st->info_h[st->info_focus], PIVOT_DEFAULT);
@@ -977,6 +977,8 @@ static int key_info(St *st, const KeyEv *k)
         return 1;
     }
     if (k->code == K_LEFT && k->act == KA_DOWN) { st->in_list = 0; st->info_focus = -1; app_dirty(); return 1; }
+    /* About's card "Tour" */
+    if (ok_click(k) && info_of(st->sel) == INFO_ABOUT && st->info_focus == 1) { tour_open(); return 1; }
     return 1;
 }
 
@@ -1364,8 +1366,9 @@ static void ss_draw(Screen *s)
     }
 }
 
+/* TRANS_FADE: the kernel's 160 ms page fade (scr.c) */
 const ScreenDef settings_def = {
-    "settings", sizeof(St), SCR_OPAQUE | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "settings", sizeof(St), SCR_OPAQUE | SCR_OK_ON_DOWN, TRANS_FADE, TRANS_FADE,
     ss_enter, ss_leave, NULL, ss_resume, ss_key, NULL, ss_tick, ss_draw, NULL, NULL
 };
 REGISTER_SCREEN(settings_def);

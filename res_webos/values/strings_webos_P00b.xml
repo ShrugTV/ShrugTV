@@ -3,4 +3,12 @@
 <resources>
     <!-- nav_go() for a route no package registered yet (notported.c); %1$s = route name -->
     <string name="webos_not_ported_yet">Not ported yet: %1$s</string>
+    <!-- key legend of the pages (keyhints.c): the key on the remote, then what it does -->
+    <string name="webos_keyhint_ok">OK</string>
+    <string name="webos_keyhint_watch">Watch</string>
+    <string name="webos_keyhint_open">Open</string>
+    <string name="webos_keyhint_hold_menu">hold: Menu</string>
+    <string name="webos_keyhint_favorite">Favourite</string>
+    <string name="webos_keyhint_search">Search</string>
+    <string name="webos_keyhint_settings">Settings</string>
 </resources>

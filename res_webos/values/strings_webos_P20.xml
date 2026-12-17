@@ -7,4 +7,6 @@
     <string name="webos_p20_duration_min">%1$d min</string>
     <!-- %1$d = hours, %2$s = minutes with two digits -->
     <string name="webos_p20_duration_h_min">%1$d h %2$s min</string>
+    <!-- Home: Back in the icon bar arms the exit, a second Back within 2 s leaves the app -->
+    <string name="webos_home_exit_again">Press Back again to exit</string>
 </resources>

@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">Хранится на этом устройстве</string>
     <string name="info_privacy_device">Ваш вход в Twitch (токен доступа), настройки, избранное, прогресс просмотра видео, статистика просмотров (какие каналы вы смотрели, когда и как долго; хранится 25 месяцев в базе данных, не входящей в резервные копии, удаляется на странице статистики) и локальный журнал ошибок. Ничто из этого не покидает устройство. Выход из аккаунта удаляет вход; очистка данных приложения в системных настройках удаляет всё.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Трансляции, видео, чат, данные каналов, вход и события в эфире поступают напрямую от Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch обрабатывает эти данные в соответствии со своей политикой конфиденциальности (twitch.tv/p/legal/privacy-notice). Правовое основание: ст. 6(1)(b) GDPR, использование Twitch по вашему запросу.</string>
+    <string name="info_privacy_twitch">Трансляции, видео, чат, данные каналов, вход и события в эфире поступают напрямую от Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; записи и их превью при перемотке — с видеосерверов, которые указывает Twitch, на cloudfront.net). Twitch обрабатывает эти данные в соответствии со своей политикой конфиденциальности (twitch.tv/p/legal/privacy-notice). Правовое основание: ст. 6(1)(b) GDPR, использование Twitch по вашему запросу.</string>
     <string name="info_privacy_h_emotes">Сервисы эмоутов</string>
     <string name="info_privacy_emotes">Чтобы показывать сторонние эмоуты в чате, приложение загружает списки и изображения эмоутов с BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) и 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Они узнают, какой канал вы смотрите. Правовое основание: ст. 6(1)(f) GDPR, показ чата как на Twitch.</string>
     <string name="info_privacy_h_optional">Другие сервисы</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">Размер текста</string>
     <string name="theme_text_scale_summary">Весь текст приложения, поверх размера, заданного на устройстве.</string>
     <string name="theme_animations">Анимации</string>
-    <string name="theme_animations_summary">Выкл.: без плавного появления изображений и стартового экрана.</string>
+    <string name="theme_animations_summary">Выкл.: без плавного появления изображений, страниц и стартового экрана.</string>
     <string name="theme_reset">Сбросить всё до темы</string>
     <string name="theme_reset_none">Ничего не изменено, всё берётся из темы</string>
     <string name="theme_from_skin">Из темы</string>

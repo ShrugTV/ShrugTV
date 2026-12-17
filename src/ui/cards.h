@@ -27,6 +27,8 @@ typedef struct {
 float w_card_size(const Item *it, const CardOpts *o, float *h_card, float *h_total);
 /* v1 append: the card w_card drew focused in the last frame; 1 = there is one */
 int   card_focused_item(Item *out);
+/* v1 append: the card w_card drew focused in the frame being drawn now; 1 = there is one */
+int   card_focused_now(Item *out);
 /* One card with its focus effect (scale about its centre, border/glow per theme). */
 void  w_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int focused, int pressed);
 void  card_info_row(const Item *it, float x, float y, float w);

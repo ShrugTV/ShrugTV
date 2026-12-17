@@ -296,7 +296,8 @@ static void lg_draw(Screen *s)
     gfx_tag(NULL);
 }
 
-/* Android: a 500 ms cross-fade (res/transition/activity_fade.xml); the kernel does not animate TRANS_* yet */
+/* Android: a 500 ms cross-fade (res/transition/activity_fade.xml); the kernel fades every TRANS_* page in 160 ms (scr.c,
+ *) */
 const ScreenDef login_def = {
     "login", sizeof(Login), SCR_OPAQUE | SCR_OK_ON_DOWN, TRANS_FADE, TRANS_FADE,
     lg_enter, lg_leave, lg_pause, lg_resume, lg_key, NULL, lg_tick, lg_draw, NULL, NULL

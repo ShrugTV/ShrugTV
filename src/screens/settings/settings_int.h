@@ -1,5 +1,5 @@
-/* Package-local header of P29 (settings screen, info pages, debug page): what the files of src/screens/settings,
- * src/screens/infopages and src/screens/debug share. Not a contract; nothing outside P29 includes it. */
+/* Package-local header of P29 (settings screen, info pages, debug page, tour): what the files of src/screens/settings,
+ * src/screens/infopages, src/screens/debug and src/screens/tour share. Not a contract; nothing outside P29 includes it. */
 #ifndef SHRUG_SETTINGS_INT_H
 #define SHRUG_SETTINGS_INT_H
 
@@ -48,16 +48,23 @@ int         sc_own_hex(const char *key, char *out, size_t n);   /* 1 = an own co
 int  sa_run(struct Screen *s, const char *key);
 
 /* ---- info pages (infopages.c, settings.md 9) ---- */
-/* the imprint is the public edition's only */
-enum { INFO_ABOUT, INFO_CHANGES, INFO_PRIVACY, INFO_LICENCES, INFO_IMPRINT,
-       INFO__N = PREFS_EDITION_HOMELAB ? INFO_IMPRINT : INFO_IMPRINT + 1 };
+/* both editions have the imprint */
+enum { INFO_ABOUT, INFO_CHANGES, INFO_PRIVACY, INFO_LICENCES, INFO_IMPRINT, INFO__N };
 const char *ip_title(int page);
 const char *ip_id(int page);                               /* "about", "changes", "privacy", "licences" */
 int   ip_by_id(const char *id);                            /* -1 unknown */
 /* cards of the page for a column w wide: ys/hs filled (content y from 0), returns the count; *focusable_from = the
- * first focusable card (the intro cards of Privacy/Licences are not focusable; About has none: = count) */
+ * first focusable card (the intro cards of Privacy/Licences and About's text card are not focusable; About's "Tour" card is) */
 int   ip_layout(int page, float w, float *ys, float *hs, int max, int *focusable_from, float *content_h);
 void  ip_draw(int page, float x, float y, float w, float view_h, float scroll, int focus);
+/* the changelog for the "What's new" card (src/screens/tour): versions newest first, a version's "New" bullets
+ * (pointers into the parsed changelog, valid until the next parse), the rich text of the bullets */
+int   ip_cl_count(void);
+const char *ip_cl_version(int v);
+int   ip_cl_new(int v, const char **out, int max);
+float ip_rich(const char *text, float sp, float line_sp, float max_w, float x, float y, int draw);
+/* About's card "Tour" (index 1): OK opens the tour (src/screens/tour/tour.c) */
+void  tour_open(void);
 
 /* ---- debug page (debugpage.c) ---- */
 void  dbg_open(void);

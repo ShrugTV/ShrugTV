@@ -11,6 +11,10 @@
 #include "hub.h"
 #include "img.h"
 #include "jobs.h"
+#include "log.h"
+#include "media.h"
+#include "playerr.h"
+#include "playstart.h"
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "store.h"
@@ -135,6 +139,99 @@ void pl_cards_clear(void)
     slow = 0;
     pl.raid_until = 0;
     pl.sugg_state = 0;
+    pl.perr = PERR_NONE;
+    pl.perr_cap = 0;              /* pl_retry keeps it for the same item */
+    pl.perr_vod_state = 0;
+}
+
+/* ---- the failure's cause and OK's action ---- */
+
+typedef struct { Item channel, vod; int rc; } ArchJob;
+
+static void arch_run(void *ud)
+{
+    ArchJob *j = ud;
+    j->rc = twp_last_archive(&j->channel, &j->vod);
+}
+
+static void arch_done(void *ud, int dropped)
+{
+    ArchJob *j = ud;
+    if (!dropped && pl.open && pl.has_item && pl.perr_vod_state == 1 && !strcmp(pl.cur.login, j->channel.login)) {
+        pl.perr_vod_state = j->rc == 0 ? 2 : 3;
+        if (j->rc == 0) pl.perr_vod = j->vod;
+        app_dirty();
+    }
+    free(j);
+}
+
+void pl_cause_update(void)
+{
+    PerrCause c = PERR_NONE;
+    const char *why = "";
+    if (!pl.mode) {
+        why = ps_error();
+        if (!why[0]) why = media_error();
+        c = perr_classify(why, pl_is_live());
+        if (pl.status == PS_ENDED && c != PERR_OFFLINE) c = PERR_NONE;    /* a stream that ended: no failure */
+        else if (pl.status == PS_ERROR && c == PERR_NONE) c = PERR_GENERIC;
+    }
+    if ((int)c != pl.perr && c != PERR_NONE) LOGI("player", "failure cause %s (%s)", perr_name(c), why);
+    pl.perr = c;
+    /* an offline channel: its last recording is the offer, looked up once (a rare moment, nothing waits on it) */
+    if (c == PERR_OFFLINE && pl.builtin == 1 && !pl.perr_vod_state) {
+        ArchJob *j = calloc(1, sizeof *j);
+        if (!j) return;
+        j->channel = pl.cur;
+        pl.perr_vod_state = 1;
+        if (!jobs_submit(JP_BACKGROUND, pl.gen, "pl_arch", arch_run, arch_done, j)) { free(j); pl.perr_vod_state = 3; }
+    }
+}
+
+static int lower_cap(void)
+{
+    int h[PL_QMAX], n = 0;
+    for (int i = 0; i < pl.nq && i < PL_QMAX; i++) h[n++] = pl.q[i].height;
+    return perr_lower_cap(pl_quality_cap(), h, n);
+}
+
+static PerrAction card_action(int *cap)
+{
+    *cap = lower_cap();
+    return perr_action((PerrCause)pl.perr, *cap, pl.perr_vod_state == 2);
+}
+
+void pl_card_ok(void)
+{
+    int cap;
+    switch (card_action(&cap)) {
+    case PERR_ACT_LOWER: {
+        /* the same item with the next lower cap; the menu shows that variant when the list is known */
+        media_set_quality(cap);
+        pl.perr_cap = cap;
+        for (int i = 0; i < pl.nq; i++)
+            if (pl.q[i].height == cap) { pl.q_cur = i; pl.q_last_picture = i; }
+        char hd[16], msg[64];
+        snprintf(hd, sizeof hd, "%dp", cap);
+        TRF(msg, sizeof msg, S_webos_perr_lowered, TA_S(hd));
+        LOGI("player", "error card: lower quality to %dp", cap);
+        pl_retry();
+        pl_hud(msg, 2500);
+        break;
+    }
+    case PERR_ACT_LAST_VOD: {
+        Item v = pl.perr_vod;
+        LOGI("player", "error card: last recording %s", v.id);
+        player_switch(&v, NULL, 0, -1);
+        break;
+    }
+    case PERR_ACT_BACK:
+        pl_leave();
+        break;
+    default:
+        pl_retry();
+        break;
+    }
 }
 
 int pl_status_card_shown(void)
@@ -255,15 +352,17 @@ static void centre_column(Rectf va)
     TextMetrics mh = hud_a > 0.001f && pl.hud[0] ? text_measure(pl.hud, &hs, &hb) : (TextMetrics){ 0 };
     float hud_w = mh.w + dp(48), hud_h = mh.h + dp(24);
     /* status card */
-    char title[160], next[400] = "", hint[160];
+    char title[160], next[400] = "", hint[160], cause[200] = "";
     const char *game = "";
     TextStyle ts = text_style(20, FW_BOLD), ns = text_style(16, FW_SEMIBOLD), gs = text_style(14, FW_REGULAR);
     TextBox nb = { dp(640), 2, TXT_CENTER };
-    TextMetrics mt = { 0 }, mn = { 0 }, mg = { 0 }, mi = { 0 };
+    TextMetrics mt = { 0 }, mn = { 0 }, mg = { 0 }, mi = { 0 }, mc = { 0 };
     float card_w = 0, card_h = 0;
     if (card) {
         snprintf(title, sizeof title, "%s", tr(pl.status == PS_ERROR ? S_player_playback_error
                                                 : pl_is_live() ? S_player_stream_ended : S_player_vod_ended));
+        int cause_id = perr_text((PerrCause)pl.perr);
+        if (cause_id >= 0) snprintf(cause, sizeof cause, "%s", tr(cause_id));
         if (pl.sugg_state == 2) {
             const char *nm = pl.sugg.name[0] ? pl.sugg.name : pl.sugg.login;
             if (pl.sugg_countdown) {
@@ -275,17 +374,34 @@ static void centre_column(Rectf va)
             }
             game = pl.sugg.game;
         }
-        snprintf(hint, sizeof hint, "%s", tr(pl.sugg_state == 2 ? S_player_next_hint : S_player_status_hint));
+        if (pl.sugg_state == 2) {
+            snprintf(hint, sizeof hint, "%s", tr(S_player_next_hint));
+        } else {
+            int cap;
+            PerrAction a = pl.perr != PERR_NONE ? card_action(&cap) : PERR_ACT_RETRY;
+            if (a == PERR_ACT_LOWER) {
+                char hd[16];
+                snprintf(hd, sizeof hd, "%dp", cap);
+                TRF(hint, sizeof hint, S_webos_perr_hint_lower, TA_S(hd));
+            } else {
+                snprintf(hint, sizeof hint, "%s", tr(a == PERR_ACT_LAST_VOD ? S_webos_perr_hint_last_vod
+                                                     : a == PERR_ACT_BACK ? S_webos_perr_hint_back
+                                                     : S_player_status_hint));
+            }
+        }
         mt = text_measure(title, &ts, NULL);
+        if (cause[0]) mc = text_measure(cause, &ns, &nb);
         if (next[0]) mn = text_measure(next, &ns, &nb);
         if (game[0]) mg = text_measure(game, &gs, NULL);
         mi = text_measure(hint, &gs, NULL);
         float cw = mt.w;
+        if (mc.w > cw) cw = mc.w;
         if (mn.w > cw) cw = mn.w;
         if (mg.w > cw) cw = mg.w;
         if (mi.w > cw) cw = mi.w;
         card_w = cw + dp(64);
-        card_h = dp(40) + mt.h + (next[0] ? dp(10) + mn.h : 0) + (game[0] ? mg.h : 0) + dp(8) + mi.h;
+        card_h = dp(40) + mt.h + (cause[0] ? dp(6) + mc.h : 0) + (next[0] ? dp(10) + mn.h : 0) + (game[0] ? mg.h : 0) +
+                 dp(8) + mi.h;
     }
     float total = (mh.w > 0 ? hud_h : 0) + (card ? card_h : 0) + (mh.w > 0 && card ? dp(12) : 0);
     if (total <= 0) {
@@ -312,6 +428,11 @@ static void centre_column(Rectf va)
         float cy = y + dp(20), cx = x + card_w / 2;
         text_draw(title, &ts, NULL, cx - mt.w / 2, cy, 0xFFFFFFFF);
         cy += mt.h;
+        if (cause[0]) {
+            cy += dp(6);
+            text_draw(cause, &ns, &nb, cx - nb.max_w / 2, cy, white_a(0.85f));
+            cy += mc.h;
+        }
         if (next[0]) {
             cy += dp(10);
             text_draw(next, &ns, &nb, cx - nb.max_w / 2, cy, 0xFFFFFFFF);

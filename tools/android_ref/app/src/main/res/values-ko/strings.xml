@@ -334,7 +334,7 @@
     <string name="info_privacy_h_device">이 기기에 저장되는 정보</string>
     <string name="info_privacy_device">Twitch 로그인 정보(액세스 토큰), 설정, 즐겨찾기, 영상 시청 진행 상황, 시청 통계(어떤 채널을 언제 얼마나 봤는지, 25개월간 보관, 백업에 포함되지 않는 데이터베이스에 저장, 통계 페이지에서 삭제), 로컬 오류 로그가 저장돼요. 이 중 어느 것도 기기 밖으로 나가지 않아요. 로그아웃하면 로그인 정보가 삭제되고, 시스템 설정에서 앱 데이터를 지우면 모든 정보가 삭제돼요.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">스트림, 영상, 채팅, 채널 데이터, 로그인, 라이브 이벤트는 Twitch Interactive, Inc.에서 직접 가져와요(id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net). Twitch는 자체 개인정보 처리방침(twitch.tv/p/legal/privacy-notice)에 따라 이 데이터를 처리해요. 법적 근거: GDPR 제6조 제1항 (b)호, 사용자가 요청한 Twitch 이용.</string>
+    <string name="info_privacy_twitch">스트림, 영상, 채팅, 채널 데이터, 로그인, 라이브 이벤트는 Twitch Interactive, Inc.에서 직접 가져와요(id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; 녹화본과 탐색 미리보기는 Twitch가 지정하는 cloudfront.net의 동영상 서버에서). Twitch는 자체 개인정보 처리방침(twitch.tv/p/legal/privacy-notice)에 따라 이 데이터를 처리해요. 법적 근거: GDPR 제6조 제1항 (b)호, 사용자가 요청한 Twitch 이용.</string>
     <string name="info_privacy_h_emotes">이모티콘 서비스</string>
     <string name="info_privacy_emotes">채팅에 타사 이모티콘을 표시하기 위해 앱은 BetterTTV(api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ(api.frankerfacez.com, cdn.frankerfacez.com), 7TV(7tv.io, cdn.7tv.app, events.7tv.io)에서 이모티콘 목록과 이미지를 불러와요. 이 서비스들은 사용자가 어떤 채널을 보고 있는지 알 수 있어요. 법적 근거: GDPR 제6조 제1항 (f)호, Twitch와 같은 채팅 표시.</string>
     <string name="info_privacy_h_optional">기타 서비스</string>
@@ -712,7 +712,7 @@
     <string name="theme_text_scale">글자 크기</string>
     <string name="theme_text_scale_summary">기기에서 설정한 크기에 더해 앱 전체의 글자 크기를 조정해요.</string>
     <string name="theme_animations">애니메이션</string>
-    <string name="theme_animations_summary">끄면 사진과 시작 화면이 페이드되지 않아요.</string>
+    <string name="theme_animations_summary">끄면 사진, 페이지, 시작 화면이 페이드되지 않아요.</string>
     <string name="theme_reset">모든 값을 스킨 기준으로 초기화</string>
     <string name="theme_reset_none">변경 사항이 없어요. 모든 값이 스킨에서 와요</string>
     <string name="theme_from_skin">스킨 기준</string>

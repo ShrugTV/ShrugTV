@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): Ursache eines Wiedergabefehlers und Aktion auf OK. -->
+<resources>
+    <string name="webos_perr_network">Keine Internetverbindung. Bitte das Netzwerk prüfen und erneut versuchen.</string>
+    <string name="webos_perr_refused">Twitch lässt die Wiedergabe gerade nicht zu.</string>
+    <string name="webos_perr_geo">Das ist in deiner Region nicht verfügbar.</string>
+    <string name="webos_perr_subs">Nur Abonnenten dieses Kanals können das ansehen.</string>
+    <string name="webos_perr_restricted">Der Zugriff auf diese Aufzeichnung ist eingeschränkt.</string>
+    <string name="webos_perr_offline">Der Kanal ist offline.</string>
+    <string name="webos_perr_gone">Dieses Video ist nicht mehr verfügbar.</string>
+    <string name="webos_perr_slow">Die Verbindung ist zu langsam für diese Qualität.</string>
+    <string name="webos_perr_decoder">Dieses Gerät kann das Videoformat nicht abspielen.</string>
+    <string name="webos_perr_generic">Das Video ließ sich nicht laden.</string>
+    <string name="webos_perr_hint_lower">OK: in %1$s abspielen · Zurück: verlassen</string>
+    <string name="webos_perr_hint_last_vod">OK: letzte Aufzeichnung ansehen · Zurück: verlassen</string>
+    <string name="webos_perr_hint_back">OK oder Zurück: verlassen</string>
+    <string name="webos_perr_lowered">Qualität: %1$s</string>
+</resources>
