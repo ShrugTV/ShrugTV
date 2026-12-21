@@ -28,7 +28,7 @@
 ---
 
 > **Version 3 is a rewrite in C** (SDL2): one code base for LG webOS, Android TV and Fire TV. Versions up to 2.5.1 are the
-> Kotlin app. The screenshots are from version 2; version 3 looks the same.
+> Kotlin app. The screenshots are from version 2; since 3.6 buttons rest as dark glass and turn into a white pill when focused.
 
 ## Platforms
 
@@ -44,6 +44,10 @@ Both packages are built from the same source and have the same pages, settings a
 | **In use on** | OLED C3 (webOS 23), every day | Fire TV Stick |
 
 Other models should work but have not been tried: reports are welcome.
+
+**Windows:** the same source also builds a Windows program with picture and sound (libmpv), mouse and keyboard, its own title
+bar and an *Interface size* setting; `python tools/build.py win --zip` makes a portable ZIP that keeps its data next to
+`shrugtv.exe`. It is not offered as a download yet (see [Build](#build)).
 
 ## Why ShrugTV
 
@@ -122,6 +126,9 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | **Channel switcher** | Up in the player opens a list of followed, same category, recent and top streams; Up/Down again cycles the list. |
 | **Recordings** | Time left and the clock time it ends, picture previews while you seek, and a choice to resume or start over. |
 | **Clear errors** | When a stream cannot play, the app says why (no network, not in your region, offline, too slow) and offers the step that helps. |
+| **One focus look** | Buttons, rows, lists and menus rest as dark glass and turn into a white pill when focused; raid, notices and toasts share one stack in the player. |
+| **Zapping everywhere** | Left and Right in the player step through the list you came from: followed channels, Browse or a category. |
+| **Remote keys** | Colour keys, P+/P− and Play/Pause work on LG and on Android TV remotes that have them. |
 | **First start** | A short tour of the remote and the main pages; after an update, a card with what is new. |
 | **Replay and live rewind** | Jump back in a live stream and return to live with one key. |
 | **Chat** | Animated new messages, merged spam, 7TV, BTTV and FFZ emotes, highlights, filters, layout next to or over the video, adjustable width, height, font and position. |
@@ -264,6 +271,7 @@ ExoPlayer's libraries are fetched on the first build and checked against their S
 ```
 python tools/build.py test             # unit tests
 python tools/build.py pc               # the app as a Windows program, without a picture
+python tools/build.py win --zip        # the Windows app with picture: dist/windows/*.zip (needs libmpv-2.dll in desktop\mpv or SHRUG_MPV)
 python tools/build.py                  # LG webOS: dist/*.ipk
 python tools/build_android.py --no-probe   # Android TV and Fire TV: dist/android/*.apk
 ```

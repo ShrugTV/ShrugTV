@@ -15,6 +15,7 @@
  */
 #include "player_int.h"
 
+#include "focus.h"
 #include "gfx.h"
 #include "icons.h"
 #include "icons_ids.h"
@@ -122,7 +123,10 @@ static int mouse(const SDL_Event *e)
     /* desktop mouse mode: the pointer no longer steers the focus (which opened the bar), so a
      * motion over the picture shows the bar and keeps it up like a desktop player; the hover goes on in keys.c */
     if (e->type == SDL_MOUSEMOTION && !pv.drag && keys_mouse_mode() && wheel_here()) {
-        if (pl.ov == OV_NONE) pl_bar_open(1, 0);
+        /* a card over the plain picture that holds the focus (the status card's pills, live or recording) keeps the
+         * keys: the pointer hovers and clicks its pills instead of opening the bar, whose open state takes the pills'
+         * hit rects away */
+        if (pl.ov == OV_NONE && !focus_hit_focused(NULL, NULL)) pl_bar_open(1, 0);
         if (pl.ov == OV_CONTROLS) pl.last_key = app_now();
     }
     switch (e->type) {

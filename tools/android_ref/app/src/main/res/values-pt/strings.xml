@@ -337,11 +337,11 @@
     <string name="info_privacy_h_device">Armazenado neste dispositivo</string>
     <string name="info_privacy_device">Seu login da Twitch (token de acesso), suas configurações, favoritos, progresso de reprodução dos vídeos, as estatísticas de visualização (quais canais você assistiu, quando e por quanto tempo; guardadas por 25 meses, em um banco de dados que não faz parte dos backups, apagadas na página Estatísticas) e um log local de erros. Nada disso sai do dispositivo. Sair da conta remove o login; limpar os dados do app nas configurações do sistema remove tudo.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Transmissões, vídeos, chat, dados de canais, login e eventos ao vivo vêm diretamente da Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; as gravações e as suas pré-visualizações de avanço, dos servidores de vídeo indicados pela Twitch, em cloudfront.net). A Twitch trata esses dados conforme a própria política de privacidade (twitch.tv/p/legal/privacy-notice). Base legal: Art. 6(1)(b) do GDPR, o uso da Twitch que você solicita.</string>
+    <string name="info_privacy_twitch">Transmissões, vídeos, chat, dados de canais, login e eventos ao vivo vêm diretamente da Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; as gravações e suas prévias de avanço, dos servidores de vídeo indicados pela Twitch, em cloudfront.net). A Twitch trata esses dados conforme a própria política de privacidade (twitch.tv/p/legal/privacy-notice). Base legal: Art. 6(1)(b) do GDPR, o uso da Twitch que você solicita.</string>
     <string name="info_privacy_h_emotes">Serviços de emotes</string>
     <string name="info_privacy_emotes">Para mostrar emotes de terceiros no chat, o app carrega listas e imagens de emotes do BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), do FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) e do 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Eles ficam sabendo qual canal você está assistindo. Base legal: Art. 6(1)(f) do GDPR, o chat exibido como na Twitch.</string>
     <string name="info_privacy_h_optional">Outros serviços</string>
-    <string name="info_privacy_optional">Histórico do chat: ao abrir um chat, recent-messages.robotty.de fornece as últimas mensagens do canal e assim sabe de qual canal se trata. Ativado por padrão; você pode desativá-lo nas configurações do chat. Verificação de atualizações (versão pública): uma vez por dia o app carrega de github.com a lista da versão mais recente; o GitHub vê o seu endereço IP. Ativada por padrão; Configurações → App → Procurar atualizações a desativa. Home Assistant: o app se conecta ao broker MQTT que você informar. Página do celular: o app abre uma pequena página web na sua rede doméstica. Ambas ficam desativadas até você ativá-las nas configurações. Base legal do histórico do chat e da verificação de atualizações: Art. 6(1)(f) do GDPR, um chat que não começa vazio e o aviso de novas versões.</string>
+    <string name="info_privacy_optional">Histórico do chat: ao abrir um chat, recent-messages.robotty.de fornece as últimas mensagens do canal e assim sabe de qual canal se trata. Ativado por padrão; você pode desativá-lo nas configurações do chat. Verificação de atualizações (versão pública): uma vez por dia o app carrega de github.com a lista da versão mais recente; o GitHub vê seu endereço IP. Ativada por padrão; Configurações → App → Procurar atualizações a desativa. Home Assistant: o app se conecta ao broker MQTT que você informar. Página do celular: o app abre uma pequena página web na sua rede doméstica. Ambas ficam desativadas até você ativá-las nas configurações. Base legal do histórico do chat e da verificação de atualizações: Art. 6(1)(f) do GDPR, um chat que não começa vazio e o aviso de novas versões.</string>
     <string name="info_privacy_h_rights">Seus direitos</string>
     <string name="info_privacy_rights">Você tem direito de acesso, retificação, exclusão, limitação e oposição (Art. 15 a 21 do GDPR) e de apresentar reclamação a uma autoridade de proteção de dados. Como o app guarda seus dados apenas no seu dispositivo, você exerce a maioria desses direitos por conta própria, saindo da conta ou limpando os dados do app. Para dados mantidos pela Twitch ou pelos serviços de emotes, entre em contato com eles.</string>
     <string name="info_licences_intro">O ShrugTV é construído com os seguintes componentes de código aberto. Obrigado a seus autores.</string>
@@ -482,6 +482,8 @@
     <string name="login_step_1">Abra twitch.tv/activate no celular ou no PC</string>
     <string name="login_step_2">Digite o código à direita</string>
     <string name="login_step_3">Aprove, e a TV entra sozinha</string>
+    <string name="login_open_browser">Abrir no navegador</string>
+    <string name="login_step_3_pc">Aprove e o ShrugTV faz login sozinho</string>
     <string name="login_status_requesting">Solicitando código …</string>
     <string name="login_status_unreachable">Twitch inacessível, tentando de novo …</string>
     <string name="login_status_waiting">Aguardando aprovação …</string>
@@ -652,7 +654,7 @@
     <string name="settings_quiet_from">De</string>
     <string name="settings_quiet_to">Até</string>
     <string name="settings_update_check">Procurar atualizações</string>
-    <string name="settings_update_check_summary">Uma vez por dia o app consulta a página de versões do ShrugTV no GitHub para ver se há uma versão mais nova e avisa você. Ele não baixa nem instala nada; o GitHub vê o seu endereço IP. Ligado por padrão.</string>
+    <string name="settings_update_check_summary">Uma vez por dia o app consulta a página de versões do ShrugTV no GitHub para ver se há uma versão mais nova e avisa você. Ele não baixa nem instala nada; o GitHub vê seu endereço IP. Ligado por padrão.</string>
     <string name="settings_update_check_now">Verificar agora</string>
     <string name="settings_update_check_now_summary">Consulta imediatamente, sem o limite diário</string>
     <string name="update_available">A versão %1$s está disponível: %2$s</string>
@@ -750,7 +752,7 @@
     <string name="status_retry">Tentar de novo</string>
     <string name="settings_vods_seen">Gravações que assisti</string>
     <string name="settings_vods_seen_summary">Assistidas até 90 % ou mais; na página do canal e nas linhas da tela inicial</string>
-    <string name="settings_rows_tip">Um grupo por linha da tela inicial, na ordem em que ela as mostra. \"Mostrar na tela inicial\" liga ou desliga uma linha; \"Subir\" sobe-a uma posição e a primeira vai para o fim. \"Voltar à ordem original\" desfaz todas as mudanças. O que as linhas de clipes mostram é ajustado em Início → Clipes.</string>
+    <string name="settings_rows_tip">Um grupo por linha da tela inicial, na ordem em que ela as mostra. \"Mostrar na tela inicial\" liga ou desliga uma linha; \"Subir\" a move uma posição para cima e a primeira vai para o fim. \"Voltar à ordem original\" desfaz todas as mudanças. O que as linhas de clipes mostram é ajustado em Início → Clipes.</string>
     <string name="settings_row_move_up">Subir</string>
     <string name="settings_languages_tip">Um idioma de transmissão para o app todo, escolhido em \"Selecionar idioma\". Com o interruptor de categorias ligado, cada categoria ganha uma aba só com streams nesse idioma, e o interruptor abaixo abre as categorias nessa aba. Clipes com \"Só o idioma da minha transmissão\" também o usam.</string>
     <string name="settings_appearance_tip">O tema define todo o visual; cores, formas, superfícies e texto mudam partes dele, e \"Do tema\" volta a seguir o tema. A prévia mostra cada mudança na hora. \"Redefinir tudo para o tema\" remove suas mudanças. Um novo idioma reinicia as configurações para que cada tela mude.</string>

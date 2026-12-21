@@ -482,6 +482,8 @@
     <string name="login_step_1">Apri twitch.tv/activate sul telefono o sul PC</string>
     <string name="login_step_2">Inserisci il codice a destra</string>
     <string name="login_step_3">Approva, il TV accede da solo</string>
+    <string name="login_open_browser">Apri nel browser</string>
+    <string name="login_step_3_pc">Approva, ShrugTV accede da solo</string>
     <string name="login_status_requesting">Richiesta del codice …</string>
     <string name="login_status_unreachable">Twitch non raggiungibile, nuovo tentativo …</string>
     <string name="login_status_waiting">In attesa di approvazione …</string>

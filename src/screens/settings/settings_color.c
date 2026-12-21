@@ -315,6 +315,23 @@ static void cd_mode(Cd *d, int m)
     app_dirty();
 }
 
+/* no focus under this overlay (like dialog.c since): while it is on top the
+ * page beneath draws no focus and no hover. focus.c keeps one probe; a dialog above replaces it, so tick (runs before
+ * every draw) names ours again while we are on top: two stores, no draw. */
+extern const ScreenDef cd_side_def, cd_dim_def;
+static int cd_covers(void)
+{
+    Screen *t = nav_top();
+    return t && ((t->def == &cd_side_def || t->def == &cd_dim_def) && !((const Cd *)t->st)->closed);
+}
+
+static int cd_tick(Screen *s, Uint32 now)
+{
+    (void)now;
+    if (s == nav_top()) focus_cover(cd_covers);
+    return 0;
+}
+
 static void cd_enter(Screen *s, const void *arg)
 {
     const CdArg *a = arg;
@@ -334,6 +351,7 @@ static void cd_enter(Screen *s, const void *arg)
     /* mode 0 starts on the first swatch: it previews at once (onFocusChanged of the first colour) */
     cd_try(d, 0xFF000000u | PICKER[0]);
     cd_open = 1;
+    focus_cover(cd_covers);
 }
 
 static void cd_leave(Screen *s)
@@ -614,6 +632,7 @@ static void cd_draw(Screen *s)
 {
     Cd *d = s->st;
     if (d->closed) return;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     Card c = cd_card(d);
     TextStyle hs = ts_head(), bt = ts_btn(), sb = st_font(14, FW_BOLD, 0.1f);
     gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surfaceHigh);
@@ -701,12 +720,12 @@ static void cd_draw(Screen *s)
 REGISTER_SCREEN(cd_side_def);
 const ScreenDef cd_side_def = {
     "settings_color", sizeof(Cd), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    cd_enter, cd_leave, NULL, NULL, cd_key, cd_text, NULL, cd_draw, NULL, NULL
+    cd_enter, cd_leave, NULL, NULL, cd_key, cd_text, cd_tick, cd_draw, NULL, NULL
 };
 REGISTER_SCREEN(cd_dim_def);
 const ScreenDef cd_dim_def = {
     "settings_color_dim", sizeof(Cd), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    cd_enter, cd_leave, NULL, NULL, cd_key, cd_text, NULL, cd_draw, NULL, NULL
+    cd_enter, cd_leave, NULL, NULL, cd_key, cd_text, cd_tick, cd_draw, NULL, NULL
 };
 
 void sc_color_open(int node, int live)

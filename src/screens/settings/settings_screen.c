@@ -380,7 +380,14 @@ static Geo geo(St *st)
     g.panel_y = g.bc_y + text_line_height(&bt) + dp(14);
     g.pinned = pinned_now(st);
     g.list_x = g.col_x;
-    g.list_w = g.pinned ? PINNED_LIST_W : SCREEN_W - dp(60) - g.col_x;
+    /* A page with a preview narrows its list to make room for it, but the preview shows only beside the narrow rail:
+     * with the wide rail (focus on the menu) the list takes the whole width and narrows with the shrink. A window
+     * wider than 1920 (the Windows app) gives its extra width to the list, not to an empty right side
+     *. */
+    float avail = SCREEN_W - dp(60) - g.col_x;
+    float pin = PINNED_LIST_W + (SCREEN_W > 1920 ? (float)(SCREEN_W - 1920) : 0.0f);
+    if (pin > avail) pin = avail;
+    g.list_w = g.pinned ? avail + (pin - avail) * g.shrink : avail;
     g.preview_x = g.list_x + g.list_w + PREVIEW_GAP;
     return g;
 }

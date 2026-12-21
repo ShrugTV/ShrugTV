@@ -18,6 +18,7 @@
 #include "app.h"
 #include "gfx.h"
 #include "keys.h"
+#include "log.h"
 #include "reg.h"
 #include "scr.h"
 #include "strings_ids.h"
@@ -140,9 +141,26 @@ static void lg_resume(Screen *s)
     flow_state(&st->df);
 }
 
+/* the desktop app (keyboard profile: the Windows app; a drive script with "input_profile keyboard") signs in on the
+ * same PC: a button opens the activation page with the code, step 3 names the app, not the TV */
+static int pc_link(void)
+{
+#ifdef SHRUG_DESKTOP
+    return keys_profile() == KP_KEYBOARD;
+#else
+    return 0;
+#endif
+}
+
 static int lg_key(Screen *s, const KeyEv *k)
 {
-    (void)s;
+    /* the only element: OK or a click opens the activation page in the default browser */
+    Login *lg = s->st;
+    if (pc_link() && k->code == K_OK && k->act == KA_DOWN && lg->df.verification_uri[0]) {
+        if (SDL_OpenURL(lg->df.verification_uri) != 0) LOGW("Login", "cannot open the browser: %s", SDL_GetError());
+        else LOGI("Login", "activation page opened in the browser");
+        return 1;
+    }
     if (k->code == K_BACK && k->act == KA_DOWN) {
         nav_pop_result(LOGIN_RESULT_CANCELLED, NULL);
         return 1;
@@ -206,7 +224,14 @@ static void draw_column(const DeviceFlow *df)
     TextStyle st = inter(12, FW_REGULAR), ps = inter(11, FW_REGULAR);
     TextBox wrap = { w, 0, TXT_LEFT }, step_box = { dp(STEP_TEXT_W), 0, TXT_LEFT };
     TextBox pill_box = { dp(PILL_TEXT_W), 0, TXT_LEFT };
-    const char *steps[3] = { tr(S_login_step_1), tr(S_login_step_2), tr(S_login_step_3) };
+    int pc = pc_link();
+    const char *steps[3] = { tr(S_login_step_1), tr(S_login_step_2), tr(pc ? S_login_step_3_pc : S_login_step_3) };
+    ButtonSpec ob = { 0 };
+    ob.label = tr(S_login_open_browser);
+    ob.icon = IC_NONE;
+    ob.kind = BTN_PRIMARY;
+    ob.bold = 1;
+    float h_btn = pc && df->verification_uri[0] ? dp(16) + dp(40) : 0;
     char status[256];
     status_text(df, status, sizeof status);
 
@@ -224,7 +249,7 @@ static void draw_column(const DeviceFlow *df)
     TextMetrics pm = text_measure(status, &ps, &pill_box);
     float pill_inner = pm.h > dp(7) ? pm.h : dp(7);
     float h_pill = pill_inner + 2 * dp(7);
-    float y = (SCREEN_H - (h_header + dp(20) + h_steps + dp(20) + h_pill)) / 2;
+    float y = (SCREEN_H - (h_header + dp(20) + h_steps + dp(20) + h_pill + h_btn)) / 2;
 
     text_draw(tr(S_app_name), &an, &wrap, x, y, T.c.accentLight);
     y += h_an + dp(6);
@@ -244,6 +269,7 @@ static void draw_column(const DeviceFlow *df)
     gfx_rrect(rectf(x, y, pw, h_pill), h_pill / 2, glass(0.08f));
     gfx_circle(x + dp(12) + dp(3.5f), y + h_pill / 2, dp(3.5f), status_dot(df->status));
     text_draw(status, &ps, &pill_box, x + dp(12) + dp(7) + dp(8), y + (h_pill - pm.h) / 2, T.c.textMedium);
+    if (h_btn > 0) w_button(fid(&login_def, 'o', 0), &ob, x, y + h_pill + dp(16), 1, 0);
 }
 
 static void draw_card(const DeviceFlow *df)

@@ -482,6 +482,8 @@
     <string name="login_step_1">휴대폰이나 PC에서 twitch.tv/activate 열기</string>
     <string name="login_step_2">오른쪽의 코드 입력하기</string>
     <string name="login_step_3">승인하면 TV가 자동으로 로그인돼요</string>
+    <string name="login_open_browser">브라우저에서 열기</string>
+    <string name="login_step_3_pc">승인하면 ShrugTV가 자동으로 로그인합니다</string>
     <string name="login_status_requesting">코드 요청 중 …</string>
     <string name="login_status_unreachable">Twitch에 연결할 수 없어 다시 시도하는 중 …</string>
     <string name="login_status_waiting">승인 대기 중 …</string>

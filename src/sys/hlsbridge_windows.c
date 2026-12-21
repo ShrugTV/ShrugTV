@@ -40,6 +40,8 @@
 #define PL_CAP (512 * 1024)
 #define FIRST_WAIT_MS 45000
 
+static volatile Uint32 held_at;   /* last playlist whose hidden section left nothing to send (#656) */
+
 static BridgePlaylistHook hook;
 static BridgeMasterHook master_hook;
 static SDL_mutex *mx;
@@ -158,7 +160,10 @@ static int SDLCALL serve(void *ud)
         if (ok) {
             memcpy(text, b.data, b.len + 1);
             n = pl_unmute(text, b.len);
+            int ad = strstr(text, "stitched") != NULL;
             if (hook) n = hook(slot, text, n, PL_CAP);
+            /* the hook kept no segment of a section it hides: the picture waits on purpose */
+            if (ad && hook && !strstr(text, "#EXTINF")) held_at = SDL_GetTicks() | 1;
             /* the segments still being made, which Twitch announces for low latency: as ordinary ones (as on the TV) */
             n = pl_prefetch_to_segments(text, n, PL_CAP, NULL);
         }
@@ -330,6 +335,12 @@ int bridge_prepare_vod(const char *key, const char *master_url) { (void)key; (vo
 int bridge_refresh_prepared_vod(const char *key) { (void)key; return -1; }
 int bridge_halts(int slot) { (void)slot; return 0; }
 size_t bridge_mem_bytes(void) { return 0; }
+
+int bridge_held_ms(void)
+{
+    Uint32 h = held_at;
+    return h ? (int)(SDL_GetTicks() - h) : -1;
+}
 void bridge_expect_halts(int n) { (void)n; }
 int bridge_prepare_vod_cap(const char *key, const char *master_url, int cap) { (void)cap; return bridge_prepare_vod(key, master_url); }
 

@@ -52,6 +52,7 @@ static char *script;
 static char *pos;
 static Uint32 wait_until, last_step;
 static int frame_tries;               /* frame_us measured again side by side */
+static Uint32 frame_retry_at;         /* not before this tick (#651) */
 static char shot_path[600];
 static char typing[256];        /* 0.6.x "type": one key per character */
 static size_t typing_pos;
@@ -432,6 +433,7 @@ static void cmd_assert(char *args)
         snprintf(pend.op, sizeof pend.op, "%s", av[1]);
         pend.limit = atof(av[2]);
         frame_tries = 0;
+        frame_retry_at = 0;
         {   /* side by side (build.py drive) the frame clock counts the thread's own cycles, but
              * twelve instances on eight cores still share caches and the second thread of a core: measured up to
              * +13 % (ctxmenu 22.6 ms against 20 ms). SHRUG_FRAME_SLACK widens the upper frame budgets by that much;
@@ -507,19 +509,22 @@ static int pend_settled(void)
         return 1;
     }
     case PA_FRAME:
+        if (frame_retry_at && now < frame_retry_at) return 0;          /* a pause between two measurements */
+        frame_retry_at = 0;
         if (td_frames == pend.start_frames && now < pend.deadline) { app_dirty(); return 0; }
         {
             double v = 0;
             perf_value(pend.what, &v);
             if (td_frames == pend.start_frames) td_fail("no frame drawn for %s", pend.what);
             else if (!cmp(v, pend.op, pend.limit)) {
-                /* side by side (SHRUG_FRAME_SLACK set) one frame can land in a burst of the
-                 * other instances: the best of up to four frames counts, a real slowdown misses all four */
-                if (getenv("SHRUG_FRAME_SLACK") && !strcmp(pend.what, "frame_us") && ++frame_tries < 4) {
+                /* side by side (SHRUG_FRAME_SLACK set) one frame can land in a burst of
+                 * the other instances: the best of up to eight frames 150 ms apart counts, a real slowdown misses
+                 * all eight */
+                if (getenv("SHRUG_FRAME_SLACK") && !strcmp(pend.what, "frame_us") && ++frame_tries < 8) {
                     td_log("%s is %g, measuring again (%d)", pend.what, v, frame_tries);
                     pend.start_frames = td_frames;
-                    pend.deadline = now + 3000;
-                    app_dirty();
+                    pend.deadline = now + 3150;
+                    frame_retry_at = now + 150;
                     return 0;
                 }
                 td_fail("%s is %g, not %s %g", pend.what, v, pend.op, pend.limit);

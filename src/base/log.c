@@ -36,7 +36,7 @@
 #endif
 
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.6.0"          /* the builds pass pkg/appinfo.json's version */
+#define SHRUG_VERSION "3.7.1"          /* the builds pass pkg/appinfo.json's version */
 #endif
 
 /* from utf.c (cr_P06.md 1) */

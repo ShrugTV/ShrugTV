@@ -187,6 +187,7 @@ static Health health;
 static int (*hold_fn)(void);        /* ps_set_hold: the picture waits on purpose, so the stall watch waits too */
 static Retry retry;
 static Uint32 retry_at;             /* a retry is due then (0 = none) */
+static Uint32 held_since;           /* first start that failed while the picture waited on purpose (#656) */
 static int final_error;             /* the retries or the watch gave up: the error stands until a new start */
 static char last_error[160];
 static Uint32 health_at;            /* next stall check */
@@ -1070,6 +1071,7 @@ static void begin_item(const char *key, const Item *it, int vod)
     if (it) cur_item = *it;
     health_reset(&health, 1);
     retry_reset(&retry);
+    held_since = 0;
     retry_at = 0;
     final_error = 0;
     last_error[0] = 0;
@@ -1224,7 +1226,7 @@ static void watch(Uint32 now)
         }
         return;
     }
-    if (st == MEDIA_PLAYING) retry_reset(&retry);
+    if (st == MEDIA_PLAYING) { retry_reset(&retry); held_since = 0; }
     if (!is_live && (st == MEDIA_PLAYING || st == MEDIA_PAUSED || st == MEDIA_LOADING)) {
         long p = media_position_ms();
         if (p >= 0) vod_pos = p;
@@ -1252,6 +1254,23 @@ static void watch(Uint32 now)
         if (final) {
             /* offline or a refused fresh token: the message at once, no retry */
             fail_for_good(last_error);
+            return;
+        }
+        /* the bridge had nothing to send because the playlist hook hides a section: the picture waited on purpose and
+         * mpv gave up on the empty playlist. Start again in a second without using up a retry, for at most ten
+         * minutes (Windows,: two such starts showed the error and the next channel) */
+        int held = is_live ? bridge_held_ms() : -1;
+        if (held >= 0 && held < 5000 && (!held_since || now - held_since < 600000u)) {
+            if (!held_since) held_since = now ? now : 1;
+            fprintf(stderr, "playstart: %s, the picture waits on purpose, again in 1000 ms\n", last_error);
+            SDL_LockMutex(lock);
+            status_text[0] = 0;
+            start_final = 0;
+            SDL_UnlockMutex(lock);
+            media_stop();
+            retry_at = now + 1000;
+            if (!retry_at) retry_at = 1;
+            app_timer(1005, noop, NULL);
             return;
         }
         long d = retry_next(&retry);
@@ -1844,6 +1863,7 @@ static void on_net(int ev, int a, void *data, void *ud)
     net_reloads++;
     final_error = 0;
     retry_reset(&retry);
+    held_since = 0;
     retry_at = 0;
     last_error[0] = 0;
     preview_failed = 0;
@@ -2457,6 +2477,7 @@ int ps_reload_live(void)
     playing_since = 0;
     health_reset(&health, 1);
     retry_reset(&retry);
+    held_since = 0;
     SDL_LockMutex(lock);
     int had = pf_login[0] != 0;
     int slot = pf_slot;

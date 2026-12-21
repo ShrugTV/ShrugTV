@@ -841,6 +841,38 @@ int pv_card_shown(void)
     return pv.open && (pv.status == PVS_ERROR || (pv.status == PVS_ENDED && pv.sugg_state == 2));
 }
 
+static int card_sig = -1;
+
+int pv_card_pills(void)
+{
+    if (!pv_card_shown()) {
+        card_sig = -1;
+        pv.card_sel = 0;
+        return 0;
+    }
+    char act[96];
+    int sugg = pv.status == PVS_ENDED, n = sugg || pv_card_action_label(act, sizeof act) ? 2 : 1;
+    int sig = sugg * 4 + n;
+    if (sig != card_sig) { card_sig = sig; pv.card_sel = 0; }
+    if (pv.card_sel >= n) pv.card_sel = n - 1;
+    if (pv.card_sel < 0) pv.card_sel = 0;
+    return n;
+}
+
+/* OK on the card: the first pill is OK's action, the second Back's (Stay, or leave the player) */
+void pv_card_fire(void)
+{
+    int n = pv_card_pills(), second = n == 2 && pv.card_sel == 1;
+    if (pv.status == PVS_ENDED) {
+        if (!second) { pv_play_suggestion(); return; }
+        pv.sugg_state = 3;                     /* Stay: the recording stays at its end, as Back */
+        app_dirty();
+        return;
+    }
+    if (second) player_close();                /* Leave, as Back */
+    else pv_card_ok();
+}
+
 /* ---- the mode ---- */
 
 static int clip_queue_row(RowType r)
@@ -1020,6 +1052,16 @@ static int vod_key(const KeyEv *k)
         }
         end_resume_note();
     }
+    /* the status card's pills with the picture plain: Left/Right between them, past the ends the picture's seek */
+    if ((k->code == K_LEFT || k->code == K_RIGHT) && (down || rep) && pv.ov == PVO_NONE && !player_bar_open() &&
+        !player_overlay_open()) {
+        int n = pv_card_pills(), to = pv.card_sel + (k->code == K_RIGHT ? 1 : -1);
+        if (n > 1 && to >= 0 && to < n) {
+            pv.card_sel = to;
+            app_dirty();
+            return 1;
+        }
+    }
     if (k->code == K_LEFT || k->code == K_RIGHT || k->code == K_FF || k->code == K_RW) pv_seek_series_key(k);
     /* everywhere: FF/RW seek, Play/Pause toggles and saves */
     switch (k->code) {
@@ -1071,8 +1113,7 @@ static int vod_key(const KeyEv *k)
         return 1;
     case K_OK: case K_ENTER:
         if (!down) return 0;
-        if (pv.sugg_state == 2 && pv.status == PVS_ENDED) { pv_play_suggestion(); return 1; }
-        if (pv.status == PVS_ERROR) { pv_card_ok(); return 1; }
+        if (pv_card_shown()) { pv_card_fire(); return 1; }
         return 0;                                  /* the core opens the bar */
     case K_BACK:
         if (!down || pv.sugg_state != 2 || pv.status != PVS_ENDED) return 0;

@@ -1,8 +1,9 @@
 /*
  * Clips layout CHARTS (P24; browse-13; Android ui/tv/clips/ClipsChartsScreen.kt; browse.md 4.6).
- * Solid background. Left column (430 dp, padding 48/24/12 dp): "CLIP CHARTS", the period chips, the ranked list
- * (rows 46 dp, whole row focusable, ink when focused, no scale). Right: the menus (value only), the focused clip big
- * (16:9, r 16 dp), title, channel line with the age, stats (views, length, place).
+ * Solid background. The title row of every layout (cu_title_draw: "Clips" and the count) with
+ * the menus (value only) end-aligned beside it. Left column (430 dp, padding 48/24/12 dp): the period chips, the ranked
+ * list (rows 46 dp, whole row focusable, ink when focused, no scale). Right: the focused clip big (16:9, r 16 dp),
+ * title, channel line with the age, stats (views, length, place).
  */
 #include "clips_page.h"
 
@@ -30,13 +31,21 @@
 #define LIST_PAD_T 8.0f
 #define LIST_PAD_B 80.0f
 
-static float title_h(void)
+/* the title row: as tall as cu_title_draw's 26 sp title or a menu, whichever is taller (as Fine's head_h) */
+static float head_h(void)
 {
-    TextStyle t = text_style(10, FW_EXTRABOLD);
-    return text_line_height(&t);
+    TextStyle t = text_style(26, FW_EXTRABOLD);
+    float th = text_line_height(&t);
+    return th > CU_BTN_H ? th : CU_BTN_H;
 }
 
-static float chips_y(void) { return TOP + title_h() + dp(8); }
+static void count_text(const ClipsPage *P, char *c, size_t n)
+{
+    if (P->n_shown > 0) TRF(c, n, S_clips_count, TA_D(P->n_shown));
+    else c[0] = 0;
+}
+
+static float chips_y(void) { return TOP + head_h() + dp(8); }
 static float list_y(void) { return chips_y() + CU_BTN_H + dp(8); }
 
 static int head_items(const ClipsPage *P, HItem *h)
@@ -66,7 +75,7 @@ static int head_items(const ClipsPage *P, HItem *h)
         h[n].idx = kinds[i];
         h[n].labelled = 0;
         h[n].x = mx;
-        h[n].y = TOP;
+        h[n].y = TOP + (head_h() - CU_BTN_H) / 2;
         h[n].w = w[i];
         h[n].h = CU_BTN_H;
         mx += w[i] + dp(8);
@@ -221,10 +230,9 @@ static void stat(const char *value, const char *label, float x, float y, float *
 static void charts_draw(ClipsPage *P)
 {
     gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), T.c.background);
-    TextStyle t = text_style(10, FW_EXTRABOLD);
-    char up[64];
-    cu_upper(tr(S_clips_charts), up, sizeof up);
-    text_draw(up, &t, NULL, LX, TOP, T.c.accentLight);
+    char c[64];
+    count_text(P, c, sizeof c);
+    cu_title_draw(tr(S_clips_title_short), c, LX, TOP, head_h(), 0);
     HItem h[HEAD_MAX];
     int nh = head_items(P, h);
 
@@ -253,7 +261,7 @@ static void charts_draw(ClipsPage *P)
             if (!strcmp(cp_shown(P, i)->id, P->charts.hero)) { hero = cp_shown(P, i); break; }
     }
     if (hero) {
-        float y = TOP + CU_BTN_H + dp(12);
+        float y = list_y();          /* level with the list: beside the chips "Gesamt" ended 4 dp before it */
         Rectf pic = rectf(RX, y, RW, floorf(RW * 9.0f / 16.0f + 0.5f));
         cu_video(P, hero, pic, rad(16));
         cu_shade_bottom(pic, preview_shown(P->gen) > 0 ? 0 : rad(16));   /* the video has square corners */

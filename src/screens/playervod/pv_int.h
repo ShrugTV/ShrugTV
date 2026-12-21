@@ -85,6 +85,7 @@ typedef struct {
     void (*xpick)(int idx);
     /* end of a recording (7) */
     int sugg_state;               /* 0 none, 1 looking up, 2 shown, 3 cancelled */
+    int card_sel;                 /* the status card's focused pill: 0 = OK's action, 1 = Back's (pv_card_pills) */
     Item sugg;
     Uint32 sugg_at;
     /* clips (8) */
@@ -125,6 +126,11 @@ void pv_clip_step(int step);
 void pv_clip_live(void);
 void pv_clip_source(void);
 int  pv_card_shown(void);
+/* the status card's pills (0 = no card); keeps card_sel in range and puts it back on the first pill when another
+ * card shows. Left/Right move between them, OK fires the focused one, so a pointer click steers there and presses OK
+ * */
+int  pv_card_pills(void);
+void pv_card_fire(void);
 long pv_position(void);
 extern const float PV_SPEEDS[6];
 extern const char *const PV_SPEED_LABELS[6];

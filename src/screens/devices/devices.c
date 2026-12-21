@@ -89,10 +89,20 @@ static void load(Devs *v)
     if (!still) v->armed[0] = 0;
 }
 
+/* no focus under this overlay (like dialog.c since): while it is on top the
+ * page beneath draws no focus and no hover. focus.c keeps one probe; a dialog above replaces it, so tick (runs before
+ * every draw) names ours again while we are on top: two stores, no draw. */
+static int dev_covers(void)
+{
+    Screen *t = nav_top();
+    return t && (t->def == &devices_def);
+}
+
 static void dev_enter(Screen *s, const void *arg)
 {
     (void)arg;
     Devs *v = s->st;
+    focus_cover(dev_covers);
     v->focus = 0;
     load(v);
 }
@@ -147,6 +157,7 @@ static int dev_key(Screen *s, const KeyEv *k)
 static int dev_tick(Screen *s, Uint32 now)
 {
     Devs *v = s->st;
+    if (s == nav_top()) focus_cover(dev_covers);       /* a dialog above took the probe (dev_covers) */
     if (v->armed[0] && now - v->armed_at >= ARM_MS) { v->armed[0] = 0; return 1; }
     return 0;
 }
@@ -252,6 +263,7 @@ static void row(Devs *v, int i, Rectf r, int focused, Screen *s)
 static void dev_draw(Screen *s)
 {
     Devs *v = s->st;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("devices");
     gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xB3000000u);   /* black 70 %, like the confirmations */
     const float pad = dp(28), w = dp(620), inner = w - 2 * pad, gap = dp(12);

@@ -36,6 +36,7 @@
 #include "anim.h"
 #include "app.h"
 #include "events.h"
+#include "focus.h"
 #include "gfx.h"
 #include "icons.h"
 #include "keys.h"
@@ -756,9 +757,19 @@ typedef struct {
 extern const ScreenDef tour_def;
 extern const ScreenDef whatsnew_def;
 
+/* no focus under this overlay (like dialog.c since): while it is on top the
+ * page beneath draws no focus and no hover. focus.c keeps one probe; a dialog above replaces it, so tick (runs before
+ * every draw) names ours again while we are on top: two stores, no draw. */
+static int tour_covers(void)
+{
+    Screen *t = nav_top();
+    return t && (t->def == &tour_def || t->def == &whatsnew_def);
+}
+
 static void t_enter(Screen *s, const void *arg)
 {
     Tour *t = s->st;
+    focus_cover(tour_covers);
     (void)arg;
     cards_init();
     t->card = 0;
@@ -803,6 +814,7 @@ static int t_tick(Screen *s, Uint32 now)
 {
     Tour *t = s->st;
     (void)now;
+    if (s == nav_top()) focus_cover(tour_covers);       /* a dialog above took the probe */
     return !tween_done(&t->in) || !tween_done(&t->open);
 }
 
@@ -846,6 +858,7 @@ static float column(const Tour *t, float x, float y, float w, const Fit *f, int 
 static void t_draw(Screen *s)
 {
     Tour *t = s->st;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     float open = tween_value(&t->open), in = tween_value(&t->in);
     gfx_tag("tour");
     gfx_push_alpha(open);
@@ -936,6 +949,7 @@ static int news_collect(const char *seen, const char *cur, char (*out)[400], int
 static void n_enter(Screen *s, const void *arg)
 {
     News *w = s->st;
+    focus_cover(tour_covers);
     const char *seen = arg ? (const char *)arg : "";
     snprintf(w->ver, sizeof w->ver, "%s", tour_version());
     w->n = news_collect(seen, w->ver, w->items, NEWS_MAX);
@@ -975,6 +989,7 @@ static int n_tick(Screen *s, Uint32 now)
 {
     News *w = s->st;
     (void)now;
+    if (s == nav_top()) focus_cover(tour_covers);       /* a dialog above took the probe */
     return !tween_done(&w->open);
 }
 
@@ -1007,6 +1022,7 @@ static float news_body(const News *w, int n, float x, float y, float cw, int dra
 static void n_draw(Screen *s)
 {
     News *w = s->st;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     float open = tween_value(&w->open);
     gfx_tag("whatsnew");
     gfx_push_alpha(open);

@@ -18,6 +18,7 @@
 #include "app.h"
 #include "dialog.h"
 #include "events.h"
+#include "focus.h"
 #include "gfx.h"
 #include "img.h"
 #include "keys.h"
@@ -74,9 +75,26 @@ static void web_url(const Item *it, char *out, size_t n)
     out[len] = 0;
 }
 
+/* no focus under this overlay (like dialog.c since): while it is on top the
+ * page beneath draws no focus and no hover. focus.c keeps one probe; a dialog above replaces it, so tick (runs before
+ * every draw) names ours again while we are on top: two stores, no draw. */
+static int qr_covers(void)
+{
+    Screen *t = nav_top();
+    return t && (t->def == &followqr_def);
+}
+
+static int qr_tick(Screen *s, Uint32 now)
+{
+    (void)now;
+    if (s == nav_top()) focus_cover(qr_covers);
+    return 0;
+}
+
 static void qr_enter(Screen *s, const void *arg)
 {
     Qr *q = s->st;
+    focus_cover(qr_covers);   /* over the context menu: neither the menu nor the page shows a focus */
     q->it = *(const Item *)arg;
     q->gen = s->gen;
     web_url(&q->it, q->url, sizeof q->url);
@@ -131,6 +149,7 @@ static float column(const Qr *q, float x, float y, int draw)
 static void qr_draw(Screen *s)
 {
     Qr *q = s->st;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("followqr");
     gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xB3000000u);   /* black 70 %, like the confirmations */
     const float pad = dp(32), box = dp(220), gap = dp(32), col_w = dp(320);
@@ -156,7 +175,7 @@ static void qr_event(Screen *s, int ev, int a, void *data)
 
 const ScreenDef followqr_def = {
     "followqr", sizeof(Qr), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    qr_enter, NULL, NULL, NULL, qr_key, NULL, NULL, qr_draw, qr_event, NULL
+    qr_enter, NULL, NULL, NULL, qr_key, NULL, qr_tick, qr_draw, qr_event, NULL
 };
 REGISTER_SCREEN(followqr_def);
 

@@ -482,6 +482,8 @@
     <string name="login_step_1">スマホまたはパソコンで twitch.tv/activate を開く</string>
     <string name="login_step_2">右のコードを入力する</string>
     <string name="login_step_3">承認すると、テレビが自動でサインインします</string>
+    <string name="login_open_browser">ブラウザで開く</string>
+    <string name="login_step_3_pc">承認すると ShrugTV が自動でサインインします</string>
     <string name="login_status_requesting">コードを取得中…</string>
     <string name="login_status_unreachable">Twitchに接続できません。再試行中…</string>
     <string name="login_status_waiting">承認を待っています…</string>

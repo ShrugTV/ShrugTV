@@ -1,14 +1,15 @@
 /* The note stack: one place for the notes over a picture. A screen that offers it (the player)
  * opens it every frame before it draws its own notes (raid, notice, a zap note); toast_draw() then puts the toast below
- * them instead of at its own position. Top right under the clock, at most NS_MAX notes at once, each at most NS_MAX_W
- * wide, NS_GAP apart, all in the same glass box (ns_box) and faded in over NS_FADE_MS. Nothing is retained but the
+ * them instead of at its own position. Top right under the clock, at most NS_MAX notes at once (three: a live card, a
+ * raid card and a notice can come together,; a toast then waits), each at most NS_MAX_W wide,
+ * NS_GAP apart, all in the same glass box (ns_box) and faded in over NS_FADE_MS. Nothing is retained but the
  * column of the current frame; a frame without ns_open() has no stack and the toasts sit where they always do. */
 #ifndef SHRUG_NOTESTACK_H
 #define SHRUG_NOTESTACK_H
 
 #include "types.h"
 
-#define NS_MAX 2
+#define NS_MAX 3
 #define NS_MAX_W 560.0f
 #define NS_GAP 16.0f
 #define NS_RADIUS 32.0f           /* 16 dp, like the toast card: fixed, not scaled by cornerScale */
@@ -25,5 +26,13 @@ void ns_box(Rectf r, float alpha);               /* the shared glass box */
  * must not show through a note; ns_open() and ns_frame_end() reset it */
 void ns_solid(int on);
 float ns_fade(Uint32 since, Uint32 now);         /* 0..1 over NS_FADE_MS (decelerate), asks for frames meanwhile */
+/* One card with buttons owns the keys: before, the live card, the raid card and the status card
+ * each drew their focused pill white, so two looked focused. A card asks ns_keys(owner) before it draws its buttons
+ * and draws them focused only on 1. The first asker of a frame wins; the player draws its cards in the order it hands
+ * them the keys (extensions such as the live card, then the raid card, then the status card), so the white pill is
+ * the one OK presses. Without ns_open() in this frame every asker gets 1 (no stack, no arbitration).
+ * ns_last_keys() names the owner of the last finished frame (NULL = none), for the key handlers between frames. */
+int  ns_keys(const void *owner);
+const void *ns_last_keys(void);
 
 #endif

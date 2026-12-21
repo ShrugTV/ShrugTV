@@ -14,6 +14,7 @@
 #include "settings_int.h"
 
 #include "app.h"
+#include "focus.h"
 #include "gfx.h"
 #include "keys.h"
 #include "reg.h"
@@ -124,9 +125,27 @@ static void fill(Dbg *d)
     add(d, 3, "Param: %s", "");
 }
 
+extern const ScreenDef debug_def;
+/* no focus under this overlay (like dialog.c since): while it is on top the
+ * page beneath draws no focus and no hover. focus.c keeps one probe; a dialog above replaces it, so tick (runs before
+ * every draw) names ours again while we are on top: two stores, no draw. */
+static int dbg_covers(void)
+{
+    Screen *t = nav_top();
+    return t && (t->def == &debug_def);
+}
+
+static int dbg_tick(Screen *s, Uint32 now)
+{
+    (void)now;
+    if (s == nav_top()) focus_cover(dbg_covers);
+    return 0;
+}
+
 static void dbg_enter(Screen *s, const void *arg)
 {
     (void)arg;
+    focus_cover(dbg_covers);
     fill(s->st);
 }
 
@@ -140,6 +159,7 @@ static int dbg_key(Screen *s, const KeyEv *k)
 static void dbg_draw(Screen *s)
 {
     Dbg *d = s->st;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     static const char *const HEAD[COLS] = { "App info", "Device info", "Network info", "Stream info" };
     TextStyle hs = text_style(14, FW_REGULAR), rs = text_style(13, FW_REGULAR);
     hs.family = rs.family = FONT_SANS;
@@ -161,7 +181,7 @@ static void dbg_draw(Screen *s)
 REGISTER_SCREEN(debug_def);
 const ScreenDef debug_def = {
     "debug", sizeof(Dbg), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    dbg_enter, NULL, NULL, NULL, dbg_key, NULL, NULL, dbg_draw, NULL, NULL
+    dbg_enter, NULL, NULL, NULL, dbg_key, NULL, dbg_tick, dbg_draw, NULL, NULL
 };
 
 void dbg_open(void) { nav_push(&debug_def, NULL); }

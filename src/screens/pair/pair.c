@@ -20,6 +20,7 @@
  */
 #include "app.h"
 #include "events.h"
+#include "focus.h"
 #include "gfx.h"
 #include "httpd.h"
 #include "keys.h"
@@ -48,10 +49,27 @@ typedef struct {
 
 extern const ScreenDef pair_def;
 
+/* no focus under this overlay (like dialog.c since): while it is on top the
+ * page beneath draws no focus and no hover. focus.c keeps one probe; a dialog above replaces it, so tick (runs before
+ * every draw) names ours again while we are on top: two stores, no draw. */
+static int pair_covers(void)
+{
+    Screen *t = nav_top();
+    return t && (t->def == &pair_def);
+}
+
+static int pair_tick(Screen *s, Uint32 now)
+{
+    (void)now;
+    if (s == nav_top()) focus_cover(pair_covers);
+    return 0;
+}
+
 static void pair_enter(Screen *s, const void *arg)
 {
     (void)arg;
     Pair *p = s->st;
+    focus_cover(pair_covers);
     p->offer = pair_offer(p->pin, sizeof p->pin, p->url, sizeof p->url) == 0;
     if (!p->offer) return;
     snprintf(p->base, sizeof p->base, "%s", p->url);
@@ -198,6 +216,7 @@ static float column(const Pair *p, float x, float y, int draw)
 static void pair_draw(Screen *s)
 {
     Pair *p = s->st;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("pair");
     gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xCC000000u);
     const float pad = dp(32), box = dp(240), gap = dp(32), col_w = dp(380);
@@ -219,7 +238,7 @@ static void pair_draw(Screen *s)
 
 const ScreenDef pair_def = {
     "pair", sizeof(Pair), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    pair_enter, NULL, NULL, NULL, pair_key, NULL, NULL, pair_draw, NULL, NULL
+    pair_enter, NULL, NULL, NULL, pair_key, NULL, pair_tick, pair_draw, NULL, NULL
 };
 REGISTER_SCREEN(pair_def);
 

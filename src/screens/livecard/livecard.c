@@ -190,12 +190,14 @@ static void lc_draw(void)
     text_draw(title, &ts, &one, cx, cy, 0xFFFFFFFF);
     if (game) text_draw(m->game, &gs, &one, cx, cy + mt.h, white_a(0.8f));
     /* the pills like the raid card's: the focused one white (OK), the hit rects let the pointer steer to them */
+    /* the live card takes the keys before the raid and status cards: it claims them (ns_keys), so theirs stay glass */
     float x = r.x + PAD_H, y = top + head + dp(10);
+    int keys = ns_keys(&lc);
     for (int i = 0; i < 2; i++) {
         FocusId id = fid(&lc, 0, i);
         float bwi = w_button_width(&b[i]);
-        focus_hit_rect(id, rectf(x, y, bwi, bh), lc.sel == i);
-        w_button(id, &b[i], x, y, lc.sel == i, 0);
+        if (keys) focus_hit_rect(id, rectf(x, y, bwi, bh), lc.sel == i);
+        w_button(id, &b[i], x, y, keys && lc.sel == i, 0);
         x += bwi + dp(8);
     }
     gfx_pop_translate();

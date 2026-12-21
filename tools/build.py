@@ -1618,7 +1618,8 @@ def run_drive(ctx, scripts, opts_serial=False):
     exe = build_pc(ctx, run=False)
     have = contracts(ctx.src)
     # Side by side: the scripts mostly wait (real "wait"s, animations, net replay): twelve
-    # instances used about one of 16 CPU threads (10.5 CPU s in 10 s, measured 2026-12-21), so up to 24 run at once. Each gets its own data, shot and drawlog dirs (by script) and its own companion
+    # instances used about one of 16 CPU threads (10.5 CPU s in 10 s, measured 2026-12-21), so up to 32 run at once
+    # (two per CPU thread). Each gets its own data, shot and drawlog dirs (by script) and its own companion
     # port; the frame budgets count the thread's own CPU cycles (SHRUG_FRAME_CLOCK=cpu, app.c), not wall time, and are
     # 25 % wider (SHRUG_FRAME_SLACK, testdrive.c: shared caches and cores, up to +13 % measured). One
     # lane stays serial on the default port 8765: the walks on the test app's sign-in (one refresh token, test.lock)
@@ -1626,7 +1627,7 @@ def run_drive(ctx, scripts, opts_serial=False):
     # SHRUG_DRIVE_JOBS=1 or --serial runs one at a time with wall-clock budgets as before.
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    jobs = 1 if opts_serial else int(os.environ.get('SHRUG_DRIVE_JOBS') or max(2, min(24, (os.cpu_count() or 4) * 3 // 2)))
+    jobs = 1 if opts_serial else int(os.environ.get('SHRUG_DRIVE_JOBS') or max(3, min(32, (os.cpu_count() or 4) * 2)))
     tpath = os.path.join(ctx.out, 'drive_times.json')
     try:
         times = json.load(open(tpath, encoding='utf-8'))
@@ -1637,6 +1638,8 @@ def run_drive(ctx, scripts, opts_serial=False):
     def emit(line):
         with out_lock:
             print(line, flush=True)
+
+    again, again_lock = [], threading.Lock()
 
     def one(s, extra):
         if not needs_met(s, have):
@@ -1674,7 +1677,12 @@ def run_drive(ctx, scripts, opts_serial=False):
                     emit('drive: shrugtv.exe in %s is open, close it first' % root)
                     return 1
                 shutil.copytree(user, data)
-                auth_seed = (user, data, read_bytes(os.path.join(user, PRIV_AUTH)))
+                if extra.get('SHRUG_NO_TOKEN_REFRESH'):
+                    # a copy that never refreshes: the lock only for the copy, nothing to hand back
+                    walk_lock.__exit__(None, None, None)
+                    walk_lock = None
+                else:
+                    auth_seed = (user, data, read_bytes(os.path.join(user, PRIV_AUTH)))
             elif seed:
                 shutil.copytree(os.path.join(ctx.tree, seed.group(1)), data)
             else:
@@ -1729,6 +1737,15 @@ def run_drive(ctx, scripts, opts_serial=False):
         fails = [l for l in log.splitlines() if 'testdrive FAIL' in l]
         took = time.time() - t0
         times[stem] = round(took, 1)
+        real = [l for l in fails if 'frame_us' not in l and 'problem(s)' not in l]
+        if code > 0 and extra.get('SHRUG_FRAME_SLACK', '1') != '1' and fails and not real:
+            # only frame budgets missed side by side: once more alone at the end with the exact budgets; hero missed
+            # them in three of four full runs on 2026-12-21 and passed alone every time
+            with again_lock:
+                again.append(s)
+            emit('%-40s frame budget missed side by side, again alone at the end (%.1f s)%s'
+                 % (shown(s, ctx.tree), took, ''.join('\n    ' + l for l in fails)))
+            return 0
         emit('%-40s %s (%.1f s)%s' % (shown(s, ctx.tree), 'ok' if code == 0 else 'FAILED %s' % code,
                                       took, ''.join('\n    ' + l for l in fails)))
         return code != 0
@@ -1745,36 +1762,67 @@ def run_drive(ctx, scripts, opts_serial=False):
     if jobs <= 1:
         failed = sum(one(s, {}) for s in order)
     else:
-        lane = [s for s in order if serial_lane(s)]
-        pool_scripts = [s for s in order if not serial_lane(s)]
-        slots = list(range(1, jobs))
+        # Three pools at once, each longest first: the serial lane; the scripts with frame budgets, at most eight at a
+        # time (with 24 instances the software renderer of category drew 12.8 ms against 8 even as the best of four
+        # frames, shared memory bandwidth, 2026-12-21; testdrive.c now takes the best of eight, 150 ms apart); and the rest on the other slots. Until 2026-12-21 the budget
+        # scripts waited for their eight places inside the shared pool and held its slots meanwhile.
+        def budgeted(s):
+            return 'frame_us' in read_bytes(s).decode('utf-8', 'replace')
+        # The walks on the test app's sign-in: every app start refreshes the token, and Twitch takes a refresh token
+        # only once. So the shortest walk runs first with refresh and hand-back (the token is then fresh for about
+        # four hours), the others then side by side on copies with SHRUG_NO_TOKEN_REFRESH=1, as
+        # requires of copies. Until 2026-12-21 all seven ran one after the other: 317 s, the whole run's length.
+        def user_walk(s):
+            return bool(re.search(r'^#\s*DATA-DIR:\s*user\s*$', head_lines(s, 6), re.M))
+        walks = sorted([s for s in order if user_walk(s)], key=lambda s: times.get(stem_of(s), 60.0))
+        first = walks[:1]
+        lane = first + [s for s in order if serial_lane(s) and not user_walk(s)]
+        copies = walks[1:]
+        budget = [s for s in order if not serial_lane(s) and budgeted(s)]
+        rest = [s for s in order if not serial_lane(s) and not budgeted(s)]
+        n_budget = min(8, max(1, jobs // 3))
+        n_rest = max(1, jobs - 1 - n_budget)
+        slots = list(range(1, n_budget + n_rest + 1))
         slot_lock = threading.Lock()
+        first_done = threading.Event()
+        if not first:
+            first_done.set()
 
-        # the scripts with frame budgets at most eight at a time: with 24 instances the software renderer of
-        # category drew 12.8 ms against 8 even as the best of four frames (shared memory bandwidth, 2026-12-21)
-        budget_sem = threading.Semaphore(8)
-
-        def pooled(s):
-            if re.search(r'frame_us', read_bytes(s).decode('utf-8', 'replace')):
-                with budget_sem:
-                    return pooled_run(s)
-            return pooled_run(s)
-
-        def pooled_run(s):
+        def pooled(s, more=None):
             with slot_lock:
                 k = slots.pop()
             try:
-                return one(s, {'SHRUG_FRAME_CLOCK': 'cpu', 'SHRUG_FRAME_SLACK': '1.25', 'SHRUG_COMPANION_PORT': str(28900 + k)})
+                env = {'SHRUG_FRAME_CLOCK': 'cpu', 'SHRUG_FRAME_SLACK': '1.25', 'SHRUG_COMPANION_PORT': str(28900 + k)}
+                env.update(more or {})
+                return one(s, env)
             finally:
                 with slot_lock:
                     slots.append(k)
 
-        def run_lane():
-            return sum(one(s, {'SHRUG_FRAME_CLOCK': 'cpu', 'SHRUG_FRAME_SLACK': '1.25'}) for s in lane)
+        def copied(s):
+            first_done.wait()
+            return pooled(s, {'SHRUG_NO_TOKEN_REFRESH': '1'})
 
-        with ThreadPoolExecutor(max_workers=1) as lx, ThreadPoolExecutor(max_workers=len(slots)) as ex:
+        def run_lane():
+            n = 0
+            for i, s in enumerate(lane):
+                n += one(s, {'SHRUG_FRAME_CLOCK': 'cpu', 'SHRUG_FRAME_SLACK': '1.25'})
+                if i == 0:
+                    first_done.set()
+            first_done.set()
+            return n
+
+        with ThreadPoolExecutor(max_workers=1) as lx, ThreadPoolExecutor(max_workers=n_budget) as bx, \
+                ThreadPoolExecutor(max_workers=n_rest) as ex:
             lane_f = lx.submit(run_lane)
-            failed = sum(ex.map(pooled, pool_scripts)) + lane_f.result()
+            copy_f = [ex.submit(copied, s) for s in sorted(copies, key=lambda s: -times.get(stem_of(s), 60.0))]
+            budget_f = [bx.submit(pooled, s) for s in budget]
+            failed = sum(ex.map(pooled, rest)) + sum(f.result() for f in budget_f) + sum(f.result() for f in copy_f) \
+                + lane_f.result()
+        for s in list(again):           # the run alone has SLACK 1 and is not queued again
+            # alone with the exact budgets (SLACK 1 widens nothing), the thread's own CPU time and the best of eight
+            # frames: on 2026-12-21 hero and livecard sat at 8.1 to 8.7 ms against 8 even alone on the wall clock
+            failed += one(s, {'SHRUG_FRAME_CLOCK': 'cpu', 'SHRUG_FRAME_SLACK': '1'})
     try:
         with open(tpath, 'w', encoding='utf-8') as fh:
             json.dump(times, fh, indent=0, sort_keys=True)

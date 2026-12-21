@@ -482,6 +482,8 @@
     <string name="login_step_1">Telefonunuzda veya bilgisayarınızda twitch.tv/activate adresini açın</string>
     <string name="login_step_2">Sağdaki kodu girin</string>
     <string name="login_step_3">Onaylayın, TV kendiliğinden giriş yapar</string>
+    <string name="login_open_browser">Tarayıcıda aç</string>
+    <string name="login_step_3_pc">Onaylayın, ShrugTV kendiliğinden oturum açar</string>
     <string name="login_status_requesting">Kod isteniyor …</string>
     <string name="login_status_unreachable">Twitch\'e ulaşılamıyor, tekrar deneniyor …</string>
     <string name="login_status_waiting">Onay bekleniyor …</string>

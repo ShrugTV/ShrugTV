@@ -38,14 +38,13 @@ static void behind_text(long ms, char *out, size_t n)
     else snprintf(out, n, "\xE2\x88\x92%ld:%02ld", s / 60, s % 60);
 }
 
-/* the LIVE pill at the right end: red at the edge; behind it the glass "back to live" hint with the fast-forward
- * symbol. Returns its width. */
+/* the LIVE pill at the right end: red at the edge; behind it the same pill in dark glass, the "back to live" hint
+ * without a symbol (buttons B). Returns its width. */
 static float live_pill(float right, float y, float lh, int at_edge)
 {
     TextStyle ps = text_style(11, FW_BOLD);
     TextMetrics m = text_measure("LIVE", &ps, NULL);
-    float ic = at_edge ? 0 : dp(12), ph = text_line_height(&ps) + dp(4);
-    float pw = m.w + dp(16) + (ic > 0 ? ic + dp(4) : 0);
+    float ph = text_line_height(&ps) + dp(4), pw = m.w + dp(16);
     float x = right - pw, py = y + (lh - ph) / 2;
     gfx_tag("rewind_live_pill");
     if (at_edge) {
@@ -53,9 +52,8 @@ static float live_pill(float right, float y, float lh, int at_edge)
     } else {
         gfx_rrect(rectf(x, py, pw, ph), ph / 2, 0x73000000);
         gfx_rrect_stroke(rectf(x, py, pw, ph), ph / 2, dp(1.5f), 0x2EFFFFFF);
-        icon_draw(IC_exo_icon_fastforward, x + dp(8), py + (ph - ic) / 2, ic, 0xFFFFFFFF);
     }
-    text_draw("LIVE", &ps, NULL, x + dp(8) + (ic > 0 ? ic + dp(4) : 0), py + dp(2), 0xFFFFFFFF);
+    text_draw("LIVE", &ps, NULL, x + dp(8), py + dp(2), 0xFFFFFFFF);
     return pw;
 }
 

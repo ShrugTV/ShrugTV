@@ -1,5 +1,23 @@
 <!-- Generated from the changelog by tools/gen_changelog.py; do not edit by hand. -->
 
+## 3.7.1 – 2026-12-21
+
+### Fixed
+- **Windows**: a stream whose picture is held back at the start no longer ends in a playback error after 45 seconds; the app keeps waiting until the picture comes.
+- **Next channel**: the countdown to the next channel starts when its card appears and is dropped once the stream plays again; before, it could switch channels at once and unasked after a retried start.
+
+## 3.7.0 – 2026-12-21
+
+### New
+- **Windows sign-in**: an "Open in browser" button opens the activation page with the code filled in.
+
+### Changed
+- **Settings on wide windows**: the list uses the free width instead of staying narrow on the left.
+- **Focus under overlays**: the page behind the context menu, colour picker, "Connected devices", "Connect a phone", the follow QR code, the tour and "What's new" no longer shows a focus or mouse highlight.
+- **Player cards**: a live card, a raid card and a notice can show together, the notice is no longer lost; only the card that answers OK shows a white button. The end-of-recording card's buttons are chosen with Left/Right and work with the mouse; moving the mouse no longer hides them behind the bar.
+- **Timeline and clips**: the LIVE chip has no fast-forward symbol; the Clip charts layout uses the same title row as the other clip layouts.
+- **Portuguese**: all texts in Brazilian Portuguese.
+
 ## 3.6.0 – 2026-12-21
 
 ### New

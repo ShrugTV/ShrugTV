@@ -1346,6 +1346,8 @@ static int open_server(void)
     return -1;
 }
 
+int bridge_held_ms(void) { return -1; }   /* the TV's stream stays open while it waits (#656) */
+
 size_t bridge_mem_bytes(void)
 {
     pthread_once(&bridges_once, setup_bridges);

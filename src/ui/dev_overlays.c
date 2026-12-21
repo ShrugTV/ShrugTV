@@ -189,12 +189,18 @@ static void og_text(Screen *s, const char *utf8)
 
 static void search_field(const Osk *o)
 {
-    /* the search page's field (P23 draws the real one): context for ref 19 */
-    gfx_rrect(rectf(160, 80, 998, 72), 36, T.c.background);
-    gfx_rrect_stroke(rectf(160, 80, 998, 72), 36, dp(1), 0xFFFFFFFF);
-    icon_draw(IC_home_search, 192, 100, 32, T.c.textMuted);
-    TextStyle ts = text_style(14, FW_REGULAR);
-    text_draw(o->text[0] ? o->text : tr(S_search_hint), &ts, NULL, 245, 98, o->text[0] ? T.c.text : T.c.textMuted);
+    /* the search page's field as P23 draws it (search.c draw_field): context for ref 19. The keyboard is open, so the
+     * field has the focus: buttons B, a lighter ground and a stronger glass edge, no ring */
+    TextStyle ts = text_style(13, FW_REGULAR);
+    float lh = text_line_height(&ts), h = dp(10) * 2 + (lh > dp(16) ? lh : dp(16)), x = 160, y = 80;
+    Rectf r = rectf(x, y, 0.6f * 1664.0f, h);
+    float radius = rad(24) < h / 2 ? rad(24) : h / 2;
+    gfx_rrect(r, radius, argb_fade(T.c.ink, 0.12f));
+    gfx_rrect_stroke(r, radius, dp(1.5f), argb_fade(T.c.ink, 0.5f));
+    float ix = x + dp(16);
+    icon_draw(IC_home_search, ix, y + (h - dp(16)) / 2, dp(16), T.c.textMuted);
+    float tx = ix + dp(16) + dp(10), ty = y + (h - lh) / 2;
+    text_draw(o->text[0] ? o->text : tr(S_search_hint), &ts, NULL, tx, ty, o->text[0] ? T.c.text : T.c.textMuted);
 }
 
 static void og_draw(Screen *s)

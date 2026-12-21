@@ -156,8 +156,8 @@ static void card_icon(float cx, float cy, int kind)
     }
 }
 
-/* the card's pills, the shared glass button: the first is what OK does (white, as focused), the second what Back does;
- * OK and Back keep their keys */
+/* the card's pills, the shared glass button: the first is what OK does, the second what Back does; the focused one is
+ * white, Left/Right move it and OK fires it, Back keeps its key */
 static void pill_spec(ButtonSpec *b, const char *label)
 {
     memset(b, 0, sizeof *b);
@@ -275,10 +275,16 @@ static void centre_column(Rectf va)
     y += dp(20);
     /* with the bar or a menu open the keys are theirs: no pill looks focused */
     int keys = !player_bar_open() && pv.ov == PVO_NONE;
+    int sel = pv_card_pills() == np ? pv.card_sel : 0;
     float x = cx - bw / 2;
     for (int i = 0; i < np; i++) {
-        w_button(fid(&pv.sugg_state, 0, i), &b[i], x, y, keys && i == 0, 0);
-        x += w_button_width(&b[i]) + dp(12);
+        /* the hit rect: hover lights the pill, a click steers the focus there (Left/Right) and presses OK
+         *; with the bar or a menu open there is none, the keys are theirs */
+        FocusId id = fid(&pv.sugg_state, 0, i);
+        float w = w_button_width(&b[i]);
+        if (keys) focus_hit_rect(id, rectf(x, y, w, bh), sel == i);
+        w_button(id, &b[i], x, y, keys && sel == i, 0);
+        x += w + dp(12);
     }
     gfx_tag(NULL);
 }

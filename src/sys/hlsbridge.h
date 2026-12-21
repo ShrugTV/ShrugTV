@@ -50,6 +50,10 @@ int  bridge_halts(int slot);
 /* Bytes the two bridges hold in buffers (TS input, fragment ring, init segment), for the TV's diag line
  *. */
 size_t bridge_mem_bytes(void);
+/* v1 append: ms since a live playlist last had nothing to send because the playlist hook hid a
+ * section (the picture waits on purpose), -1 = never. A start that fails meanwhile is no failure. The TV's bridge keeps
+ * its stream open and always says -1. Any thread. */
+int bridge_held_ms(void);
 /* v1 append: the "https://<host>/" of the live media playlists seen so far, one per line, newest
  * first, at most three ("" before the first). Twitch picks one of three hosts per start (33 starts on the C3), so the
  * next start can connect to them while its token is on the way. set: what an earlier run had. Any thread. */

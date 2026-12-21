@@ -923,6 +923,8 @@ static void status_changed(PlStatus old)
         emit(PEV_PAUSED);
     }
     if (pl.status == PS_PLAYING && pl.builtin == 1) pl_zap_tokens();
+    /* it plays (again, after a retry): the next channel offered for the failure is no longer due */
+    if (pl.status == PS_PLAYING && pl.sugg_state == 2) pl.sugg_state = 0;
     if (pl.status == PS_ERROR || pl.status == PS_ENDED) pl_cause_update();
     /* a cause that a lower quality or the network decides offers no other channel */
     if ((pl.status == PS_ENDED || (pl.status == PS_ERROR && perr_suggest_next((PerrCause)pl.perr))) &&

@@ -5,7 +5,7 @@
  * note. OK and Back keep the player's rules in the picture (player.c).
  *
  *: the raid card, the notice card and the centre notes ("No further channel in this row", the
- * quality notes) sit in the shared note stack top right under the clock (notestack.h), at most two at once, in one
+ * quality notes) sit in the shared note stack top right under the clock (notestack.h), at most three at once, in one
  * glass box; the toast joins them there. The raid card has two real buttons (Join focused, Stay); the status card is
  * no longer a framed box but a dimmed picture (70 %) with a 64 px symbol, the title, the cause and one or two pills
  * (the cause's action focused, then what Back does); Left/Right move between them and pass on at the first and last
@@ -335,6 +335,12 @@ int pl_cards_tick(Uint32 now)
     if (!pl_status_card_shown() && pl.sugg_state != 2) card_sig = -1;   /* a card that comes again starts on its first pill */
     if (pl.raid_until && (Sint32)(now - pl.raid_until) >= 0) { pl.raid_until = 0; r = 1; }
     if (pl.notice_until && (Sint32)(now - pl.notice_until) >= 0) { pl.notice_until = 0; r = 1; }
+    /* the countdown counts only while its card is on screen: a suggestion from a failure that was then retried had
+     * run out unseen and switched the moment the next failure showed the card */
+    static int card_was;
+    int card_now = pl_status_card_shown() && !pl.covered;
+    if (pl.sugg_state == 2 && card_now && !card_was) pl.sugg_at = now;
+    card_was = card_now;
     if (pl.sugg_state == 2 && pl.sugg_countdown && pl_status_card_shown() && !pl.covered) {
         Uint32 el = now - pl.sugg_at;
         if (el >= COUNTDOWN_S * 1000) {
@@ -412,7 +418,9 @@ static float pill_h(float pad_v_dp, float min_h_dp)
 /* a row of pills from (x, y); the focused one is white (widgets.c), the hit rects let the pointer steer to them */
 static void pill_row(const ButtonSpec *b, int n, float x, float y, float h, int sel, const void *scope)
 {
-    int keys = pl.ov == OV_NONE;   /* with the bar or a menu open the keys are theirs: no pill is focused */
+    /* with the bar or a menu open the keys are theirs: no pill is focused; so with a live card above, which takes the
+     * keys first (ns_keys) */
+    int keys = pl.ov == OV_NONE && ns_keys(scope);
     for (int i = 0; i < n; i++) {
         FocusId id = fid(scope, 0, i);
         int foc = keys && sel == i;
@@ -650,7 +658,8 @@ static void centre_column(Rectf va, Uint32 now)
     y += dp(20);
     /* pill_row spaces by 8 dp; the card's pills stand 12 dp apart */
     float x = cx - bw / 2;
-    int keys = pl.ov == OV_NONE && !(pl.raid_until && pl.raid_target_id[0]);   /* a raid card has the keys first */
+    /* a raid card has the keys first, a live card before it (ns_keys): only one pill on screen is white */
+    int keys = pl.ov == OV_NONE && !(pl.raid_until && pl.raid_target_id[0]) && ns_keys(&card_sel);
     for (int i = 0; i < np; i++) {
         FocusId id = fid(&card_sel, 0, i);
         int foc = keys && card_sel == i;
@@ -703,6 +712,8 @@ int pl_cards_key(const KeyEv *k)
     } else {
         return 0;
     }
+    const void *owner = ns_last_keys();
+    if (owner && owner != sel) return 0;   /* a live card above has the keys: past its pills Left/Right zap or seek */
     int to = *sel + (k->code == K_RIGHT ? 1 : -1);
     if (to < 0 || to >= n) return 0;   /* past the first or last one: the picture's key (zap, seek) */
     *sel = to;

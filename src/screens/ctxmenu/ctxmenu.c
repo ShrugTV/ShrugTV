@@ -335,6 +335,22 @@ static void load_info(Screen *s)
 
 /* ---- screen ---- */
 
+/* no focus under this overlay (like dialog.c since): while it is on top the
+ * page beneath draws no focus and no hover. focus.c keeps one probe; a dialog above replaces it, so tick (runs before
+ * every draw) names ours again while we are on top: two stores, no draw. */
+static int cm_covers(void)
+{
+    Screen *t = nav_top();
+    return t && (t->def == &ctxmenu_def);
+}
+
+static int cm_tick(Screen *s, Uint32 now)
+{
+    (void)now;
+    if (s == nav_top()) focus_cover(cm_covers);
+    return 0;
+}
+
 static void cm_enter(Screen *s, const void *arg)
 {
     Ctx *c = s->st;
@@ -361,6 +377,7 @@ static void cm_enter(Screen *s, const void *arg)
      * opening the menu is the decision, there is nothing to scroll past (it waited 400 ms) */
     if (!c->game) channel_prefetch_now(&c->it);
     else category_prefetch_now(&c->it);   /* "open category" is one press away */
+    focus_cover(cm_covers);
 }
 
 static void run_entry(Screen *s, EntryKind k)
@@ -608,6 +625,7 @@ static void draw_item(const Ctx *c, int i, float x, float y, float w, int focuse
 static void cm_draw(Screen *s)
 {
     Ctx *c = s->st;
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("ctxmenu");
     /* the scrim stops at the opaque panel: same picture, one 800 x 1080 blend less per frame */
     gfx_fill(rectf(0, 0, PANEL_X, SCREEN_H), 0x80000000u);
@@ -634,7 +652,7 @@ static void cm_draw(Screen *s)
 
 const ScreenDef ctxmenu_def = {
     "ctxmenu", sizeof(Ctx), SCR_OVERLAY | SCR_MODAL, TRANS_NONE, TRANS_NONE,
-    cm_enter, NULL, NULL, NULL, cm_key, NULL, NULL, cm_draw, NULL, cm_result
+    cm_enter, NULL, NULL, NULL, cm_key, NULL, cm_tick, cm_draw, NULL, cm_result
 };
 REGISTER_SCREEN(ctxmenu_def);
 
