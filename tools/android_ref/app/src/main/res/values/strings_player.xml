@@ -35,6 +35,7 @@
     <string name="colorkey_favorite_removed">Removed from favourites</string>
     <string name="player_audio_only_hint">Audio only · OK brings the picture back · chat stays on</string>
     <string name="player_rest_hint">Paused · press any key to continue</string>
+    <string name="player_pause_no_recording">Can't pause here: this stream has no recording</string>
     <string name="player_btn_prev_category">Prev. category</string>
     <string name="player_btn_next_category">Next category</string>
     <string name="player_panel_speed">Speed</string>
@@ -110,6 +111,9 @@
     <string name="settings_player_vod_next_summary">When a recording ends, the next one of the channel starts after a countdown</string>
     <string name="settings_recordings_tip" formatted="false">At the end of a recording the next one of the same channel follows after 15 seconds: the next newer broadcast, after the newest one the one before it. Recordings watched to 90 % are skipped. OK starts it at once, Back stays. While the countdown runs, the next recording is already loading.</string>
     <string name="companion_qr_steps">1. Phone in the same Wi-Fi. 2. Scan the code with the camera. Or open this address in the browser of a phone or computer and enter the PIN:</string>
+    <string name="companion_pair_step_1">Phone in the same Wi-Fi</string>
+    <string name="companion_pair_step_2">Scan the code with the camera</string>
+    <string name="companion_pair_step_3">Or open this address in a browser and enter the PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Valid for 2 minutes and one phone. Back closes.</string>
     <string name="companion_no_network">No network: connect the TV to Wi-Fi or Ethernet, and switch on "Phone companion" in the settings.</string>

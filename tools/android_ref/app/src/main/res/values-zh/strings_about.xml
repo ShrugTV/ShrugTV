@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_about.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="info_about_1">非官方的 Twitch Android TV 客户端：直播、视频、聊天和频道，均可用遥控器操作。</string>
+    <string name="info_about_footer">版本 %1$s · 非官方客户端，与 Twitch 无关联</string>
+    <string name="info_privacy_controller">“法律声明”中列出的提供者。应用本身不会向提供者发送任何内容。</string>
+</resources>

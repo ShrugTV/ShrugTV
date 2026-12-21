@@ -6,6 +6,7 @@
  * animated by spring(dampingRatio 1, stiffness 1500); a new key press retargets the running spring.
  */
 #include "scroll.h"
+#include "focus.h"
 
 float scroll_pivot_target(float item_pos, float item_size, float viewport, float content, float pivot)
 {
@@ -24,7 +25,25 @@ void scroller_focus(Scroller *sc, float item_pos, float item_size, float pivot)
 }
 
 void scroller_snap(Scroller *sc, float offset) { spring_snap(&sc->s, offset); }
-float scroller_offset(Scroller *sc) { return spring_value(&sc->s); }
+
+float scroller_offset(Scroller *sc)
+{
+    focus_scroll_note(sc);       /* the desktop wheel finds the scroller under the pointer by it */
+    return spring_value(&sc->s);
+}
+
+/* The desktop wheel: the target moves by d, clamped to the content; the spring is softer than a
+ * focus move's, so a run of notches glides. The focus stays: the next key brings it into view again. */
+int scroller_wheel(Scroller *sc, float d)
+{
+    float max = sc->content - sc->viewport;
+    if (max <= 0.5f) return 0;
+    float t = sc->s.target + d;
+    if (t > max) t = max;
+    if (t < 0) t = 0;
+    if (t != sc->s.target) spring_to(&sc->s, t, 1000.0f);
+    return 1;
+}
 
 static int moving(const KeyEv *k) { return k->act == KA_DOWN || k->act == KA_REPEAT; }
 

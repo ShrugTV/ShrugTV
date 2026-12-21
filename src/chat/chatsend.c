@@ -67,6 +67,7 @@ int cs_is_open(void) { return S.open; }
 
 void cs_open(const char *channel_name, const char *broadcaster_id, int live)
 {
+    keys_text_overlay_probe(cs_is_open);   /* PC: Backspace deletes in the pill instead of closing it */
     S.open = 1;
     S.focus = F_KEYBOARD;
     S.swallow = 1;

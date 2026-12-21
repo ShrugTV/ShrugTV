@@ -123,8 +123,15 @@ int  emotes_channel_get(int provider, EmoteList *out);
 void emotes_channel_set(int provider, const EmoteList *l);
 /* The 7TV emote set id and 7TV user id of the current channel from its answer ("" when none); 32 bytes each. */
 void emotes_7tv_ids(char *set_id, char *user_id);
-/* A personal 7TV emote set of a chatter (Twitch user id); NULL or empty list removes it. */
+/* A personal 7TV emote set of a chatter (Twitch user id); NULL or empty list removes it. At most 1024 chatters are
+ * kept, the one whose emotes were looked up least recently goes first. */
 void emotes_personal_set(const char *twitch_user_id, const EmoteList *l);
+/* 1 = the chatter has a personal table now (sevenws.c applies a loaded set again after it was dropped). */
+int  emotes_personal_known(const char *twitch_user_id);
+/* Memory of the emote maps for the TV's diag line: bytes of the lists, tables and badges held
+ * (current, global, cache), the personal tables kept and the cached channels. */
+typedef struct { size_t bytes; int personal, cached; } EmotesMem;
+void emotes_mem(EmotesMem *out);
 /* Drops the cache entry of the current channel and loads the providers in mask again ("Reload emotes"). */
 void emotes_reload(unsigned providers);
 

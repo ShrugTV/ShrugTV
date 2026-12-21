@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P31: crash and freeze hint. -->
+<resources>
+    <string name="webos_crash_notice">O ShrugTV fechou inesperadamente da última vez. O relatório está na aba Log do companion.</string>
+    <string name="webos_freeze_notice">O ShrugTV parou de responder da última vez. O relatório está na aba Log do companion.</string>
+</resources>

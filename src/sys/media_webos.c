@@ -5,7 +5,9 @@
 #include "hlsbridge.h"
 #include "jobs.h"
 #include "media.h"
+#include "log.h"
 #include "net.h"
+#include "netstat.h"
 #include "playlist.h"
 #include "quality.h"
 #include "sj.h"
@@ -127,6 +129,51 @@ static void register_app(void)
 }
 
 /*
+ * The network link for the status service (netstat.h): connectionmanager/getStatus with
+ * subscribe answers at once and again on every change. isInternetConnectionAvailable false = offline at once, true =
+ * one probe confirms it. The service is com.webos.service.connectionmanager on current webOS, com.palm.connectionmanager
+ * on older ones; the second is asked when the first refuses. [Assumption: a native app may subscribe without an extra
+ * permission; not yet measured on the C3, the answers are logged ("net" area, info) so the first run shows it.]
+ */
+static int conn_try;
+static int conn_last = -1;
+
+static void conn_subscribe(void);
+
+static bool on_conn_status(LSHandle *h, LSMessage *msg, void *ctx)
+{
+    (void)h; (void)ctx;
+    const char *p = LSMessageGetPayload(msg);
+    Sj *o = p ? sj_parse(p) : NULL;
+    if (!o || o->type != SJ_OBJ || !sj_bool(o, "returnValue", 1)) {
+        LOGAI(LA_NET, "netstat: connectionmanager (%d) refused: %.160s", conn_try, p ? p : "");
+        sj_free(o);
+        if (conn_try == 0) { conn_try = 1; conn_subscribe(); }
+        return true;
+    }
+    int up = sj_bool(o, "isInternetConnectionAvailable", -1);
+    sj_free(o);
+    if (up < 0 || up == conn_last) return true;
+    LOGAI(LA_NET, "netstat: connectionmanager says %s", up ? "connected" : "no internet");
+    if (conn_last >= 0 || !up) netstat_link(up);   /* the first "connected" is no news */
+    conn_last = up;
+    return true;
+}
+
+static void conn_subscribe(void)
+{
+    static const char *const uri[] = { "luna://com.webos.service.connectionmanager/getStatus",
+                                       "luna://com.palm.connectionmanager/getStatus" };
+    LSError err;
+    LSErrorInit(&err);
+    if (!LSCall(ls, uri[conn_try], "{\"subscribe\":true}", on_conn_status, NULL, NULL, &err)) {
+        LOGAI(LA_NET, "netstat: %s: %s", uri[conn_try], err.message ? err.message : "?");
+        LSErrorFree(&err);
+        if (conn_try == 0) { conn_try = 1; conn_subscribe(); }
+    }
+}
+
+/*
  * Called before SDL_Init: SDL registers the app's own name with luna when it starts first ("a service name that
  * already exists"), and names below it are refused ("Invalid permissions"). An anonymous handle registers but
  * com.webos.media answers its load with "Message status unknown" (all measured on the C3, 2026-11-30).
@@ -146,6 +193,7 @@ int media_init(const char *app_id)
         if (LSRegister(name, &ls, &err) && LSGmainAttach(ls, loop, &err)) {
             fprintf(stderr, "media: luna registered as %s\n", name ? name : "(anonymous)");
             if (i == 0) register_app();     /* only the app's own name may register its lifecycle */
+            conn_subscribe();
             bridge_init();
             return 0;
         }
@@ -459,8 +507,8 @@ static void play(const char *hls_url, long start_ms, int live)
     load(hls_url, start_ms);
 }
 
-void media_play(const char *hls_url) { play(hls_url, -1, 1); }
-void media_play_at(const char *hls_url, long start_ms) { play(hls_url, start_ms, 0); }
+void media_play(const char *hls_url) { LOG_MEDIA_CALL("play", hls_url, -1, -1); play(hls_url, -1, 1); }
+void media_play_at(const char *hls_url, long start_ms) { LOG_MEDIA_CALL("play at", hls_url, -1, start_ms); play(hls_url, start_ms, 0); }
 
 static void load(const char *hls_url, long start_ms)
 {
@@ -516,6 +564,7 @@ static void load(const char *hls_url, long start_ms)
  * Any other failure hands the master itself to the TV, as before. */
 void media_prepare(const char *master_url, char *out, int n, int ahead, int slot)
 {
+    LOG_MEDIA_CALL(ahead ? "prepare ahead" : "prepare", master_url, slot, -1);
     out[0] = 0;
     int rc = bridge_resolve(master_url, out, n, ahead, slot);
     if (rc <= -400) {
@@ -527,7 +576,7 @@ void media_prepare(const char *master_url, char *out, int n, int ahead, int slot
     else if (rc != 0) snprintf(out, (size_t)n, "%s", master_url);
 }
 
-void media_release(int slot) { bridge_halt(slot); }
+void media_release(int slot) { LOG_MEDIA_CALL("release", NULL, slot, -1); bridge_halt(slot); }
 
 void media_set_quality(int max_height)
 {
@@ -535,7 +584,7 @@ void media_set_quality(int max_height)
     bridge_set_quality(max_height);
 }
 
-void media_stop(void) { stop_except(-1); }
+void media_stop(void) { LOG_MEDIA_CALL("stop", NULL, -1, -1); stop_except(-1); }
 
 static void stop_except(int keep_slot)
 {
@@ -618,6 +667,7 @@ void media_quit(void)
 
 void media_pause(void)
 {
+    LOG_MEDIA_CALL("pause", NULL, -1, -1);
     user_paused = 1;
     if (!media_id[0]) return;
     if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
@@ -627,6 +677,7 @@ void media_pause(void)
 
 void media_resume(void)
 {
+    LOG_MEDIA_CALL("resume", NULL, -1, -1);
     user_paused = 0;
     if (!media_id[0]) return;
     call_media("play", NULL, NULL);
@@ -690,6 +741,7 @@ static void vod_seek(long ms)
 
 void media_seek(long ms)
 {
+    LOG_MEDIA_CALL("seek", NULL, -1, ms);
     if (ms < 0) ms = 0;
     if (vod_bridge && !is_live && bridge_slot >= 0) { vod_seek(ms); return; }
     if (is_live && bridge_slot >= 0) {
@@ -791,6 +843,7 @@ int media_stats(char *out, int n)
 
 void media_set_window(Rectf r)
 {
+    LOG_MEDIA_WINDOW(r);
     window = r;
     apply_window();
 }
@@ -809,7 +862,7 @@ void media_set_muted(int on)
 }
 
 int media_has_picture(void) { return ever_played && media_id[0] && state != MEDIA_IDLE && state != MEDIA_ERROR; }
-void media_stop_but(int slot) { stop_except(slot); }
+void media_stop_but(int slot) { LOG_MEDIA_CALL("stop but", NULL, slot, -1); stop_except(slot); }
 
 int media_volume(void) { return volume; }
 
@@ -925,6 +978,7 @@ static void apply_window2(void)
 
 void media2_play(const char *hls_url, Rectf r, int volume_pct)
 {
+    LOG_MEDIA_CALL("second play", hls_url, -1, volume_pct);
     media2_stop();
     generation2++;
     window2 = r;
@@ -953,6 +1007,7 @@ void media2_play(const char *hls_url, Rectf r, int volume_pct)
 
 void media2_stop(void)
 {
+    LOG_MEDIA_CALL("second stop", NULL, -1, -1);
     if (media2_id[0]) call2("unload", NULL, NULL, NULL);
     media2_id[0] = 0;
     generation2++;

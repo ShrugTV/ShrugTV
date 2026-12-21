@@ -6,21 +6,28 @@
  *            SideDialog: 16 dp from the left, vertically centred, no dim. A card taller than the screen is cut to
  *            1080 px (ref 77: 0..1080) and its list scrolls with the focus (pivot 0.3, assumption).
  *   text     TextDialog (L666-692): card 460 dp, padding 20 dp, 12 dp gaps; input box with a 1 dp TextMuted border,
- *            r 8 dp, padding 12 dp, Inter 14 sp; Save (Ink / Background, Bold) and Cancel (glass 0.14 / Text).
+ *            r 8 dp, padding 12 dp, Inter 14 sp; Save (Bold) and Cancel.
  *            The focus starts in the field with the keyboard open (the system IME there, osk.c here).
  *   number   NumberDialog (L584-664) with NumberInput.kt: "◀" value box "▶" "min – max", the step hint, Save/Cancel;
  *            Left/Right step on key-down (repeats), OK (key-up) types digits, Down goes to Save.
  *   info     GuideDialog (L399-418): card 560 dp, padding 22 dp, 14 dp gaps, info icon 20 dp AccentLight + title,
  *            text 13 sp / 19 sp TextMedium, one "OK" button (focused).
- *   ask      reset-page confirmation (L260-282): card 520 dp, padding 22 dp, 14 dp gaps; Cancel (focused) and the
- *            Bold yes button, both glass 0.14 / Text, focused Ink / Background.
- *   confirm  Confirmation (dialogs/Dialogs.kt L48-74, sign-out and clear-history): black at 70 % over everything,
- *            card 440 dp Surface r 16 dp padding 28 dp, 10 dp gaps; question ExtraBold 20 sp, text 12 sp
- *            TextMuted; ShrugButtons yes (Bold) then Cancel, 10 dp apart, 12 dp above; the focus starts on Cancel.
+ *   confirm  Confirmation (dialogs/Dialogs.kt L48-74, sign-out and clear-history) and the reset-page ask (L260-282):
+ *            ONE layout (Android had two, with Cancel left in one and right in the other): black
+ *            at 70 % over everything, card 520 dp SurfaceHigh r 16 dp padding 28 dp, 10 dp gaps; question ExtraBold
+ *            20 sp, text 13 sp / 19 sp TextMedium (dialog_style, shared with devices and follow QR); yes (Bold, red
+ *            when destructive - ask always is) then Cancel, 10 dp apart, 12 dp above; the focus starts on Cancel.
+ *            Cancel sits right of the main action in every dialog (Save / Cancel of text and number too).
+ * Fields (text, number): dark glass (w_glass, r 8 dp); with the focus a lighter glass and a 3 dp accent bar at the
+ * bottom (buttons B: no ring; replaced the white 2 dp ring of the number box).
  * Callbacks run after the dialog closed and only while the opener (the top screen when the dialog was opened) is
  * still open (nav_alive). A dialog closed by someone else (a stack reset) reports DLG_CANCEL the same way.
- * Deviations: the text cursor does not blink (a blink would draw two frames a second while idle, CPU rule);
- * dialog_confirm's `destructive` changes nothing (Android's Confirmation has no destructive colour).
+ * Deviations: the text cursor does not blink (a blink would draw two frames a second while idle, CPU rule).
+ * Buttons B: every button is dark glass, the focused one white; the main action (Save, OK, the
+ * yes of ask and confirm) is bold, a `destructive` confirmation's yes is BTN_DANGER (red edge, red when focused;
+ * Android has no destructive colour); Save is a bold dialog button like the others instead of Android's ink fill.
+ * The page under a dialog draws no focus (focus_cover): scr.c draws every screen from the topmost opaque one with
+ * its own focus state, and nothing told the page that a dialog covers it (O1 of).
  */
 #include "dialog.h"
 #include "app.h"
@@ -50,7 +57,7 @@ typedef struct {
     const char *title, *text, *yes, *no;
     const char *const *labels;
     int n, selected, side;
-    int value, min, max, step, standard;
+    int value, min, max, step, standard, destructive;
     const char *fmt;
     int osk_layout, max_u16;
     DialogDone done;
@@ -64,7 +71,7 @@ typedef struct {
     char **labels;
     int n, selected, side;
     int min, max, step, standard;
-    int masked;
+    int masked, destructive;
     Osk osk;                      /* text dialog: the field; number dialog: the typed digits */
     char num[16];                 /* number dialog: NumberInput's text */
     int kb;                       /* keyboard shown (field focused) */
@@ -140,6 +147,21 @@ static float para(const char *s, const TextStyle *st0, float lh_sp, float max_w,
     return (m.lines - 1) * lh + nat;
 }
 
+TextStyle dialog_style(DlgTextKind kind)
+{
+    return kind == DLG_TS_TITLE ? st_of(20, FW_EXTRABOLD, 0.5f) : st_of(13, FW_REGULAR, 0.5f);
+}
+
+float dialog_para(const char *s, DlgTextKind kind, float max_w, float x, float y, Argb c, int draw)
+{
+    TextStyle st = dialog_style(kind);
+    return para(s, &st, kind == DLG_TS_TITLE ? 0 : 19, max_w, x, y, c, draw);
+}
+
+float dialog_radius(void) { return rad(16); }
+
+void dialog_card(Rectf r) { gfx_rrect(r, dialog_radius(), T.c.surfaceHigh); }
+
 /* the plain tv-material Button of the settings dialogs (labelLarge 14 sp, 16 x 10 dp, pill, library scale 1.1) */
 static ButtonSpec dlg_button(const char *label, int bold)
 {
@@ -152,26 +174,12 @@ static ButtonSpec dlg_button(const char *label, int bold)
     return b;
 }
 
-/* "Save" of the text and number dialogs: Ink / Background; its focused colours are the library defaults
- * (container onSurface = Text, content inverseOnSurface: not set by the app; TvHomeTheme.kt L124 picks
- * lightColorScheme for a light background, so it is #F4EFF4 there and #313033 in darkColorScheme - both the M3
- * neutral tokens from memory of the library, not read from the AAR) */
-#define INVERSE_ON_SURFACE (T.light ? 0xFFF4EFF4u : 0xFF313033u)
+/* "Save" of the text and number dialogs: the dialog's main action, a bold dialog button (buttons B,
+ *; Android drew it Ink / Background) */
 static float save_button(FocusId id, float x, float y, int focused)
 {
     ButtonSpec b = dlg_button(tr(S_settings_save), 1);
-    float w = w_button_width(&b), h = dp(40);
-    TextStyle ts = st_of(14, FW_BOLD, 0.1f);
-    float lh = text_line_height(&ts);
-    if (lh + dp(20) > h) h = lh + dp(20);
-    FocusLook f = focus_fx(id, FX_LIB_BUTTON, focused, 0);
-    focus_hit_rect(id, rectf(x, y, w, h), focused);   /* no ring: pointer hits (#476) */
-    gfx_push_scale(x + w / 2, y + h / 2, f.scale);
-    gfx_rrect(rectf(x, y, w, h), h / 2, focused ? T.c.text : T.c.ink);
-    float tw = ceilf(text_measure(b.label, &ts, NULL).w);
-    text_draw(b.label, &ts, NULL, x + (w - tw) / 2, y + (h - lh) / 2, focused ? INVERSE_ON_SURFACE : T.c.background);
-    gfx_pop_scale();
-    return w;
+    return w_button(id, &b, x, y, focused, 0);
 }
 
 static float button_h(void)
@@ -202,6 +210,7 @@ static void dlg_enter(Screen *s, const void *arg)
     d->yes = dup(a->yes);
     d->no = a->no ? dup(a->no) : NULL;
     d->fmt = dup(a->fmt);
+    d->destructive = a->destructive;
     d->done = a->done;
     d->focus_cb = a->focus_cb;
     d->ud = a->ud;
@@ -227,7 +236,7 @@ static void dlg_enter(Screen *s, const void *arg)
         d->focus = 0;
         break;
     case DK_ASK: case DK_CONFIRM:
-        d->focus = d->kind == DK_ASK ? 0 : 1;            /* Cancel: first in 4.5, second in 4.7 */
+        d->focus = 1;                                     /* Cancel, right of the yes (one layout) */
         break;
     default:
         d->focus = 0;
@@ -261,6 +270,7 @@ static void push(DlgArgs *a)
     open_dialog(a);
     Screen *t = nav_top();
     if (t && (t->def == &dlg_def || t->def == &dlg_side_def || t->def == &dlg_confirm_def)) {
+        focus_cover(dialog_open);                         /* the page beneath draws no focus */
         Dlg *d = t->st;
         d->opener = gen;
         if (d->kind == DK_CHOICE) tell_focus(d);          /* onFocusChanged of the first focus (live choices) */
@@ -271,10 +281,10 @@ static void push(DlgArgs *a)
 void dialog_confirm(const char *title, const char *text, const char *yes, const char *no, int destructive,
                     DialogDone done, void *ud)
 {
-    (void)destructive;
     DlgArgs a;
     memset(&a, 0, sizeof a);
     a.kind = DK_CONFIRM; a.title = title; a.text = text; a.yes = yes; a.no = no; a.done = done; a.ud = ud;
+    a.destructive = destructive;
     push(&a);
 }
 
@@ -283,6 +293,7 @@ void dialog_ask(const char *title, const char *text, const char *yes, DialogDone
     DlgArgs a;
     memset(&a, 0, sizeof a);
     a.kind = DK_ASK; a.title = title; a.text = text; a.yes = yes; a.done = done; a.ud = ud;
+    a.destructive = 1;                                    /* its one caller resets a page */
     push(&a);
 }
 
@@ -416,18 +427,11 @@ static Card card_of(Dlg *d)
         c.h = c.pad + head + c.gap + para(d->text, &bs, 19, c.w - 2 * c.pad, 0, 0, 0, 0) + c.gap + bh + c.pad;
         break;
     }
-    case DK_ASK: {
-        c.w = dp(520); c.pad = dp(22); c.gap = dp(14);
-        TextStyle bs = st_of(13, FW_REGULAR, 0.5f);
-        float body = d->text[0] ? para(d->text, &bs, 19, c.w - 2 * c.pad, 0, 0, 0, 0) + c.gap : 0;
-        c.h = c.pad + text_line_height(&tt) + c.gap + body + bh + c.pad;
-        break;
-    }
-    case DK_CONFIRM: {
-        c.w = dp(440); c.pad = dp(28); c.gap = dp(10);
-        TextStyle qs = st_of(20, FW_EXTRABOLD, 0.5f), ts = st_of(12, FW_REGULAR, 0.5f);
-        float body = d->text[0] ? para(d->text, &ts, 0, c.w - 2 * c.pad, 0, 0, 0, 0) + c.gap : 0;
-        c.h = c.pad + para(d->title, &qs, 0, c.w - 2 * c.pad, 0, 0, 0, 0) + c.gap + body + dp(12) + bh + c.pad;
+    case DK_ASK: case DK_CONFIRM: {
+        c.w = dp(520); c.pad = dp(28); c.gap = dp(10);
+        float iw = c.w - 2 * c.pad;
+        float body = d->text[0] ? dialog_para(d->text, DLG_TS_BODY, iw, 0, 0, 0, 0) + c.gap : 0;
+        c.h = c.pad + dialog_para(d->title, DLG_TS_TITLE, iw, 0, 0, 0, 0) + c.gap + body + dp(12) + bh + c.pad;
         break;
     }
     }
@@ -553,7 +557,7 @@ static int key_buttons(Screen *s, Dlg *d, const KeyEv *k, int n)
     if (k->code == K_LEFT && arrow(k) && d->focus > 0) { d->focus--; app_dirty(); return 1; }
     if (k->code == K_RIGHT && arrow(k) && d->focus < n - 1) { d->focus++; app_dirty(); return 1; }
     if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) {
-        int yes = d->kind == DK_INFO ? 1 : d->kind == DK_ASK ? d->focus == 1 : d->focus == 0;
+        int yes = d->kind == DK_INFO ? 1 : d->focus == 0;
         finish(s, yes ? 1 : DLG_CANCEL, NULL);
     }
     return 1;
@@ -605,6 +609,17 @@ static void field_text(const Osk *o, int masked, const TextStyle *st, float x, f
     gfx_pop_clip();
 }
 
+/* an input box (text field, number value): dark glass; focused a lighter glass with a 3 dp accent bar at the bottom,
+ * no ring (buttons B) */
+static void field_box(Rectf r, int hot)
+{
+    if (!hot) { w_glass(r, rad(8), 0); return; }
+    gfx_rrect(r, rad(8), argb_fade(T.c.ink, 0.16f));
+    gfx_rrect_stroke(r, rad(8), dp(1.5f), w_glass_edge(0));
+    float bw = r.w - 2 * rad(8);
+    gfx_rrect(rectf(r.x + rad(8), r.y + r.h - dp(3), bw > 0 ? bw : r.w, dp(3)), dp(1.5f), T.c.accent);
+}
+
 static void draw_choice(Screen *s, Dlg *d, Card c)
 {
     TextStyle tt = st_of(16, FW_BOLD, 0.5f);
@@ -632,7 +647,7 @@ static void draw_text_dialog(Screen *s, Dlg *d, Card c)
     text_draw(d->title, &tt, NULL, c.x + c.pad, y, T.c.text);
     y += text_line_height(&tt) + c.gap;
     float bh = text_line_height(&fs) + dp(24);
-    gfx_rrect_stroke(rectf(c.x + c.pad, y, iw, bh), rad(8), dp(1), T.c.textMuted);
+    field_box(rectf(c.x + c.pad, y, iw, bh), d->focus == 0);
     field_text(&d->osk, d->masked, &fs, c.x + c.pad + dp(12), y + dp(12), iw - dp(24), d->focus == 0, T.c.text);
     y += bh + c.gap;
     float x = c.x + c.pad;
@@ -655,8 +670,7 @@ static void draw_number(Screen *s, Dlg *d, Card c)
     text_draw(left, &as, NULL, x, cy - text_line_height(&as) / 2, T.c.textMedium);
     x += ceilf(text_measure(left, &as, NULL).w) + dp(14);
     int hot = d->focus == 0 || d->typing;
-    if (hot) gfx_rrect_stroke(rectf(x, y, dp(110), row), rad(8), dp(2), T.c.ink);
-    else gfx_rrect_stroke(rectf(x, y, dp(110), row), rad(8), dp(1), T.c.textMuted);
+    field_box(rectf(x, y, dp(110), row), hot);
     if (d->typing) field_text(&d->osk, 0, &vs, x + dp(12), y + dp(12), dp(110) - dp(24), d->focus == 0, T.c.text);
     else {
         char shown[64];
@@ -696,33 +710,21 @@ static void draw_info(Screen *s, Dlg *d, Card c)
     w_button(fid(s->st, 2, 0), &ok, x, y, 1, 0);
 }
 
-static void draw_ask(Screen *s, Dlg *d, Card c)
-{
-    TextStyle tt = st_of(16, FW_BOLD, 0.5f), bs = st_of(13, FW_REGULAR, 0.5f);
-    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surfaceHigh);
-    float x = c.x + c.pad, y = c.y + c.pad;
-    text_draw(d->title, &tt, NULL, x, y, T.c.text);
-    y += text_line_height(&tt) + c.gap;
-    if (d->text[0]) y += para(d->text, &bs, 19, c.w - 2 * c.pad, x, y, T.c.textMedium, 1) + c.gap;
-    ButtonSpec cancel = dlg_button(d->no ? d->no : tr(S_dialog_cancel), 0), yes = dlg_button(d->yes, 1);
-    x += w_button(fid(s->st, 2, 0), &cancel, x, y, d->focus == 0, 0) + dp(8);
-    w_button(fid(s->st, 2, 1), &yes, x, y, d->focus == 1, 0);
-}
-
 static void draw_confirm(Screen *s, Dlg *d, Card c)
 {
-    TextStyle qs = st_of(20, FW_EXTRABOLD, 0.5f), ts = st_of(12, FW_REGULAR, 0.5f);
-    gfx_scrim(0xB3000000u);                               /* Color.Black.copy(alpha = 0.7f) */
-    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surface);
+    /* Color.Black.copy(alpha = 0.7f); the ask lies on dlg_def's platform dim (0.6), and 0.25 more makes the same 0.7 */
+    gfx_scrim(d->kind == DK_ASK ? 0x40000000u : 0xB3000000u);
+    dialog_card(rectf(c.x, c.y, c.w, c.h));
     float x = c.x + c.pad, y = c.y + c.pad, w = c.w - 2 * c.pad;
-    y += para(d->title, &qs, 0, w, x, y, T.c.text, 1) + c.gap;
-    if (d->text[0]) y += para(d->text, &ts, 0, w, x, y, T.c.textMuted, 1) + c.gap;
+    y += dialog_para(d->title, DLG_TS_TITLE, w, x, y, T.c.text, 1) + c.gap;
+    if (d->text[0]) y += dialog_para(d->text, DLG_TS_BODY, w, x, y, T.c.textMedium, 1) + c.gap;
     y += dp(12);
     ButtonSpec yes, cancel;
     memset(&yes, 0, sizeof yes);
-    yes.label = d->yes; yes.icon = IC_NONE; yes.kind = BTN_PLAIN; yes.bold = 1;
+    yes.label = d->yes; yes.icon = IC_NONE; yes.kind = d->destructive ? BTN_DANGER : BTN_PLAIN; yes.bold = 1;
     cancel = yes;
     cancel.label = d->no ? d->no : tr(S_dialog_cancel);
+    cancel.kind = BTN_PLAIN;
     cancel.bold = 0;
     x += w_button(fid(s->st, 2, 0), &yes, x, y, d->focus == 0, 0) + dp(10);
     w_button(fid(s->st, 2, 1), &cancel, x, y, d->focus == 1, 0);
@@ -732,20 +734,31 @@ static void dlg_draw(Screen *s)
 {
     Dlg *d = s->st;
     Card c = card_of(d);
+    if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("dialog");
     switch (d->kind) {
     case DK_CHOICE: draw_choice(s, d, c); break;
     case DK_TEXT: draw_text_dialog(s, d, c); break;
     case DK_NUMBER: draw_number(s, d, c); break;
     case DK_INFO: draw_info(s, d, c); break;
-    case DK_ASK: draw_ask(s, d, c); break;
-    case DK_CONFIRM: draw_confirm(s, d, c); break;
+    case DK_ASK: case DK_CONFIRM: draw_confirm(s, d, c); break;
     }
     gfx_tag(NULL);
 }
 
+/* keys_text_focus (PC): Backspace, Space and M are text only while a text or number field has the focus; in a
+ * confirm, info or choice dialog Backspace is Back */
+static int dlg_text_probe(void)
+{
+    Screen *t = nav_top();
+    if (!t || !t->def || t->def->key != dlg_key) return 1;
+    const Dlg *d = t->st;
+    return (d->kind == DK_TEXT || d->kind == DK_NUMBER) && d->focus == 0;
+}
+
 static void dlg_enter_scroll(Screen *s, const void *arg)
 {
+    keys_text_modal_probe(dlg_text_probe);
     dlg_enter(s, arg);
     Dlg *d = s->st;
     if (d->kind == DK_CHOICE) {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the player's cards: the raid card's buttons and the status card's
+     pills (src/screens/player/pl_cards.c). The pills name what OK and Back did before as hint texts. -->
+<resources>
+    <string name="webos_card_join">Join</string>
+    <string name="webos_card_stay">Stay</string>
+    <!-- %1$s = the lower quality, e.g. 720p -->
+    <string name="webos_card_lower">Play in %1$s</string>
+    <string name="webos_card_last_vod">Last recording</string>
+    <string name="webos_card_leave">Leave</string>
+    <string name="webos_card_switch">Switch now</string>
+</resources>

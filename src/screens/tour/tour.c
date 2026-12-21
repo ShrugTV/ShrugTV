@@ -16,6 +16,10 @@
  * keyboard) and on the right "n of N", the title, an intro and the key lines. The key lines come from one table
  * (LINES): a key glyph and a text, so the cards and the glyphs stay consistent. OK or Right: next, Left: back, Back:
  * skip. Settings -> About -> "Tour" opens it again (infopages.c, settings_screen.c).
+ * The input profile (keys.h) picks the platform's version: Android TV / Fire TV drop the colour
+ * card and the colour-key lines; the Windows app (KP_KEYBOARD) draws a keyboard and a mouse instead of the remote, key
+ * caps (Enter, Esc, F1, F2-F5, the space bar) instead of the remote's keys, turns the colour card into "Shortcut keys"
+ * (F2-F5 and Space) and takes the PC texts of PC_TEXT where a remote text would name keys it does not have.
  * Everything is drawn with the app's primitives and the settings preview's sample picture (sp_sample_frame): no
  * picture file, no network. The illustration goes into one cached layer, drawn again only when the card, the theme or
  * the language changes; a steady card costs a texture copy plus its texts, and nothing is drawn while it stands still
@@ -73,14 +77,14 @@ const char *tour_version(void)
 
 typedef enum {
     G_ARROWS, G_LEFTRIGHT, G_UP, G_DOWN, G_OK, G_OK_HOLD, G_BACK, G_PLAY, G_RED, G_GREEN, G_YELLOW, G_BLUE,
-    G_STEP1, G_STEP2, G_STEP3, G_DOT
+    G_VOLUME, G_STEP1, G_STEP2, G_STEP3, G_STEP4, G_DOT
 } Glyph;
 
 typedef enum { ILL_REMOTE_NAV, ILL_PLAYER, ILL_REMOTE_COLOURS, ILL_MINI, ILL_PHONE, ILL_DONE } Illus;
 
 typedef struct { StrId title, intro; Illus ill; } Card;
-typedef struct { int card; Glyph g; StrId text; StrId a1, a2; int signed_out; } Line;   /* a1/a2: string arguments,
-                                                                                     -1 = none; signed_out: only then */
+typedef struct { int card; Glyph g; StrId text; StrId a1, a2; int signed_out, pc_only; } Line;   /* a1/a2: string
+                                arguments, -1 = none; signed_out: only then; pc_only: only with the keyboard profile */
 
 static const Card CARDS[] = {
     { S_webos_tour_remote_title, S_webos_tour_remote_intro, ILL_REMOTE_NAV },
@@ -92,12 +96,10 @@ static const Card CARDS[] = {
 };
 #define N_ALL COUNT_OF(CARDS)
 #define CARD_COLOURS 2
-/* Android TV / Fire TV pass no colour keys to the app: no colour card and no colour-key lines there */
-#ifdef SHRUG_ANDROID
-#define HAS_COLOUR_KEYS 0
-#else
-#define HAS_COLOUR_KEYS 1
-#endif
+/* Android TV / Fire TV: no colour card and no colour-key lines until a colour key has arrived on that device
+ * (keys_has_colour_keys(), priv/input.json) */
+#define HAS_COLOUR_KEYS keys_has_colour_keys()
+static int keyboard(void) { return keys_profile() == KP_KEYBOARD; }
 static int shown[N_ALL], n_shown;                /* the cards of this platform, in order */
 #define N_CARDS n_shown
 #define CARD(i) CARDS[shown[i]]
@@ -111,22 +113,51 @@ static const Line LINES[] = {
     { 1, G_UP, S_webos_tour_key_switcher, -1, -1 },
     { 1, G_DOWN, S_webos_tour_key_bar, -1, -1 },
     { 1, G_BLUE, S_webos_tour_key_chat, -1, -1 },
+    { 1, G_VOLUME, S_webos_tour_key_volume_pc, -1, -1, 0, 1 },     /* the Windows app's volume */
     { 2, G_RED, S_webos_tour_key_red, -1, -1 },
     { 2, G_YELLOW, S_webos_tour_key_yellow, -1, -1 },
     { 2, G_BLUE, S_webos_tour_key_blue, -1, -1 },
     { 2, G_GREEN, S_webos_tour_key_green, -1, -1 },
+    { 2, G_PLAY, S_webos_tour_key_space_pc, -1, -1, 0, 1 },
     { 3, G_BACK, S_webos_tour_key_mini_back, -1, -1 },
     { 3, G_PLAY, S_webos_tour_key_mini_play, -1, -1 },
     { 3, G_RED, S_webos_tour_key_mini_close, -1, -1 },
     { 4, G_STEP1, S_webos_tour_phone_step1, S_settings_companion_category, S_settings_companion_enabled },
-    { 4, G_STEP1, S_webos_tour_phone_step1b, S_settings_companion_pair, -1 },
-    { 4, G_STEP2, S_webos_tour_phone_step2, -1, -1 },
-    { 4, G_STEP3, S_webos_tour_phone_step3, -1, -1 },
+    { 4, G_STEP2, S_webos_tour_phone_step1b, S_settings_companion_pair, -1 },
+    { 4, G_STEP3, S_webos_tour_phone_step2, -1, -1 },
+    { 4, G_STEP4, S_webos_tour_phone_step3, -1, -1 },
     { 5, G_DOT, S_webos_tour_done_sign_in, S_home_sign_in, -1, 1 },
     { 5, G_DOT, S_webos_tour_done_again, S_info_title_about, S_webos_tour_again_title },
 };
 
 static int colour_glyph(Glyph g) { return g == G_RED || g == G_GREEN || g == G_YELLOW || g == G_BLUE; }
+
+/* the keyboard's texts where the remote's name keys a PC does not have (KP_KEYBOARD) */
+static const struct { StrId tv, pc; } PC_TEXT[] = {
+    { S_webos_tour_skip_hint, S_webos_tour_skip_hint_pc },
+    { S_webos_tour_remote_intro, S_webos_tour_remote_intro_pc },
+    { S_webos_tour_key_arrows, S_webos_tour_key_arrows_pc },
+    { S_webos_tour_key_ok, S_webos_tour_key_ok_pc },
+    { S_webos_tour_key_ok_hold, S_webos_tour_key_ok_hold_pc },
+    { S_webos_tour_key_back, S_webos_tour_key_back_pc },
+    { S_webos_tour_key_bar, S_webos_tour_key_bar_pc },
+    { S_webos_tour_key_chat, S_webos_tour_key_chat_pc },
+    { S_webos_tour_colours_title, S_webos_tour_colours_title_pc },
+    { S_webos_tour_colours_intro, S_webos_tour_colours_intro_pc },
+    { S_webos_tour_key_mini_back, S_webos_tour_key_mini_back_pc },
+    { S_webos_tour_key_mini_play, S_webos_tour_key_mini_play_pc },
+    { S_webos_tour_key_mini_close, S_webos_tour_key_mini_close_pc },
+    { S_webos_tour_phone_intro, S_webos_tour_phone_intro_pc },
+    { S_webos_tour_phone_step3, S_webos_tour_phone_step3_pc },
+};
+
+static const char *pc_tr(StrId id)
+{
+    if (keyboard())
+        for (int i = 0; i < COUNT_OF(PC_TEXT); i++)
+            if (PC_TEXT[i].tv == id) return tr(PC_TEXT[i].pc);
+    return tr(id);
+}
 
 static void cards_init(void)
 {
@@ -137,9 +168,9 @@ static void cards_init(void)
 
 static const char *line_text(const Line *l, char *buf, size_t n)
 {
-    if (l->a1 < 0) return tr(l->text);
+    if (l->a1 < 0) return pc_tr(l->text);
     TrArg a[2] = { TA_S(tr(l->a1)), TA_S(l->a2 >= 0 ? tr(l->a2) : "") };
-    tr_format(buf, n, tr(l->text), a, l->a2 >= 0 ? 2 : 1);
+    tr_format(buf, n, pc_tr(l->text), a, l->a2 >= 0 ? 2 : 1);
     return buf;
 }
 
@@ -194,10 +225,87 @@ static void lit_ring(float cx, float cy, float r)
     gfx_circle_stroke(cx, cy, r + dp(3), dp(2.5f), T.c.focus);
 }
 
+/* a keyboard key cap w wide centred on (cx, cy): its label (NULL = none) and, for a stand-in of a colour key, the colour
+ * as a bar under the label (0 = none) */
+static void keycap(float cx, float cy, float w, float h, const char *label, Argb bar)
+{
+    Rectf r = rectf(cx - w / 2, cy - h / 2, w, h);
+    gfx_rrect(r, dp(5), C_KEY);
+    gfx_rrect_stroke(r, dp(5), dp(1.5f), C_EDGE);
+    if (label) {
+        TextStyle s = st_font(9, FW_BOLD, 0);
+        TextMetrics m = text_measure(label, &s, NULL);
+        text_draw(label, &s, NULL, cx - m.w / 2, cy - m.h / 2 - (bar ? dp(2) : 0), C_MARK);
+    }
+    if (bar) gfx_rrect(rectf(r.x + dp(6), r.y + h - dp(6), w - dp(12), dp(3)), dp(1.5f), bar);
+}
+
+static float cap_w(const char *label, float min)
+{
+    TextStyle s = st_font(9, FW_BOLD, 0);
+    float w = text_measure(label, &s, NULL).w + dp(14);
+    return w > min ? w : min;
+}
+
+/* the keyboard's glyph of a line (KP_KEYBOARD) */
+static void kb_glyph(Glyph g, float cx, float cy)
+{
+    float k = dp(17), h = dp(24);
+    switch (g) {
+    case G_ARROWS:
+        keycap(cx, cy - dp(9), k, k, NULL, 0);
+        tri(cx, cy - dp(9), dp(3.5f), 0, C_MARK);
+        for (int i = -1; i <= 1; i++) {
+            keycap(cx + i * (k + dp(2)), cy + dp(10), k, k, NULL, 0);
+            tri(cx + i * (k + dp(2)), cy + dp(10), dp(3.5f), i < 0 ? 3 : i > 0 ? 1 : 2, C_MARK);
+        }
+        break;
+    case G_LEFTRIGHT:
+        for (int i = 0; i < 2; i++) {
+            float x = cx + (i ? 1 : -1) * dp(12);
+            keycap(x, cy, dp(22), dp(22), NULL, 0);
+            tri(x, cy, dp(4.5f), i ? 1 : 3, C_MARK);
+        }
+        break;
+    case G_UP: case G_DOWN:
+        keycap(cx, cy, dp(24), dp(24), NULL, 0);
+        tri(cx, cy + (g == G_UP ? dp(1) : -dp(1)), dp(5), g == G_UP ? 0 : 2, C_MARK);
+        break;
+    case G_OK: {
+        const char *t = tr(S_webos_keyhint_enter);
+        keycap(cx, cy, cap_w(t, dp(40)), h, t, 0);
+        break;
+    }
+    case G_OK_HOLD: keycap(cx, cy, dp(30), h, "F1", 0); break;
+    case G_BACK: keycap(cx, cy, dp(32), h, "Esc", 0); break;
+    case G_PLAY: {
+        /* the space bar: a wide cap with the bracket mark of its symbol */
+        keycap(cx, cy, dp(50), h, NULL, 0);
+        float w = dp(9), y = cy + dp(2), sw = dp(1.6f);
+        gfx_line(cx - w, cy - dp(3), cx - w, y, sw, 1, C_MARK);
+        gfx_line(cx - w, y, cx + w, y, sw, 1, C_MARK);
+        gfx_line(cx + w, y, cx + w, cy - dp(3), sw, 1, C_MARK);
+        break;
+    }
+    case G_RED: case G_GREEN: case G_YELLOW: case G_BLUE: {
+        KeyCode kc = g == G_RED ? K_RED : g == G_GREEN ? K_GREEN : g == G_YELLOW ? K_YELLOW : K_BLUE;
+        Argb c = g == G_RED ? C_RED : g == G_GREEN ? C_GREEN : g == G_YELLOW ? C_YELLOW : C_BLUE;
+        keycap(cx, cy, dp(32), dp(28), keys_colour_cap(kc), c);
+        break;
+    }
+    case G_VOLUME:     /* + and - side by side */
+        keycap(cx - dp(12), cy, dp(22), dp(22), "+", 0);
+        keycap(cx + dp(12), cy, dp(22), dp(22), "\xE2\x88\x92", 0);
+        break;
+    default: break;
+    }
+}
+
 /* the key glyph of a line in a box w x h with its centre at (cx, cy) */
 static void glyph(Glyph g, float cx, float cy)
 {
     float r = dp(13);
+    if (keyboard() && g < G_STEP1) { kb_glyph(g, cx, cy); return; }
     switch (g) {
     case G_ARROWS:
         gfx_circle(cx, cy, r + dp(2), C_PAD);
@@ -241,7 +349,7 @@ static void glyph(Glyph g, float cx, float cy)
         gfx_rrect(rectf(cx - dp(20), cy - dp(8), dp(40), dp(16)), dp(8), c);
         break;
     }
-    case G_STEP1: case G_STEP2: case G_STEP3: {
+    case G_STEP1: case G_STEP2: case G_STEP3: case G_STEP4: {
         gfx_circle(cx, cy, r, T.c.accent);
         char d[4];
         snprintf(d, sizeof d, "%d", (int)(g - G_STEP1) + 1);
@@ -308,6 +416,93 @@ static void ill_remote(Rectf a, int lit)
         for (int c = 0; c < 3; c++)
             gfx_circle(cx + (c - 1) * bw * 0.25f, by + bh * (0.77f + r * 0.065f), bw * 0.065f, C_KEY);
     if (lit == 2) gfx_pop_alpha();
+}
+
+/* a PC keyboard and a mouse (KP_KEYBOARD) in place of the remote: lit = 1 the keys of the first card (arrows, Enter,
+ * Esc, Backspace, F1, the right mouse button), 2 the shortcut keys (F2-F5 in their colours, the space bar) */
+static void kb_key(float x, float y, float w, float h, int on, int dim, const char *label, Argb bar)
+{
+    float in = h * 0.08f;
+    Rectf r = rectf(x + in, y + in, w - 2 * in, h - 2 * in);
+    if (on) {
+        gfx_glow(r, h * 0.2f, dp(8), argb_fade(T.c.focus, 0.55f));
+        gfx_rrect(r, h * 0.16f, C_KEY);
+        gfx_rrect_stroke(r, h * 0.16f, dp(1.5f), T.c.focus);
+    } else {
+        gfx_rrect(r, h * 0.16f, dim ? argb_fade(C_KEY, 0.5f) : C_KEY);
+    }
+    if (label) {
+        TextStyle s = st_font(7, FW_BOLD, 0);
+        TextMetrics m = text_measure(label, &s, NULL);
+        text_draw(label, &s, NULL, r.x + (r.w - m.w) / 2, r.y + (r.h - m.h) / 2 - (bar ? h * 0.08f : 0),
+                  on ? C_MARK : argb_fade(C_MARK, 0.6f));
+    }
+    if (bar) gfx_rrect(rectf(r.x + r.w * 0.2f, r.y + r.h * 0.74f, r.w * 0.6f, r.h * 0.1f), r.h * 0.05f, bar);
+}
+
+static void ill_keyboard(Rectf a, int lit)
+{
+    /* 19 units wide: the main block of 15, a gap of 0.5, the arrows' 3 (and 0.5 of edge) */
+    float kw = a.w, u = kw / 19.0f, kh = u * 6.6f;
+    float mw = u * 3.4f, mh = u * 5.0f, group = kh + u + mh;     /* keyboard, gap, mouse: centred */
+    float x0 = a.x, y0 = a.y + (a.h > group ? (a.h - group) / 2 : 0);
+    gfx_rrect(rectf(x0, y0, kw, kh), u * 0.5f, C_EDGE);
+    gfx_rrect(rectf(x0 + u * 0.12f, y0 + u * 0.12f, kw - u * 0.24f, kh - u * 0.24f), u * 0.42f, C_BODY);
+    float bx = x0 + u * 0.4f, by = y0 + u * 0.35f;
+    int d1 = lit == 2, d2 = lit == 1;     /* what the card does not light is dimmed */
+    /* function row: Esc, F1-F12 in groups of four */
+    kb_key(bx, by, u, u, lit == 1, d1, "Esc", 0);
+    static const Argb FC[4] = { C_RED, C_GREEN, C_YELLOW, C_BLUE };
+    for (int i = 0; i < 12; i++) {
+        float fx = bx + u * (1.5f + i + (i / 4) * 0.25f);
+        char lb[4];
+        snprintf(lb, sizeof lb, "F%d", i + 1);
+        int on = (lit == 1 && i == 0) || (lit == 2 && i >= 1 && i <= 4);
+        int lab = i <= 4;
+        kb_key(fx, by, u, u, on, lit == 2 ? !on : d2 && !on, lab ? lb : NULL, i >= 1 && i <= 4 ? FC[i - 1] : 0);
+    }
+    /* the main block: four rows with their wide keys, then the bottom row with the space bar */
+    static const float ROW[4][3] = {     /* first key, keys of 1 u, last key */
+        { 1.0f, 12, 2.0f },              /* ... Backspace */
+        { 1.5f, 12, 1.5f },
+        { 1.75f, 11, 2.25f },            /* ... Enter */
+        { 2.25f, 10, 2.75f },
+    };
+    for (int r = 0; r < 4; r++) {
+        float ry = by + u * (1.25f + r), x = bx;
+        kb_key(x, ry, u * ROW[r][0], u, 0, 1, NULL, 0);
+        x += u * ROW[r][0];
+        for (int i = 0; i < (int)ROW[r][1]; i++, x += u) kb_key(x, ry, u, u, 0, 1, NULL, 0);
+        int on = lit == 1 && (r == 0 || r == 2);           /* Backspace, Enter */
+        kb_key(x, ry, u * ROW[r][2], u, on, !on, NULL, 0);
+    }
+    float ry = by + u * 5.25f, x = bx;
+    for (int i = 0; i < 3; i++, x += u * 1.25f) kb_key(x, ry, u * 1.25f, u, 0, 1, NULL, 0);
+    kb_key(x, ry, u * 6.25f, u, lit == 2, lit != 2, NULL, 0);
+    x += u * 6.25f;
+    for (int i = 0; i < 4; i++, x += u * 1.25f) kb_key(x, ry, u * 1.25f, u, 0, 1, NULL, 0);
+    /* the arrows */
+    float ax = bx + u * 15.5f;
+    kb_key(ax + u, by + u * 4.25f, u, u, lit == 1, lit != 1, NULL, 0);
+    for (int i = 0; i < 3; i++) kb_key(ax + u * i, ry, u, u, lit == 1, lit != 1, NULL, 0);
+    Argb am = lit == 1 ? C_MARK : argb_fade(C_MARK, 0.5f);
+    tri(ax + u * 1.5f, by + u * 4.75f, u * 0.16f, 0, am);
+    tri(ax + u * 0.5f, ry + u * 0.5f, u * 0.16f, 3, am);
+    tri(ax + u * 1.5f, ry + u * 0.5f, u * 0.16f, 2, am);
+    tri(ax + u * 2.5f, ry + u * 0.5f, u * 0.16f, 1, am);
+    /* the mouse below on the right: two buttons and the wheel; the right button is Back */
+    float mx = a.x + a.w - mw - u * 1.2f, my = y0 + kh + u * 1.0f;
+    if (my + mh > a.y + a.h) my = a.y + a.h - mh;
+    gfx_rrect(rectf(mx - dp(2), my - dp(2), mw + dp(4), mh + dp(4)), mw * 0.5f, C_EDGE);
+    gfx_rrect(rectf(mx, my, mw, mh), mw * 0.48f, C_BODY);
+    gfx_line(mx + mw / 2, my + u * 0.3f, mx + mw / 2, my + mh * 0.42f, dp(1.5f), 0, C_EDGE);
+    gfx_line(mx + u * 0.2f, my + mh * 0.42f, mx + mw - u * 0.2f, my + mh * 0.42f, dp(1.5f), 0, C_EDGE);
+    if (lit == 1) {
+        Rectf rb = rectf(mx + mw / 2 + u * 0.32f, my + mh * 0.06f, mw / 2 - u * 0.62f, mh * 0.32f);
+        gfx_rrect(rb, dp(6), argb_fade(T.c.focus, 0.45f));
+        gfx_rrect_stroke(rb, dp(6), dp(1.5f), T.c.focus);
+    }
+    gfx_rrect(rectf(mx + mw / 2 - u * 0.18f, my + mh * 0.12f, u * 0.36f, mh * 0.2f), u * 0.18f, C_MARK);
 }
 
 /* gradient tiles standing in for stream pictures (cheaper than the full sample picture) */
@@ -453,8 +648,9 @@ static void ill_player(Rectf a)
     gfx_circle(pic.x + pic.w - dp(20), my, dp(13), 0x99000000u);
     tri(pic.x + pic.w - dp(18), my, dp(6), 1, 0xFFFFFFFFu);
     live_pill(pic.x + dp(10), pic.y + pic.h - dp(20));
-    /* blue = chat: a blue key at the chat's edge */
-    gfx_rrect(rectf(chat.x + chat.w / 2 - dp(14), chat.y + chat.h - dp(14), dp(28), dp(8)), dp(4), C_BLUE);
+    /* blue = chat: a blue key at the chat's edge (the keyboard: F5, its stand-in) */
+    if (keyboard()) keycap(chat.x + chat.w / 2, chat.y + chat.h - dp(18), dp(30), dp(24), keys_colour_cap(K_BLUE), C_BLUE);
+    else gfx_rrect(rectf(chat.x + chat.w / 2 - dp(14), chat.y + chat.h - dp(14), dp(28), dp(8)), dp(4), C_BLUE);
 }
 
 /* the phone as remote and keyboard beside the TV */
@@ -519,8 +715,8 @@ static void ill_paint(Illus ill, Rectf a)
     gfx_rrect(a, rad(16), T.c.background);
     Rectf in = rectf(a.x + dp(12), a.y + dp(12), a.w - dp(24), a.h - dp(24));
     switch (ill) {
-    case ILL_REMOTE_NAV: ill_remote(in, 1); break;
-    case ILL_REMOTE_COLOURS: ill_remote(in, 2); break;
+    case ILL_REMOTE_NAV: if (keyboard()) ill_keyboard(in, 1); else ill_remote(in, 1); break;
+    case ILL_REMOTE_COLOURS: if (keyboard()) ill_keyboard(in, 2); else ill_remote(in, 2); break;
     case ILL_PLAYER: ill_player(in); break;
     case ILL_MINI: ill_home(in, 1); break;
     case ILL_PHONE: ill_phone(in); break;
@@ -535,7 +731,7 @@ static void ill_draw(Illus ill, Rectf a)
     Layer *l = gfx_cached_layer(0x546F757200000000ULL, (int)a.w, (int)a.h);
     if (!l) { ill_paint(ill, a); return; }
     unsigned gen = ((unsigned)ill + 1u) * 2654435761u ^ theme_gen() * 40503u ^ theme_font_gen() * 7919u ^
-                   (unsigned)tr_lang() * 131u;
+                   (unsigned)tr_lang() * 131u ^ (unsigned)keys_profile() * 977u;
     if (gfx_cached_begin(l, gen)) {
         ill_paint(ill, rectf(0, 0, a.w, a.h));
         gfx_cached_end();
@@ -553,6 +749,7 @@ static void ill_draw(Illus ill, Rectf a)
 
 typedef struct {
     int card, dir;
+    int fit_card, fit;            /* the column's Fit, measured once per card (fit_card = card + 1, 0 = not yet) */
     Tween in, open;
 } Tour;
 
@@ -609,25 +806,39 @@ static int t_tick(Screen *s, Uint32 now)
     return !tween_done(&t->in) || !tween_done(&t->open);
 }
 
-static float column(const Tour *t, float x, float y, float w)
+/* how tightly the column is set: the loosest that fits above the footer wins (a long language or the four phone
+ * steps must never run under Back/Next); measuring is text_measure only, no raster */
+typedef struct { float title_sp, line_sp, line_h_sp, intro_gap, line_gap, min_row; } Fit;
+static const Fit FITS[] = {
+    { 26, 14, 20, 22, 14, 30 },
+    { 26, 14, 20, 14, 8, 26 },
+    { 24, 13, 18, 12, 6, 24 },
+    { 22, 12, 16, 10, 4, 22 },
+};
+
+static float column(const Tour *t, float x, float y, float w, const Fit *f, int draw)
 {
     char buf[96];
-    TextStyle cs = st_font(12, FW_BOLD, 0.5f), ts = st_font(26, FW_EXTRABOLD, 0.5f), is = st_font(14, FW_REGULAR, 0.5f);
-    TRF(buf, sizeof buf, S_webos_tour_counter, TA_D(t->card + 1), TA_D(N_CARDS));
-    text_draw(buf, &cs, NULL, x, y, T.c.accentLight);
+    TextStyle cs = st_font(12, FW_BOLD, 0.5f), ts = st_font(f->title_sp, FW_EXTRABOLD, 0.5f);
+    TextStyle is = st_font(f->line_sp, FW_REGULAR, 0.5f);
+    if (draw) {
+        TRF(buf, sizeof buf, S_webos_tour_counter, TA_D(t->card + 1), TA_D(N_CARDS));
+        text_draw(buf, &cs, NULL, x, y, T.c.accentLight);
+    }
     y += text_line_height(&cs) + dp(8);
-    y += st_block(tr(CARD(t->card).title), &ts, 32, w, 2, x, y, T.c.text, 1) + dp(10);
-    y += st_block(tr(CARD(t->card).intro), &is, 20, w, 3, x, y, T.c.textMedium, 1) + dp(22);
-    TextStyle ls = st_font(14, FW_REGULAR, 0.5f);
+    y += st_block(pc_tr(CARD(t->card).title), &ts, f->title_sp + 6, w, 2, x, y, T.c.text, draw) + dp(10);
+    y += st_block(pc_tr(CARD(t->card).intro), &is, f->line_h_sp, w, 3, x, y, T.c.textMedium, draw) + dp(f->intro_gap);
+    TextStyle ls = st_font(f->line_sp, FW_REGULAR, 0.5f);
     float gw = dp(60), first = text_line_height(&ls);
     for (int i = 0; i < COUNT_OF(LINES); i++) {
         if (LINES[i].card != shown[t->card] || (LINES[i].signed_out && acc_signed_in())) continue;
         if (!HAS_COLOUR_KEYS && colour_glyph(LINES[i].g)) continue;
+        if (LINES[i].pc_only && !keyboard()) continue;
         char lb[400];
         const char *txt = line_text(&LINES[i], lb, sizeof lb);
-        float lh = st_block(txt, &ls, 20, w - gw, 3, x + gw, y, T.c.text, 1);
-        glyph(LINES[i].g, x + gw / 2 - dp(6), y + first / 2);
-        y += (lh > dp(30) ? lh : dp(30)) + dp(14);
+        float lh = st_block(txt, &ls, f->line_h_sp, w - gw, 3, x + gw, y, T.c.text, draw);
+        if (draw) glyph(LINES[i].g, x + gw / 2 - dp(6), y + first / 2);
+        y += (lh > dp(f->min_row) ? lh : dp(f->min_row)) + dp(f->line_gap);
     }
     return y;
 }
@@ -647,8 +858,15 @@ static void t_draw(Screen *s)
     gfx_push_translate(slide, 0);
     Rectf ill = rectf(px + PAD, py + PAD, ILL_W, PANEL_H - 2 * PAD - FOOT_H - dp(18));
     ill_draw(CARD(t->card).ill, ill);
-    float cx = ill.x + ill.w + dp(36);
-    column(t, cx, py + PAD + dp(4), px + PANEL_W - PAD - cx);
+    float cx = ill.x + ill.w + dp(36), cy = py + PAD + dp(4), cw = px + PANEL_W - PAD - cx;
+    float limit = py + PANEL_H - PAD - FOOT_H - dp(8);       /* above the Back/Next buttons */
+    if (t->fit_card != t->card + 1) {
+        int fi = 0;
+        while (fi < COUNT_OF(FITS) - 1 && column(t, cx, cy, cw, &FITS[fi], 0) - dp(FITS[fi].line_gap) > limit) fi++;
+        t->fit = fi;
+        t->fit_card = t->card + 1;
+    }
+    column(t, cx, cy, cw, &FITS[t->fit], 1);
     gfx_pop_translate();
     gfx_pop_alpha();
     /* footer: progress dots and the skip hint left, Back and Next right */
@@ -658,7 +876,7 @@ static void t_draw(Screen *s)
         else { gfx_circle(dx + dp(4), mid, dp(4), T.c.textMuted); dx += dp(16); }
     }
     TextStyle hs = st_font(11, FW_REGULAR, 0.5f);
-    text_draw(tr(S_webos_tour_skip_hint), &hs, NULL, dx + dp(14), mid - text_line_height(&hs) / 2, T.c.textMuted);
+    text_draw(pc_tr(S_webos_tour_skip_hint), &hs, NULL, dx + dp(14), mid - text_line_height(&hs) / 2, T.c.textMuted);
     int last = t->card == N_CARDS - 1;
     ButtonSpec next = { 0 }, back = { 0 };
     next.label = tr(last ? S_webos_tour_done : S_webos_tour_next);

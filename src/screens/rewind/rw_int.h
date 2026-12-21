@@ -62,6 +62,11 @@ typedef struct {
     char replay_login[64];
     AppTimer replay_timer;
 
+    /* pause on live: only with a found recording; the point it goes on from */
+    int pause_set;
+    long pause_pos;               /* timeline ms of the paused point */
+    int n_resumes[2];             /* testdrive: resumes in the live pipeline / into the recording */
+
     /* seeking */
     SeekStepper stepper;
 
@@ -97,6 +102,7 @@ void rw_chapters_open(void);      /* live bar button 4: P27's chapters overlay w
 void rw_hud(const char *text, int ms);
 void rw_lookup_now(void);         /* testdrive and the deferred first try */
 int64_t rw_stream_start(const Item *live);   /* the found recording's stream start, else the item's, 0 unknown */
+int  rw_pause_offered(void);      /* PlayerExt.pause_offered: live with a found recording (#623) */
 #ifdef SHRUG_DESKTOP
 extern int rw_lookup_interval_ms; /* PC: testdrive shortens the minute */
 #endif

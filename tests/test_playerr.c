@@ -37,6 +37,8 @@ int main(void)
     CAUSE("master HTTP 403 vod_manifest_restricted", 0, PERR_SUBS);
     CAUSE("master HTTP 403 restricted_content", 0, PERR_RESTRICTED);
     CAUSE("master HTTP 404", 0, PERR_GONE);           /* a recording that was deleted */
+    CAUSE("mpv: loading failed (HTTP 410)", 0, PERR_GONE);   /* the Windows bridge passes Gone on */
+    CAUSE("mpv: loading failed (HTTP 410)", 1, PERR_OFFLINE);
     CAUSE("master HTTP 404", 1, PERR_OFFLINE);
     CAUSE("master HTTP 503", 1, PERR_GENERIC);
 

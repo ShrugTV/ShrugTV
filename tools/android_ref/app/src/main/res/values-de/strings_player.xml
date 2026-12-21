@@ -35,6 +35,7 @@
     <string name="colorkey_favorite_removed">Aus Favoriten entfernt</string>
     <string name="player_audio_only_hint">Nur Audio · OK bringt das Bild zurück · Chat bleibt an</string>
     <string name="player_rest_hint">Pausiert · beliebige Taste zum Weiterschauen</string>
+    <string name="player_pause_no_recording">Pause geht hier nicht, es gibt keine Aufzeichnung</string>
     <string name="player_btn_prev_category">Vorige Kategorie</string>
     <string name="player_btn_next_category">Nächste Kategorie</string>
     <string name="player_panel_speed">Tempo</string>
@@ -108,6 +109,9 @@
     <string name="settings_player_vod_next_summary">Endet eine Aufzeichnung, startet nach einem Countdown die nächste des Kanals</string>
     <string name="settings_recordings_tip" formatted="false">Am Ende einer Aufzeichnung folgt nach 15 Sekunden die nächste desselben Kanals: die nächstneuere Übertragung, nach der neuesten die davor. Zu 90 % gesehene Aufzeichnungen werden übersprungen. OK startet sie sofort, Zurück bleibt. Während des Countdowns lädt die nächste Aufzeichnung schon.</string>
     <string name="companion_qr_steps">1. Handy im selben WLAN. 2. Code mit der Kamera scannen. Oder diese Adresse im Browser eines Handys oder Computers öffnen und die PIN eingeben:</string>
+    <string name="companion_pair_step_1">Handy im selben WLAN</string>
+    <string name="companion_pair_step_2">Code mit der Kamera scannen</string>
+    <string name="companion_pair_step_3">Oder diese Adresse im Browser öffnen und die PIN eingeben</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Gilt 2 Minuten und für ein Handy. Zurück schließt.</string>
     <string name="companion_no_network">Kein Netz: den TV mit WLAN oder Ethernet verbinden und „Handy &amp; Browser“ in den Einstellungen einschalten.</string>

@@ -34,6 +34,7 @@
 #include "jobs.h"
 #include "jw.h"
 #include "log.h"
+#include "netstat.h"
 #include "clock.h"
 #include "model.h"
 #include "prefs.h"
@@ -349,7 +350,11 @@ static const char *model_name(void)
 {
     static char model[96];
     if (model[0]) return model;
+#ifdef SHRUG_WINDOWS
+    snprintf(model, sizeof model, "Windows PC");   /* */
+#else
     snprintf(model, sizeof model, "%s", app_is_tv() ? "webOS TV" : "PC");
+#endif
     if (!app_is_tv()) return model;
     FILE *f = fopen("/var/run/nyx/device_info.json", "rb");
     if (!f) return model;
@@ -1170,10 +1175,13 @@ static int session(Sess *x, int *collectors, uint64_t *next_interval, uint64_t *
     }
 }
 
-static void wait_or_stop(Bridge *b, unsigned ms)
+/* 1 = the network came back while it waited (netstat.h): reconnect now, the backoff starts over */
+static int wait_or_stop(Bridge *b, unsigned ms)
 {
     uint64_t end = mono_ms() + ms;
-    while (!stopped(b) && mono_ms() < end) nap(50);
+    unsigned ng = netstat_gen();
+    while (!stopped(b) && mono_ms() < end && netstat_gen() == ng) nap(50);
+    return netstat_gen() != ng;
 }
 
 static void run(Bridge *b)
@@ -1195,8 +1203,8 @@ static void run(Bridge *b)
             snprintf(st, sizeof st, "%s%s", ever ? "connection lost: " : "cannot connect: ", x.cause);
             status_if_current(b, st);
             LOGW(TAG, "%s", st);
-            wait_or_stop(b, delay);
-            delay = delay * 2 > reconnect_max_ms ? reconnect_max_ms : delay * 2;
+            if (wait_or_stop(b, delay)) delay = reconnect_first_ms;
+            else delay = delay * 2 > reconnect_max_ms ? reconnect_max_ms : delay * 2;
             continue;
         }
         ever = 1;
@@ -1221,8 +1229,8 @@ static void run(Bridge *b)
         snprintf(st, sizeof st, "connection lost: %s", x.cause[0] ? x.cause : "?");
         status_if_current(b, st);
         LOGW(TAG, "%s", st);
-        wait_or_stop(b, delay);
-        delay = delay * 2 > reconnect_max_ms ? reconnect_max_ms : delay * 2;
+        if (wait_or_stop(b, delay)) delay = reconnect_first_ms;
+        else delay = delay * 2 > reconnect_max_ms ? reconnect_max_ms : delay * 2;
     }
     free(x.rx);
 }

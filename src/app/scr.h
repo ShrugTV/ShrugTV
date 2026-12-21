@@ -104,7 +104,9 @@ enum {
     NAVF_FROM_DEEPLINK = 1,       /* Back from such a player opens home (login_misc-22) */
     NAVF_CLOSE_CALLER  = 2,       /* the opener closes itself (channel page "Watch live") */
     NAVF_AUTOPLAY      = 4,
-    NAVF_MULTIVIEW     = 8        /* player: queue->v[0] is the stream, queue->v[1] the second one beside it */
+    NAVF_MULTIVIEW     = 8,       /* player: queue->v[0] is the stream, queue->v[1] the second one beside it */
+    NAVF_ROW_FIXED     = 16       /* player: zap through the handed-over queue as it is, never fetch the row again
+                                   * (a category or browse list in another order than Helix') */
 };
 
 void nav_go(NavRoute r, const NavArg *a);         /* main thread; a may be NULL; everything a points to is copied */

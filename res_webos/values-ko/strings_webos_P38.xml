@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P38 (edition extras): only the Windows update notice; the other P38
+     strings fall back to English here. Translated by Claude, review (docs/arch/P38.md). -->
+<resources>
+    <string name="win_update_choco">새 버전 %1$s – \'choco upgrade shrugtv\'로 업데이트하세요</string>
+    <string name="win_update_zip">새 버전 %1$s – shrugtv-portable-%1$s.zip(\'build.py win --zip\'로 빌드, dist\\windows)을 이 폴더에 덮어 압축을 푸세요 (data는 유지됩니다)</string>
+    <string name="win_ui_scale">화면 크기</string>
+    <string name="win_ui_scale_summary">버튼과 카드를 작게, 한 줄에 더 많이. 100 % = TV 크기.</string>
+    <string name="win_ui_scale_tv">100 % (TV)</string>
+    <string name="win_zap_warm">이웃 채널 미리 버퍼링</string>
+    <string name="win_zap_warm_summary">채널을 바꾸면 다음 채널이 바로 나옵니다. 스트림 하나만큼 더 듭니다.</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_update_hint">설치됨: %1$s. Homebrew Channel을 열고 거기서 ShrugTV를 업데이트하세요.</string>
+    <string name="webos_update_open">Homebrew Channel 열기</string>
+    <string name="webos_update_toast">버전 %1$s 사용 가능 – Homebrew Channel에서 업데이트하세요</string>
+    <string name="webos_update_no_hbchannel">Homebrew Channel을 열 수 없습니다. 앱 목록에서 여세요.</string>
+    <string-array name="display_win_ui_scale">
+        <item>70 %</item>
+        <item>80 %</item>
+        <item>90 %</item>
+        <item>@string/win_ui_scale_tv</item>
+    </string-array>
+</resources>

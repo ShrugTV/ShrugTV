@@ -55,10 +55,11 @@ static void test_lookup(void)
     /* aapt2 decoding: the quotes around the text go, \' becomes ' */
     CHECK_STR(tr_in(LANG_EN, S_pref_summary_filtering_exclude),
               "These items will be filtered out, and won't show up in any lists");
-    /* homelab overlay: only English and German exist, the others show English */
+    /* the about texts of both editions (strings_about.xml) have all 12 languages since 3.6.0
+     *; before, only English and German existed and the others showed English */
     CHECK(strlen(tr_in(LANG_EN, S_info_about_footer)) > 0);
     CHECK(strcmp(tr_in(LANG_DE, S_info_about_footer), tr_in(LANG_EN, S_info_about_footer)) != 0);
-    CHECK_STR(tr_in(LANG_KO, S_info_about_footer), tr_in(LANG_EN, S_info_about_footer));
+    CHECK(strcmp(tr_in(LANG_KO, S_info_about_footer), tr_in(LANG_EN, S_info_about_footer)) != 0);
     /* webOS-only strings of the kernel (res_webos, P00b) */
     CHECK_STR(tr_in(LANG_EN, S_webos_not_ported_yet), "Not ported yet: %1$s");
     CHECK_STR(tr_in(LANG_DE, S_webos_not_ported_yet), "Noch nicht portiert: %1$s");

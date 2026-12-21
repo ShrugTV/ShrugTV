@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_accent_source">Origen del acento</string>
+    <string name="design_from_stream">Del stream</string>
+    <string name="design_accent_source_summary">Del stream: el botón principal, el marco de foco de los botones en inicio y canal y la barra de progreso toman un color de la imagen del stream.</string>
+    <string name="design_tint">Grises tintados</string>
+    <string name="design_tint_summary">El fondo, las superficies y el texto secundario se inclinan un poco hacia el color de acento.</string>
+    <string name="design_placeholder_art">Marcadores de color</string>
+    <string name="design_placeholder_art_summary">Las tarjetas aún sin imagen muestran un degradado oscuro a partir del nombre del canal o la categoría en lugar de un área gris.</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string-array name="display_accent_source">
+        <item>@string/theme_from_skin</item>
+        <item>@string/design_from_stream</item>
+    </string-array>
+</resources>

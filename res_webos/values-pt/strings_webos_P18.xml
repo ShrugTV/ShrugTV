@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the quality notes after repeated stalls. Translated by Claude, review. -->
+<resources>
+    <string name="webos_quality_auto_lowered">Conexão lenta: qualidade reduzida para %1$s</string>
+    <string name="webos_quality_auto_raised">Conexão estável novamente: qualidade %1$s</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_perr_network">Sem conexão com a internet. Verifique a rede e tente novamente.</string>
+    <string name="webos_perr_refused">A Twitch não permite a reprodução agora.</string>
+    <string name="webos_perr_geo">Isto não está disponível na sua região.</string>
+    <string name="webos_perr_subs">Somente inscritos deste canal podem assistir.</string>
+    <string name="webos_perr_restricted">O acesso a esta gravação é restrito.</string>
+    <string name="webos_perr_offline">O canal está offline.</string>
+    <string name="webos_perr_gone">Este vídeo não está mais disponível.</string>
+    <string name="webos_perr_slow">A conexão está lenta demais para esta qualidade.</string>
+    <string name="webos_perr_decoder">Este dispositivo não consegue reproduzir o formato de vídeo.</string>
+    <string name="webos_perr_generic">Não foi possível carregar o vídeo.</string>
+    <string name="webos_perr_hint_lower">OK: reproduzir em %1$s · Voltar: sair</string>
+    <string name="webos_perr_hint_last_vod">OK: assistir à última gravação · Voltar: sair</string>
+    <string name="webos_perr_hint_back">OK ou Voltar: sair</string>
+    <string name="webos_perr_lowered">Qualidade: %1$s</string>
+</resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P38 (edition extras): only the Windows update notice; the other P38
+     strings fall back to English here. Translated by Claude, review (docs/arch/P38.md). -->
+<resources>
+    <string name="win_update_choco">Nueva versión %1$s – actualiza con \'choco upgrade shrugtv\'</string>
+    <string name="win_update_zip">Nueva versión %1$s – descomprime shrugtv-portable-%1$s.zip (creado con \'build.py win --zip\', dist\\windows) sobre esta carpeta; data se conserva</string>
+    <string name="win_ui_scale">Tamaño de la interfaz</string>
+    <string name="win_ui_scale_summary">Botones y tarjetas más pequeños, más por fila. 100 % = tamaño de TV.</string>
+    <string name="win_ui_scale_tv">100 % (TV)</string>
+    <string name="win_zap_warm">Precargar el canal vecino</string>
+    <string name="win_zap_warm_summary">Al cambiar, el siguiente canal aparece al instante. Cuesta un stream más.</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_update_hint">Versión instalada: %1$s. Abre el Homebrew Channel y actualiza ShrugTV allí.</string>
+    <string name="webos_update_open">Abrir Homebrew Channel</string>
+    <string name="webos_update_toast">La versión %1$s está disponible – actualízala en el Homebrew Channel</string>
+    <string name="webos_update_no_hbchannel">No se pudo abrir el Homebrew Channel. Ábrelo desde la lista de apps.</string>
+    <string-array name="display_win_ui_scale">
+        <item>70 %</item>
+        <item>80 %</item>
+        <item>90 %</item>
+        <item>@string/win_ui_scale_tv</item>
+    </string-array>
+</resources>

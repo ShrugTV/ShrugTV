@@ -9,6 +9,10 @@
  * rows elsewhere pushes a gfx translate around w_cardrow.
  * The focused card is drawn last (it grows over its neighbours). Dimmed cards that are not focused share one group
  * layer per row (they never overlap each other), so a row costs 2 target switches, not 2 per card.
+ * Scrolled, the card cut at the strip's left edge (next to the icon rail) fades out under a gradient in the page
+ * background instead of ending in a hard stripe (H4): one baked, cached shade (gfx_shade) per row,
+ * as wide as the scroll offset up to 120 dp, drawn before the focused card. A row of streams only shows no LIVE badges
+ * (H5): the badge says something only next to cards that are not live.
  */
 #include "cards.h"
 #include "gfx.h"
@@ -32,6 +36,7 @@ static float row_x(void) { return dp(80); }        /* LazyColumn padding(start =
 static float edge(void) { return dp(12); }         /* FocusBorder */
 static float gap(void) { return dp(14); }          /* Arrangement.spacedBy(14.dp) */
 static float end_pad(void) { return dp(48); }      /* contentPadding(end = 48.dp) */
+static float fade_max(void) { return dp(120); }    /* H4: widest left-edge fade */
 
 static TextStyle title_style(void) { return text_style(14, FW_BOLD); }
 
@@ -107,6 +112,18 @@ float w_cardrow(const void *scope, const CardRow *r, float y, int row_focused)
     int fi = row_focused && r->focus >= 0 && r->focus < r->n ? r->focus : -1;
     int key = row_key(r);
 
+    /* H5: the LIVE badge only in a row that mixes streams with other cards */
+    CardRow rr = *r;
+    {
+        int live = 0, other = 0;
+        for (int i = 0; i < r->n && !(live && other); i++) {
+            if (r->items[i].kind == IT_STREAM) live = 1;
+            else other = 1;
+        }
+        if (!other) rr.opts.hide_badge = 1;
+    }
+    r = &rr;
+
     /* LazyRow clips its viewport horizontally only (clipScrollableContainer leaves room across the scroll axis) */
     gfx_push_clip(rectf(left, -SCREEN_H, SCREEN_W - left, 3 * SCREEN_H));
 
@@ -150,6 +167,20 @@ float w_cardrow(const void *scope, const CardRow *r, float y, int row_focused)
             FocusId id = fid(scope, key, i);
             if (focused) w_card(id, it, &r->opts, cx, strip_y, 1, r->pressed);   /* shrinks on OK down (#409) */
             else card_draw_body(id, it, &r->opts, cx, strip_y, 0, 0);
+        }
+        if (pass == 1 && off > 0.5f) {
+            /* H4: the cut card fades into the page under the rail; the focused card (pass 2) stays on top */
+            float fw = off < fade_max() ? off : fade_max();
+            Shade sh;
+            memset(&sh, 0, sizeof sh);
+            sh.horizontal = 1;
+            sh.from = 0;
+            sh.to = 1;
+            sh.n = 3;
+            sh.s[0].pos = 0;    sh.s[0].c = T.c.background | 0xFF000000u;
+            sh.s[1].pos = 0.4f; sh.s[1].c = argb_fade(T.c.background | 0xFF000000u, 0.75f);
+            sh.s[2].pos = 1;    sh.s[2].c = argb_fade(T.c.background | 0xFF000000u, 0.0f);
+            gfx_shade(rectf(left, strip_y - dp(12), fw, h + dp(24)), &sh);
         }
         if (pass == 0) {
             if (!layered) gfx_pop_alpha();

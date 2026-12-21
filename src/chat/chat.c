@@ -18,6 +18,8 @@
 #include "clock.h"
 #include "app.h"
 #include "events.h"
+#include "log.h"
+#include "netstat.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -922,6 +924,7 @@ static int session(Conn *c, sock_t s)
              c->login);
     if (send_all(s, hello))
         return 0;
+    LOGAD(LA_CHAT, "joining #%s", c->login);   /* never a message's text */
 
     enum { BUF = 16384 };
     char *buf = malloc(BUF);
@@ -962,6 +965,7 @@ static int session(Conn *c, sock_t s)
             *nl = 0;
             if (!joined && strstr(line, " 366 ")) {     /* end of the names list: the JOIN went through */
                 joined = 1;
+                LOGAD(LA_CHAT, "joined #%s", c->login);
                 set_state(c, CHAT_JOINED);
                 post_system(c, CHAT_SYS_CONNECTED);    /* once per chat (announcedConnected) */
             }
@@ -986,6 +990,7 @@ static int session(Conn *c, sock_t s)
     }
     free(buf);
     free(m);
+    LOGAD(LA_CHAT, "left #%s (%s)", c->login, stopped(c) ? "stopped" : joined ? "line dropped or reconnect" : "join failed");
     return joined;
 }
 
@@ -1038,9 +1043,16 @@ static void run(Conn *c)
         /* "Chat connection lost, reconnecting..." on the first attempt of an outage (scheduleReconnect) */
         if (attempt++ == 0)
             post_system(c, CHAT_SYS_RECONNECTING);
-        for (int i = 0; i < backoff * 10 && !stopped(c); i++)
+        /* the network came back (netstat.h): reconnect at once, the backoff starts over */
+        unsigned ng = netstat_gen();
+        for (int i = 0; i < backoff * 10 && !stopped(c) && netstat_gen() == ng; i++)
             sleep_ms(100);
-        backoff = backoff * 2 > MAX_BACKOFF ? MAX_BACKOFF : backoff * 2;
+        if (netstat_gen() != ng) {
+            LOGAI(LA_CHAT, "chat: network back, reconnecting now");
+            backoff = 1;
+        } else {
+            backoff = backoff * 2 > MAX_BACKOFF ? MAX_BACKOFF : backoff * 2;
+        }
     }
     free(c);
 #ifdef _WIN32

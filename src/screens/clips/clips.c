@@ -15,9 +15,12 @@
  * re-reads the seen marks (dim / hide at once).
  * The muted clip preview (pref_clips_live_preview, browse-15): the hero of Stage, Charts and Clip TV plays under its
  * picture (cu_video, preview.h); not while the choice popup is open.
+ * Home's icon rail stays on the page (siderail.h,; Clips marked): a Left that changes nothing in the
+ * page state (each layout's left edge) enters it, Right comes back; the layouts start at x 160.
  */
 #include "clips_page.h"
 
+#include "account.h"
 #include "app.h"
 #include "events.h"
 #include "gfx.h"
@@ -29,6 +32,7 @@
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "siderail.h"
 #include "strings_ids.h"
 #include "text.h"
 #include "theme.h"
@@ -53,6 +57,8 @@ static const ClipsLayoutOps *ops_of(int layout)
     }
 }
 #define OPS(P) ops_of((P)->layout)
+#define NOTE_HOLD_MS 3000u           /* the layout note (layout_note) */
+#define NOTE_FADE_MS 400u
 
 #ifdef SHRUG_DESKTOP
 static void report(const ClipsPage *P)
@@ -212,7 +218,7 @@ static void start_load_ex(ClipsPage *P, int more, int refresh)
     j->s.no_wait = !more && !refresh;
     if (more) { j->seq = ++P->more_seq; P->loading_more = 1; }
     else if (refresh) { j->seq = ++P->load_seq; P->refreshing = 1; }
-    else { j->seq = ++P->load_seq; P->loading = 1; P->failed = 0; P->refreshing = 0; }
+    else { j->seq = ++P->load_seq; P->loading = 1; P->failed = 0; P->refreshing = 0; w_net_mark(&P->net); }
     /* refresh: its own tag, so a load after a choice change does not wait behind it (same tag = one at a time) */
     char tag[48];
     snprintf(tag, sizeof tag, "clips_%s_%u", more ? "more" : refresh ? "refresh" : "load", P->gen);
@@ -419,6 +425,7 @@ static void menu_picked(ClipsPage *P, int i)
 static void set_layout(ClipsPage *P, int layout)
 {
     P->layout = layout;
+    P->note_at = app_now();
     memset(&P->video, 0, sizeof P->video);
     OPS(P)->reset(P);
     OPS(P)->list_changed(P);
@@ -501,6 +508,19 @@ static int clips_key(Screen *s, const KeyEv *k)
         if (k->act == KA_DOWN) nav_pop();
         return 1;
     }
+    if (P->rail.on) {                                                /* home's icon rail */
+        int r = rail_key(&P->rail, k, RAIL_CLIPS);
+        if (r == RAIL_KEY_CLICK) { rail_go(P->rail.sel, NAV_CLIPS, acc_signed_in()); return 1; }
+        if (r == RAIL_KEY_RIGHT) {
+            P->rail.on = 0;
+            if (P->zone == Z_NONE) {
+                if (P->n_shown > 0) OPS(P)->focus_first(P);
+                else P->zone = P->failed && !P->loading ? Z_RETRY : Z_HEAD;
+            }
+            app_dirty();
+        }
+        return 1;
+    }
     if (k->code == K_MENU) {                                         /* once per press, on release */
         if (k->act == KA_UP) {
             const Item *it = OPS(P)->focused_item(P);
@@ -529,7 +549,13 @@ static int clips_key(Screen *s, const KeyEv *k)
         app_dirty();
         return 1;
     }
+    /* Left that changes nothing (the layout's left edge, wherever that is in each of the four): the rail. The whole
+     * page state is compared: a layout keeps its focus there, so an unchanged state means the key went nowhere. */
+    static ClipsPage before;
+    int left = moving && k->code == K_LEFT;
+    if (left) memcpy(&before, P, sizeof before);
     int used = OPS(P)->key(P, k);
+    if (left && !memcmp(&before, P, sizeof before)) { rail_focus(&P->rail, RAIL_CLIPS); return 1; }
     if (used) app_dirty();
     return 1;
 }
@@ -540,17 +566,24 @@ static int clips_tick(Screen *s, Uint32 now)
 {
     (void)now;
     ClipsPage *P = s->st;
-    const Item *it = !P->menu_open && (P->zone == Z_BODY || P->zone == Z_SIDE) ? OPS(P)->focused_item(P) : NULL;
+    const Item *it = !P->menu_open && !P->rail.on && (P->zone == Z_BODY || P->zone == Z_SIDE) ? OPS(P)->focused_item(P)
+                                                                                                : NULL;
     if (it && it->kind == IT_CLIP) ps_dwell(it);
     else ps_dwell_clear();
     int video = P->video.kind == IT_CLIP && P->n_shown > 0 && nav_top() == s;
     preview_want(P->gen, video ? &P->video : NULL, P->video_r, P->layout != CL_TV || P->zone == Z_BODY);
     if (P->layout == CL_TV && preview_ended(P->gen)) { clips_tv_next(P); return 1; }
-    return 0;
+    return (Uint32)(app_now() - P->note_at) < NOTE_HOLD_MS + NOTE_FADE_MS;   /* the layout note fades out */
 }
 
+/* "≡ Layout: ..." after entering the page and after each Menu switch, for 3 s, then it fades: shown for good it
+ * covered the last card at the bottom right (H3). Dark glass of the skin with its text colour, so
+ * it reads in the light skin too. */
 static void layout_note(const ClipsPage *P)
 {
+    Uint32 age = app_now() - P->note_at;
+    if (age >= NOTE_HOLD_MS + NOTE_FADE_MS) return;
+    float a = age <= NOTE_HOLD_MS ? 1.0f : 1.0f - (float)(age - NOTE_HOLD_MS) / NOTE_FADE_MS;
     char t[160];
     const char *name = tr_arr(A_display_clips_layout, P->layout);
     TRF(t, sizeof t, S_clips_layout_switch, TA_S(name ? name : CLIPS_LAYOUT_KEYS[P->layout]));
@@ -558,14 +591,22 @@ static void layout_note(const ClipsPage *P)
     float tw = text_measure(t, &ts, NULL).w, lh = text_line_height(&ts);
     float w = tw + 2 * dp(10), h = lh + 2 * dp(5);
     float x = SCREEN_W - dp(14) - w, y = SCREEN_H - dp(14) - h;
-    gfx_rrect(rectf(x, y, w, h), rad(8), 0x8C000000u);
-    text_draw(t, &ts, NULL, x + dp(10), y + dp(5), T.c.textMedium);
+    int video = P->layout == CL_TV;                       /* Clip TV: always over the dark picture */
+    gfx_push_alpha(a);
+    w_glass(rectf(x, y, w, h), h / 2, video);
+    text_draw(t, &ts, NULL, x + dp(10), y + dp(5), video ? TV.c.text : T.c.text);
+    gfx_pop_alpha();
 }
 
 static void clips_draw(Screen *s)
 {
     ClipsPage *P = s->st;
+    /* the rail has the focus: the layout draws without one (its zone is back as soon as the drawing is done) */
+    int zone = P->zone;
+    if (P->rail.on) P->zone = Z_NONE;
     OPS(P)->draw(P);
+    P->zone = zone;
+    rail_draw_st(&P->rail, &P->rail, RAIL_CLIPS);
     layout_note(P);
     if (P->menu_open) {
         float max_h = SCREEN_H - P->menu_y - dp(8);
@@ -579,7 +620,13 @@ static void clips_event(Screen *s, int ev, int a, void *data)
     (void)data;
     ClipsPage *P = s->st;
     if (ev == EV_IMAGE || ev == EV_THEME || ev == EV_STORE) app_dirty();
+    if (ev == EV_UI_RESIZE) {                                         /* the Windows app's frame (#630): new rows */
+        OPS(P)->list_changed(P);
+        app_dirty();
+    }
     if (ev == EV_ACCOUNT && nav_top() == s) reload(P);                /* signed in or out: another followed list */
+    /* the network is back after the load failed on it: once more, as "Try again" but without its sticky cache bypass */
+    if (w_net_retry(&P->net, s, ev, a, P->failed && !P->loading)) reload(P);
 }
 
 const ScreenDef clips_def = {
@@ -623,6 +670,13 @@ int td_clips_focus_is(const char *args)
     char *av[3], buf[128];
     int n = td_args(args, av, 3, buf, sizeof buf);
     if (!P || n < 1) { td_fail("clips_focus_is: no page or no zone"); return 1; }
+    if (P->rail.on) {
+        if (strcmp(av[0], "rail") || (n > 1 && atoi(av[1]) != P->rail.sel)) {
+            td_fail("clips_focus_is: rail %d, expected %s", P->rail.sel, args);
+            return 1;
+        }
+        return 0;
+    }
     if (strcmp(zones[P->zone], av[0])) { td_fail("clips_focus_is: zone %s, expected %s", zones[P->zone], av[0]); return 1; }
     if (n > 1 && P->zone == Z_HEAD) {
         char want[16];

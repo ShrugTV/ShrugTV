@@ -43,6 +43,9 @@ int  acc__refresh_on_401(const char *failed_token, char *fresh, size_t n);
 /* The raw exchange of tapi.c (headers, 401 retry); opts is a const TapiOpts * or NULL; *out always initialised, caller buf_free()s. */
 int  tapi__helix_raw(const void *opts, const char *method, const char *path_query, const char *json_body, Buf *out);
 int  tapi__gql_raw(const void *opts, const char *json_body, Buf *out);
+/* Helix answers with status 401 so far, any thread (testdrive tapi_401) */
+int  tapi__helix_401(void);
+int  tapi__helix_no_token(void);
 /* ChannelAvatarLoader.cacheUsers: a Helix users "data" array into the avatar cache of tapi_users_fill. */
 struct Sj;
 void tapi__cache_users(const struct Sj *data);

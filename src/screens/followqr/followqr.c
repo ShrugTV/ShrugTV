@@ -7,15 +7,16 @@
  * nav_pop_result(36797): the opener's result() re-reads the follow state, whether or not something changed. Nothing
  * is focusable; OK and the arrows do nothing.
  *
- * Look: black 75 % over everything, a centred surface panel (radius r(20), padding 32 dp) holding a row (spacing
+ * Look: black 70 % over everything, a centred dialog card (dialog_card: surfaceHigh, dialog_radius; padding 32 dp) holding a row (spacing
  * 32 dp, centred vertically) of the white QR box (220 dp, radius r(12), the 512 px / margin 1 code shown at 204 dp,
- * nearest-neighbour) and a 320 dp column (spacing 10 dp): avatar 36 dp circle + name 15 sp Bold textMedium, title
- * 22 sp ExtraBold text, hint 12 sp textMuted, the address 10 sp accentLight; all Inter on the bodyLarge defaults
- * (24 sp line height, 0.5 sp letter spacing).
+ * nearest-neighbour) and a 320 dp column (spacing 10 dp): avatar 36 dp circle + name 15 sp Bold textMedium, then the
+ * dialogs' text styles (Android: 22 sp title, 24 sp line height): title DLG_TS_TITLE text, hint
+ * DLG_TS_BODY textMuted, the address 11 sp accentLight.
  * Improvement kept invisible: the code is encoded on the first frame from w_qr's cache (Android generates it off the
  * main thread and shows an empty box until then; qr_encode + upload take about a millisecond here).
  */
 #include "app.h"
+#include "dialog.h"
 #include "events.h"
 #include "gfx.h"
 #include "img.h"
@@ -98,30 +99,10 @@ static TextStyle inter(float sp, int weight)
     return t;
 }
 
-/* bodyLarge line height 24 sp with LineHeightStyle Trim.Both: n lines = (n - 1) * lh + the natural line */
-static float block(const char *s, const TextStyle *st0, float max_w, float x, float y, Argb col, int draw)
-{
-    if (!s || !*s) return text_line_height(st0);
-    TextStyle st = *st0;
-    TextBox box = { max_w, 0, TXT_LEFT };
-    TextMetrics m = text_measure(s, &st, &box);
-    float nat = text_line_height(&st);
-    if (m.lines <= 1) {
-        if (draw) text_draw(s, &st, &box, x, y, col);
-        return nat;
-    }
-    float lh = 24 * 2.0f * T.s.textScale;
-    float top = nat > 0 ? (lh - nat) * m.ascent / nat : 0;
-    st.line_h = lh;
-    if (draw) text_draw(s, &st, &box, x, y - top, col);
-    return (m.lines - 1) * lh + nat;
-}
-
 static float column(const Qr *q, float x, float y, int draw)
 {
     const float w = dp(320), gap = dp(10), av = dp(36);
-    TextStyle ns = inter(15, FW_BOLD), ts = inter(22, FW_EXTRABOLD), hs = inter(12, FW_REGULAR),
-              us = inter(10, FW_REGULAR);
+    TextStyle ns = inter(15, FW_BOLD), us = inter(11, FW_REGULAR);
     float y0 = y;
     float nh = text_line_height(&ns), rh = nh > av ? nh : av;
     if (draw) {
@@ -138,9 +119,12 @@ static float column(const Qr *q, float x, float y, int draw)
         if (q->name[0]) text_draw(q->name, &ns, &nb, x + av + gap, y + (rh - nh) / 2, T.c.textMedium);
     }
     y += rh + gap;
-    y += block(tr(S_dialog_qr_follow_title), &ts, w, x, y, T.c.text, draw) + gap;
-    y += block(tr(S_dialog_qr_follow_hint), &hs, w, x, y, T.c.textMuted, draw) + gap;
-    y += block(q->url, &us, w, x, y, T.c.accentLight, draw);
+    y += dialog_para(tr(S_dialog_qr_follow_title), DLG_TS_TITLE, w, x, y, T.c.text, draw) + gap;
+    y += dialog_para(tr(S_dialog_qr_follow_hint), DLG_TS_BODY, w, x, y, T.c.textMuted, draw) + gap;
+    TextBox ub = { w, 0, TXT_LEFT };
+    float uh = text_measure(q->url, &us, &ub).h;
+    if (draw) text_draw(q->url, &us, &ub, x, y, T.c.accentLight);
+    y += uh > 0 ? uh : text_line_height(&us);
     return y - y0;
 }
 
@@ -148,13 +132,13 @@ static void qr_draw(Screen *s)
 {
     Qr *q = s->st;
     gfx_tag("followqr");
-    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xBF000000u);
+    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xB3000000u);   /* black 70 %, like the confirmations */
     const float pad = dp(32), box = dp(220), gap = dp(32), col_w = dp(320);
     float ch = column(q, 0, 0, 0);
     float inner_h = ch > box ? ch : box;
     float pw = pad + box + gap + col_w + pad, ph = pad + inner_h + pad;
     float px = (SCREEN_W - pw) / 2, py = (SCREEN_H - ph) / 2;
-    gfx_rrect(rectf(px, py, pw, ph), rad(20), T.c.surface);
+    dialog_card(rectf(px, py, pw, ph));
     float bx = px + pad, by = py + pad + (inner_h - box) / 2;
     gfx_rrect(rectf(bx, by, box, box), rad(12), 0xFFFFFFFFu);
     /* 204 dp inside 220 dp: the code never reaches the rounded corners */

@@ -176,6 +176,44 @@ int main(void)
 
     CHECK(!strcmp(health_kind_name(HK_FROZEN), "FROZEN"));
 
+    /* edge keep: plays 3-5 s behind; a stall that pushes it 6 s past that goes back to the edge */
+    EdgeKeep k;
+    edge_keep_reset(&k);
+    CHECK_EQ(edge_keep_after_stall(&k, 20000, 4000), 0);   /* nothing noted yet */
+    edge_keep_note(&k, 5000);
+    edge_keep_note(&k, 3000);
+    edge_keep_note(&k, -1);                                 /* unknown is ignored */
+    edge_keep_note(&k, 4500);
+    CHECK_EQ(k.base, 3000);
+    CHECK_EQ(edge_keep_after_stall(&k, 6500, 4000), 0);     /* 3.5 s past its normal place: stays */
+    CHECK_EQ(edge_keep_after_stall(&k, 9000, 4000), 1);     /* 6 s past: back to the edge */
+    CHECK_EQ(edge_keep_after_stall(&k, -1, 4000), 0);
+    CHECK_EQ(edge_keep_after_stall(&k, 9000, 8000), 0);     /* without low latency the bar is higher */
+    /* rewound or paused on purpose before the stall: it stays behind */
+    edge_keep_note(&k, 40000);
+    CHECK_EQ(edge_keep_after_stall(&k, 50000, 4000), 0);
+    /* back at the edge (Live key): it counts again */
+    edge_keep_note(&k, 3500);
+    CHECK_EQ(edge_keep_after_stall(&k, 12000, 4000), 1);
+
+    /* quality watch: the second counted stall within 60 s lowers, one step up after 10 calm min */
+    QualityWatch q;
+    qwatch_reset(&q);
+    CHECK_EQ(qwatch_stall(&q, 1000), 0);
+    CHECK_EQ(qwatch_stall(&q, 70000), 0);                   /* 69 s later: a new first */
+    CHECK_EQ(qwatch_stall(&q, 100000), 1);                  /* 30 s later: lower */
+    CHECK_EQ(qwatch_raise_due(&q, 100000 + QWATCH_CALM_MS, QWATCH_CALM_MS), 0);   /* nothing lowered yet */
+    qwatch_stepped(&q, 101000, -1);
+    CHECK_EQ(q.steps, 1);
+    CHECK_EQ(qwatch_stall(&q, 120000), 0);                  /* the stall before the step does not count twice */
+    CHECK_EQ(qwatch_raise_due(&q, 120000 + QWATCH_CALM_MS - 1, QWATCH_CALM_MS), 0);
+    CHECK_EQ(qwatch_raise_due(&q, 120000 + QWATCH_CALM_MS, QWATCH_CALM_MS), 1);
+    qwatch_stepped(&q, 720000, 1);
+    CHECK_EQ(q.steps, 0);
+    CHECK_EQ(qwatch_raise_due(&q, 9000000, QWATCH_CALM_MS), 0);
+    qwatch_stepped(&q, 720000, 1);                          /* never below 0 */
+    CHECK_EQ(q.steps, 0);
+
     if (failures) { printf("test_health: %d failure(s)\n", failures); return 1; }
     printf("test_health: ok\n");
     return 0;

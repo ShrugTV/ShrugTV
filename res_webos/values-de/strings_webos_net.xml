@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_net_offline">Keine Internetverbindung</string>
+    <string name="webos_net_dns">Namensauflösung fehlgeschlagen (DNS) – Netzwerk prüfen</string>
+    <string name="webos_net_timeout">Twitch antwortet nicht (Zeitüberschreitung)</string>
+    <string name="webos_net_unstable">Die Verbindung bricht immer wieder ab</string>
+    <string name="webos_net_tls">Sichere Verbindung fehlgeschlagen – Datum und Uhrzeit prüfen</string>
+    <string name="webos_net_server">Twitch hat ein Problem (Serverfehler)</string>
+</resources>

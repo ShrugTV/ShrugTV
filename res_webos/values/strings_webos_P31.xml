@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P31 (notify and lifecycle): the hint after a crash or freeze of the last run
+     (src/services/crashwatch.c). -->
+<resources>
+    <!-- system toast at the next start after a crash -->
+    <string name="webos_crash_notice">ShrugTV quit unexpectedly last time. The report is in the companion\'s Log tab.</string>
+    <!-- system toast at the next start after a freeze the app never came back from -->
+    <string name="webos_freeze_notice">ShrugTV stopped responding last time. The report is in the companion\'s Log tab.</string>
+</resources>

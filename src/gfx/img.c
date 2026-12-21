@@ -20,16 +20,21 @@
  * front; every other URL "T" + the UTC day. When the key changes, the old picture of the same URL and size stays
  * until the new one is there; a failed load shows the placeholder and is not retried while the picture stays on
  * screen; a picture that comes back on screen (row scrolled back, page entered again) loads again, as a NetImage
- * entering the composition does on Android (Glide caches no failures). With crossfade_ms (hero) a URL change fades
+ * entering the composition does on Android (Glide caches no failures). A picture on screen whose load failed on the
+ * network (offline, DNS, timeout, a broken line) loads again once when the network comes back (EV_NET 1,
+ *); an HTTP error or a broken picture does not. With crossfade_ms (hero) a URL change fades
  * from the old picture (or the placeholder) to the new one.
  */
 #include "img.h"
+#include "log.h"
 #include "app.h"
 #include "clock.h"
+#include "crash.h"
 #include "events.h"
 #include "gfx.h"
 #include "imgdisk.h"
 #include "net.h"
+#include "netstat.h"
 #include "reg.h"
 
 #include <SDL2/SDL_image.h>
@@ -44,6 +49,7 @@
 #define MAX_BYTES_DOWNLOAD (8L << 20)
 #define UPLOADS_PER_FRAME 3
 #define UPLOAD_US_PER_FRAME 4000
+#define HEAVY_BYTES (1L << 20)       /* trim: a picture over 1 MB goes before the small ones */
 #define IMG_WORKERS 5                /* = the share the net gate gives images: 5 of 6 slots */
 #define IMG_TIMEOUT_MS 5000          /* per picture request (connect and total), net.c's default is 10 s */
 #define LIVE_MS 60000LL              /* ImageTick.LIVE_MS */
@@ -65,10 +71,14 @@ typedef struct Ent {
     Uint64 asked_frame;              /* PerfStats.frames + 1 of the last img_get: on the current screen when it is
                                       * >= the frame count (frames rises after each draw pass) */
     Uint64 used_frame;               /* the same for the last time its texture was handed out (LRU) */
+    Uint64 lead_frame;               /* the same for the last img_get between img_lead(1) and img_lead(0) */
+    Uint64 lead_us;                  /* when it became the lead while not ready (0 = measured or not waiting) */
     int arrived;                     /* the thread finished it (decoded or failed); img_pump looks at it */
+    int net_failed;                  /* E_FAILED on the network (netstat.h kinds): EV_NET 1 loads it again if on screen */
     SDL_Surface *surf;               /* E_DECODED: waiting for the upload */
     SDL_Texture *tex;                /* E_READY */
     size_t bytes;
+    Argb tone;                       /* dominant colour (img_tone_hook), 0 = none or no hook */
     int dead;                        /* E_FETCHING entry of a cleared cache: freed when the thread hands it back */
     struct Ent *hnext, *bnext;       /* chains of by_hash / by_base */
 } Ent;
@@ -94,6 +104,17 @@ static int uploads_this_frame;
 static Uint64 upload_us_this_frame;  /* upload time spent in the frame upload_frame, over all img_pump calls */
 static Uint64 upload_frame = (Uint64)-1;
 static Uint64 live_frame;            /* frames + 1 when a live preview was last asked for */
+static int lead_on;                  /* img_lead: the pictures asked for now are the focused card's */
+static int lead_rank = 1;            /* td img_policy: 0 = the lead goes in line like any picture on screen */
+static Argb (*tone_fn)(const Uint32 *px, int w, int h, int pitch);   /* */
+static int trim_lru;                 /* td img_policy: 1 = trim by age alone (before) */
+/* lead statistics (td img_stats): focus stops whose picture was there / had to load, loaded while still focused (sum
+ * and max of the wait), the focus moved on before it came */
+static unsigned lead_hits, lead_waits, lead_done, lead_lost;
+static Uint64 lead_sum_us, lead_max_us;
+#ifdef SHRUG_DESKTOP
+static Uint64 stats_decodes0;        /* img_decodes at the last "img_stats reset" */
+#endif
 
 /* ---- keys ---- */
 
@@ -202,6 +223,15 @@ static void noop(void *ud) { (void)ud; }
 
 /* Asked for in the frame being drawn now or in the last drawn one: the picture is on the current screen. */
 static int on_screen(const Ent *e) { return e->asked_frame && e->asked_frame >= frame_no(); }
+
+/* The same for the focused card's pictures (img_lead): they go before the rest of the screen. */
+static int is_lead(const Ent *e) { return lead_rank && e->lead_frame && e->lead_frame >= frame_no(); }
+
+static Uint64 now_us(void)
+{
+    Uint64 f = SDL_GetPerformanceFrequency();
+    return f ? SDL_GetPerformanceCounter() * 1000000 / f : 0;
+}
 
 /* Frees room for one more entry: never what the current screen asks for or the last frame drew
  * (a stand-in included), never a load in progress. First the least recently used ready or failed entry, then a
@@ -483,13 +513,15 @@ SDL_Surface *img_decode(const void *data, size_t len, int w, int h, float radius
 
 /* ---- the image workers ---- */
 
-/* Order: on the current screen, then preloads (the next cards), then pictures scrolled away; FIFO within each. */
-static int rank(const Ent *e) { return on_screen(e) ? 0 : e->visible ? 2 : 1; }
+/* Order: the focused card's pictures, the rest of the current screen, preloads (the next cards),
+ * pictures scrolled away; FIFO within each. Before the lead the focused card came last: it is drawn last in its row
+ * (cardrow pass 2), so a card scrolled in got the highest seq of its row and waited for every other new card. */
+static int rank(const Ent *e) { return is_lead(e) ? -1 : on_screen(e) ? 0 : e->visible ? 2 : 1; }
 
 static Ent *next_job(void)            /* lock held */
 {
     Ent *best = NULL;
-    int best_rank = 3;
+    int best_rank = 4;
     for (int i = 0; i < n_ents; i++) {
         Ent *e = ents[i];
         if (e->st != E_QUEUED) continue;
@@ -505,6 +537,7 @@ static Ent *next_job(void)            /* lock held */
 static void *image_thread(void *unused)
 {
     (void)unused;
+    crash_thread_enter();   /* */
     pthread_mutex_lock(&lock);
     for (;;) {
         Ent *e = next_job();
@@ -519,6 +552,10 @@ static void *image_thread(void *unused)
         pthread_mutex_unlock(&lock);
 
         SDL_Surface *s = NULL;
+        Argb tone = 0;
+        const char *from = "-";
+        long status = 0;
+        NetErr kind = NETE_OK;
         if (url) {
             NetOpts o;
             memset(&o, 0, sizeof o);
@@ -529,25 +566,40 @@ static void *image_thread(void *unused)
             size_t n = 0;
             char *copy = live ? NULL : img_disk_get(url, &n, &fresh);
             if (copy && fresh) s = img_decode(copy, n, w, h, radius, circle);
+            if (s) from = "disk";
             if (!s) {
                 Buf b;
                 int rc = net_request_ex(url, &o, &b);
+                kind = net_last_error();
+                status = rc ? -rc : b.status;
+                from = "net";
                 if (rc == 0 && b.status == 200 && b.len) {
                     s = img_decode(b.data, b.len, w, h, radius, circle);
                     if (s && !live) img_disk_put(url, b.data, b.len);
                 } else if (copy && !fresh && (rc != 0 || b.status >= 500)) {
                     s = img_decode(copy, n, w, h, radius, circle);
+                    from = "stale disk copy";
                 }
                 buf_free(&b);
             }
             if (s) app_perf_add(&app_perf_mut()->img_decodes, 1);
+            tone = s && tone_fn ? tone_fn((const Uint32 *)s->pixels, s->w, s->h, s->pitch / 4) : 0;
+            /* the diagnostic log: failures at debug, every picture at trace */
+            if (LOG_ON(LA_IMG, s ? LOG_TRACE : LOG_DEBUG)) {
+                char u[64];
+                log_short_url(url, u, sizeof u);
+                if (s) log_area(LA_IMG, LOG_TRACE, "picture %dx%d asked, %dx%d decoded from %s: %s", w, h, s->w, s->h, from, u);
+                else log_area(LA_IMG, LOG_DEBUG, "picture %dx%d failed (%s %ld): %s", w, h, from, status, u);
+            }
             free(copy);
             free(url);
         }
 
         pthread_mutex_lock(&lock);
         e->surf = s;
+        e->tone = s ? tone : 0;
         e->st = s ? E_DECODED : E_FAILED;
+        e->net_failed = !s && (kind == NETE_OFFLINE || kind == NETE_DNS || kind == NETE_TIMEOUT || kind == NETE_UNSTABLE);
         e->arrived = 1;
         pthread_mutex_unlock(&lock);
         app_post(noop, NULL);        /* wake the loop: img_pump uploads it */
@@ -581,6 +633,23 @@ int img_worker_count(void)
     return n;
 }
 
+/* The Windows window shows the 1080p UI scaled to its size: pictures get linear filtering there, so thumbnails and
+ * emotes do not shimmer in a small window. Text has its own (fonts.c); the TV keeps nearest. */
+static SDL_Texture *picture_texture(SDL_Surface *s)
+{
+#ifdef SHRUG_WINDOWS
+    char old[16];
+    const char *h = SDL_GetHint(SDL_HINT_RENDER_SCALE_QUALITY);
+    snprintf(old, sizeof old, "%s", h ? h : "");
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+    SDL_Texture *t = gfx_create_texture(s);
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, old[0] ? old : "nearest");   /* unset means nearest */
+    return t;
+#else
+    return gfx_create_texture(s);
+#endif
+}
+
 /* ---- main thread ---- */
 
 static void tick_check(void *ud)
@@ -594,11 +663,40 @@ static void tick_check(void *ud)
     if (live_frame && live_frame >= frame_no()) app_dirty();
 }
 
+/* The network is back: the pictures the last drawn frame asked for whose load failed on the
+ * network load again, each once per return (a failure after it waits for the next return or for coming back on
+ * screen). Pictures off screen load when they are asked for again, as before. */
+static unsigned long net_refetches;  /* testdrive */
+static void on_net(int ev, int a, void *data, void *ud)
+{
+    (void)ev; (void)data; (void)ud;
+    if (a != 1) return;
+    int n = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < n_ents; i++) {
+        Ent *e = ents[i];
+        if (e->dead || e->st != E_FAILED || !e->net_failed || !on_screen(e)) continue;
+        e->st = E_QUEUED;
+        e->net_failed = 0;
+        e->arrived = 0;
+        e->lead_us = 0;
+        e->visible = 1;
+        e->seq = seq_next++;
+        n++;
+    }
+    if (n) pthread_cond_broadcast(&work);
+    net_refetches += (unsigned long)n;
+    pthread_mutex_unlock(&lock);
+    if (n) LOGAI(LA_IMG, "network back: %d failed picture(s) on screen load again", n);
+}
+
 REGISTER_INIT(img_init, INIT_ICONS);
 int img_init(void)
 {
     live_tick = live_now();
     if (!ticker) ticker = app_every(TICK_CHECK_MS, tick_check, NULL);
+    static int listening;
+    if (!listening) listening = app_listen(EV_NET, on_net, NULL);
     return 0;
 }
 
@@ -647,6 +745,19 @@ ImgView img_get(const char *url, const ImgReq *rq)
         v.state = show ? IMG_READY : IMG_LOADING;
     }
     if (e && e->live) live_frame = f + 1;
+    if (e && lead_on && rq->visible) {
+        /* the focus came to it now (not drawn focused last frame); the statistics count the card's picture, not its
+         * 20 dp avatar */
+        if ((!e->lead_frame || e->lead_frame < f) && rq->w * rq->h >= 64 * 64) {
+            e->lead_us = 0;
+            if (show) lead_hits++;
+            else if (e->st != E_FAILED) {
+                lead_waits++;
+                e->lead_us = now_us();
+            }
+        }
+        e->lead_frame = f + 1;
+    }
     if (show) {
         show->used_frame = f + 1;
         v.tex = show->tex;
@@ -770,6 +881,27 @@ ImgState img_draw(const char *url, const ImgReq *rq, Rectf dst, Argb placeholder
     return v.state;
 }
 
+void img_lead(int on) { lead_on = on; }
+
+void img_tone_hook(Argb (*fn)(const Uint32 *px, int w, int h, int pitch)) { tone_fn = fn; }
+
+int img_tone(const char *url, const ImgReq *rq, Argb *out)
+{
+    ASSERT_MAIN();
+    if (!url || !*url || !rq || !out) return 0;
+    char tk[32], key[1200];
+    uint64_t base;
+    img_time_key(url, rq, wall_ms(), live_tick, tk, sizeof tk);
+    img_cache_key(url, rq, tk, key, sizeof key, &base);
+    pthread_mutex_lock(&lock);
+    Ent *e = find(fnv(key, 1469598103934665603ULL), key);
+    if (!e || (e->st != E_READY && e->st != E_DECODED)) e = find_ready_base(base, e);
+    int ok = e && (e->st == E_READY || e->st == E_DECODED);
+    if (ok) *out = e->tone;
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
 void img_preload(const char *url, const ImgReq *rq)
 {
     ASSERT_MAIN();
@@ -823,14 +955,24 @@ static void drop_stale(Uint64 f)
     stale_pending = again;
 }
 
-static void trim(Uint64 f)          /* lock held: LRU down to the budget, never what the last frame drew */
+/* Lock held: down to the budget, never what the last frame drew. Pictures over HEAVY_BYTES go first, the least
+ * recently drawn of them first, and only then the small ones by age: with plain LRU the hero
+ * pictures home preloads for every focused stream (1920x680 = 5.2 MB, 40 thumbnails' worth) filled the 48 MB after
+ * about nine cards and pushed out the thumbnails of the row scrolled past, so scrolling back loaded them again. The
+ * hero on screen is drawn every frame and so never a victim. */
+static void trim(Uint64 f)
 {
     while (total_bytes > budget) {
-        int victim = -1;
+        int victim = -1, victim_heavy = 0;
         for (int i = 0; i < n_ents; i++) {
             Ent *e = ents[i];
             if (e->st != E_READY || e->used_frame >= f) continue;
-            if (victim < 0 || e->used_frame < ents[victim]->used_frame) victim = i;
+            int heavy = !trim_lru && e->bytes > HEAVY_BYTES;
+            if (victim < 0 || heavy > victim_heavy ||
+                (heavy == victim_heavy && e->used_frame < ents[victim]->used_frame)) {
+                victim = i;
+                victim_heavy = heavy;
+            }
         }
         if (victim < 0) return;
         Ent *e = ents[victim];
@@ -853,9 +995,10 @@ void img_pump(void)
     unsigned groups[UPLOADS_PER_FRAME];
     int n_groups = 0;
     pthread_mutex_lock(&lock);
-    /* pass 0: dead and failed entries and the uploads of pictures on screen; pass 1: preloads and pictures scrolled
-     * away, with what is left of the frame's budget (several workers can hand back more than a frame uploads) */
-    for (int pass = 0; pass < 2; pass++) {
+    /* pass 0: dead and failed entries and the uploads of the focused card's pictures; pass 1: the rest of the screen;
+     * pass 2: preloads and pictures scrolled away, with what is left of the frame's budget (several workers can hand
+     * back more than a frame uploads) */
+    for (int pass = 0; pass < 3; pass++) {
         for (int i = n_ents - 1; i >= 0; i--) {
             Ent *e = ents[i];
             if (pass == 0 && e->dead && e->st != E_FETCHING) {
@@ -866,19 +1009,21 @@ void img_pump(void)
             if (pass == 0 && e->arrived && e->st == E_FAILED) {
                 /* the placeholder replaces what the screen showed meanwhile (an older picture of the same URL) */
                 e->arrived = 0;
+                e->lead_us = 0;
                 if (on_screen(e)) redraw = 1;
                 continue;
             }
-            if (e->st != E_DECODED || e->dead || on_screen(e) != (pass == 0)) continue;
+            if (e->st != E_DECODED || e->dead) continue;
+            if ((is_lead(e) ? 0 : on_screen(e) ? 1 : 2) != pass) continue;
             /* the frame's budget: 3 uploads and 4 ms over all pumps of the frame; only its first upload is free */
             if (uploads_this_frame >= UPLOADS_PER_FRAME ||
                 (uploads_this_frame > 0 && upload_us_this_frame >= UPLOAD_US_PER_FRAME)) {
-                waiting |= pass == 0;
+                waiting |= pass < 2;
                 continue;
             }
             e->arrived = 0;
             Uint64 u0 = SDL_GetPerformanceCounter();
-            SDL_Texture *t = gfx_create_texture(e->surf);
+            SDL_Texture *t = picture_texture(e->surf);
             if (freq) upload_us_this_frame += (SDL_GetPerformanceCounter() - u0) * 1000000 / freq;
             e->bytes = (size_t)e->surf->w * (size_t)e->surf->h * 4;
             SDL_FreeSurface(e->surf);
@@ -893,6 +1038,17 @@ void img_pump(void)
             }
             e->tex = t;
             e->st = E_READY;
+            if (e->lead_us) {                /* the focused card's picture came: how long the focus waited for it */
+                if (e->lead_frame && e->lead_frame >= f) {
+                    Uint64 us = now_us() - e->lead_us;
+                    lead_done++;
+                    lead_sum_us += us;
+                    if (us > lead_max_us) lead_max_us = us;
+                } else {
+                    lead_lost++;
+                }
+                e->lead_us = 0;
+            }
             /* counts as used by the last frame: at 0 it was the LRU's first victim, so with a full cache trim() below
              * freed every new picture right after its upload and the screen asked for it again, without end
              * */
@@ -971,7 +1127,7 @@ SDL_Texture *img_asset(const char *rel_path, int *w, int *h)
     snprintf(path, sizeof path, "%s%s", app_asset_dir(), rel_path);
     SDL_Surface *s = IMG_Load(path);
     if (!s) return NULL;
-    SDL_Texture *t = gfx_create_texture(s);
+    SDL_Texture *t = picture_texture(s);
     assets[free_slot].w = s->w;
     assets[free_slot].h = s->h;
     SDL_FreeSurface(s);
@@ -1047,6 +1203,7 @@ static void gal_draw(Screen *s)
     td_metric("img_live_ready", live_ready);
     td_metric("img_fading", fading);
     td_metric("img_failed_card", failing == IMG_FAILED);
+    td_metric("img_net_refetches", (double)net_refetches);
     td_metric("img_live_tick", (double)(live_tick - gal_tick0));
     td_metric("img_live_minute", live_min < 0 ? -1 : (double)(live_min - gal_tick0));
 }
@@ -1059,6 +1216,71 @@ void img_gallery(int gallery_page_)
 {
     gal_hero = gallery_page_ ? 4 : 0;
     nav_push(&gal_def, NULL);
+}
+
+/* img_policy <lead 0|1> <trim 0|1>: the lead rank of the focused card and the bytes x age trim
+ * on or off, so one build measures before and after */
+REGISTER_TD("img_policy", td_img_policy);
+int td_img_policy(const char *td_args_)
+{
+    char *av[2], buf[64];
+    if (td_args(td_args_, av, 2, buf, sizeof buf) != 2) return 1;
+    pthread_mutex_lock(&lock);
+    lead_rank = atoi(av[0]) != 0;
+    trim_lru = atoi(av[1]) == 0;
+    pthread_mutex_unlock(&lock);
+    return 0;
+}
+
+/* img_netsim <ms> [<fill.jpg>]: replayed pictures take ms each, unrecorded ones are answered with the fill picture
+ * (net_replay_images; a relative path lies below SHRUG_NET_DIR, the script's tests/net/<folder>/) */
+REGISTER_TD("img_netsim", td_img_netsim);
+int td_img_netsim(const char *td_args_)
+{
+    char *av[2], buf[700], path[1400];
+    int n = td_args(td_args_, av, 2, buf, sizeof buf);
+    if (n < 1) return 1;
+    const char *fill = n > 1 ? av[1] : NULL, *base = getenv("SHRUG_NET_DIR");
+    if (fill && base && *base && fill[0] != '/' && fill[0] != '\\' && !strchr(fill, ':')) {
+        snprintf(path, sizeof path, "%s/%s", base, fill);
+        fill = path;
+    }
+    net_replay_images(atoi(av[0]), fill);
+    return 0;
+}
+
+/* img_stats [reset]: logs the lead statistics and the cache size, and reports them as metrics img_lead_hits,
+ * img_lead_waits, img_lead_done, img_lead_lost, img_lead_avg_ms, img_lead_max_ms, img_cache_mb, img_entries and
+ * img_decodes_since (pictures decoded since the reset) */
+REGISTER_TD("img_stats", td_img_stats);
+int td_img_stats(const char *td_args_)
+{
+    pthread_mutex_lock(&lock);
+    if (td_args_ && !strncmp(td_args_, "reset", 5)) {
+        lead_hits = lead_waits = lead_done = lead_lost = 0;
+        lead_sum_us = lead_max_us = 0;
+        stats_decodes0 = app_perf()->img_decodes;
+        pthread_mutex_unlock(&lock);
+        return 0;
+    }
+    unsigned hits = lead_hits, waits = lead_waits, done = lead_done, lost = lead_lost;
+    double avg = done ? (double)lead_sum_us / done / 1000.0 : 0, mx = (double)lead_max_us / 1000.0;
+    double mb = (double)total_bytes / (1 << 20);
+    int ents_n = n_ents;
+    double decodes = (double)(app_perf()->img_decodes - stats_decodes0);
+    pthread_mutex_unlock(&lock);
+    td_log("img stats: lead hits %u waits %u done %u lost %u avg %.1f ms max %.1f ms; cache %.1f MB in %d entries, "
+           "%.0f decodes", hits, waits, done, lost, avg, mx, mb, ents_n, decodes);
+    td_metric("img_lead_hits", hits);
+    td_metric("img_lead_waits", waits);
+    td_metric("img_lead_done", done);
+    td_metric("img_lead_lost", lost);
+    td_metric("img_lead_avg_ms", avg);
+    td_metric("img_lead_max_ms", mx);
+    td_metric("img_cache_mb", mb);
+    td_metric("img_entries", ents_n);
+    td_metric("img_decodes_since", decodes);
+    return 0;
 }
 
 /* img_hero <n>: the gallery's hero shows gal_urls[n] (same site: cross-fade) */

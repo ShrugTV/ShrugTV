@@ -3,17 +3,33 @@
  *   settings_state              logs the state
  *   changelog_check             Changelog.read / parts cases of settings.md 9
  *   settings_open <key>         NAV_SETTINGS_PAGE with a page key, or NAV_INFO_PAGE with an info page id
- *   settings_focus <key|reset>  the list focus on that row (as an aim) */
+ *   settings_focus <key|reset>  the list focus on that row (as an aim)
+ *   device <name>               the settings as that device shows them: pc, webos, androidtv,
+ *                               firetv or windows - which device rows and whether "This device" is there, its title */
 #include "settings_int.h"
 
 #include "reg.h"
 #include "scr.h"
+#include "settings_model.h"
 #include "testdrive.h"
 
 #include <stdio.h>
 #include <string.h>
 
 int ip_changelog_describe(const char *text, char *out, size_t n);
+
+REGISTER_TD("device", td_device);
+int td_device(const char *args)
+{
+    static const char *const NAMES[] = { "pc", "webos", "androidtv", "firetv", "windows" };   /* SD_* order */
+    char buf[32];
+    char *av[1];
+    if (td_args(args, av, 1, buf, sizeof buf) == 1)
+        for (int i = 0; i < 5; i++)
+            if (!strcmp(av[0], NAMES[i])) { sm_set_device(i); return 0; }
+    td_fail("device: pc|webos|androidtv|firetv|windows");
+    return 1;
+}
 
 REGISTER_TD("settings_state", td_settings_state);
 int td_settings_state(const char *args)

@@ -7,9 +7,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The frame is always 1920x1080 px; the Android app runs at 960x540 dp, so 1 dp = 2 px (theme.md 0.1). */
+/* The frame is 1920x1080 px; the Android app runs at 960x540 dp, so 1 dp = 2 px (theme.md 0.1). The Windows app's
+ * frame is at least that and follows the window and the "Interface size" setting (2400x1350 and more at 80 %,
+ *): winapp_layout sets it before each frame, nothing else writes it. TV, Android and the PC
+ * test build keep the constants. */
+#ifdef SHRUG_WINDOWS
+extern int shrug_screen_w, shrug_screen_h;
+#define SCREEN_W shrug_screen_w
+#define SCREEN_H shrug_screen_h
+#else
 #define SCREEN_W 1920
 #define SCREEN_H 1080
+#endif
 
 /* Colours are 0xAARRGGBB everywhere (Android's int colour layout). */
 typedef Uint32 Argb;

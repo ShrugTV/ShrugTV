@@ -55,6 +55,11 @@ typedef struct {
 RwPlan rw_plan_from_live(long delta_ms, long pos_ms, long dur_ms, long window_pos_ms);
 RwPlan rw_plan_in_archive(long delta_ms, long pos_ms, long dur_ms);
 int    rw_should_leave_archive(long pos_ms, long dur_ms);
+/* Going on after a pause on live: the paused point behind the live edge now by dur_now - pause.
+ * Inside the live window (its 2 s margin kept) or closer to the edge than the recording's safe end (30 s) the pipeline
+ * goes on where it stands (RWP_IN_WINDOW, delta 0); further back the recording at the paused point
+ * (RWP_INTO_ARCHIVE). window_len_ms 0 = no window (the bridge streams of the TV and Windows). */
+RwPlan rw_plan_resume(long pause_pos_ms, long dur_now_ms, long window_len_ms);
 
 /* InstantReplay: the length from the setting (30 s when missing, 5..120 s), and the watch (1 = played again) */
 long rw_replay_length_ms(long long seconds);

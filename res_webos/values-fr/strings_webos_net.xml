@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of net (English and notes in values/). Translated by Claude, review. -->
+<resources>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_net_offline">Pas de connexion Internet</string>
+    <string name="webos_net_dns">Échec de la résolution de noms (DNS) – vérifiez le réseau</string>
+    <string name="webos_net_timeout">Twitch ne répond pas (délai dépassé)</string>
+    <string name="webos_net_unstable">La connexion se coupe sans cesse</string>
+    <string name="webos_net_tls">Échec de la connexion sécurisée – vérifiez la date et l\'heure</string>
+    <string name="webos_net_server">Twitch a un problème (erreur serveur)</string>
+</resources>

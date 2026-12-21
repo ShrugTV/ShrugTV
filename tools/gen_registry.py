@@ -69,8 +69,14 @@ def literal(s):
     return m.group(1) if m else None
 
 
+# Paths of this app's own that the Android companion server never had (the check below keeps typos out)
+OWN_PATHS = {
+    '/api/crash',     # the crash and freeze records for the Log tab (src/services/crashwatch.c)
+}
+
+
 def android_paths(tree):
-    exact, prefixes = set(), set()
+    exact, prefixes = set(OWN_PATHS), set()
     for f in glob.glob(os.path.join(tree, 'tools', 'android_ref', '**', 'companion', '*.kt'), recursive=True):
         for p in re.findall(r'"(/[A-Za-z0-9_./-]*)"', open(f, encoding='utf-8').read()):
             if p.endswith('/') and p not in ('/', '/api/'):

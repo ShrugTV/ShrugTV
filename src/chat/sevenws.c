@@ -62,6 +62,7 @@ typedef struct {
     long msgs_7tv, msgs_bttv;               /* messages handled since sw_start */
     int paints, badges, users, sets_loaded; /* cosmetics known */
     long emote_updates;                     /* channel emotes added, renamed or removed */
+    int sets_kept;                          /* personal sets held now (loaded or loading; SETS_MAX) */
 } SwStats;
 void sw_stats(SwStats *out);
 
@@ -95,6 +96,7 @@ int  sw_ws_accept_ok(const char *key, const char *response);
 #include "emotes.h"
 #include "log.h"
 #include "net.h"
+#include "netstat.h"
 #include "sj.h"
 #include "reg.h"
 
@@ -122,6 +124,12 @@ int  sw_ws_accept_ok(const char *key, const char *response);
 #define DEAD_MS 150000              /* nothing (7TV heartbeats every 48 s, a pong) for this long: reconnect */
 #define MAX_MSG (4u << 20)          /* a personal set's emote_set.create carries the whole set */
 #define IDS_WAIT_MS 8000            /* the emote loader fills the channel's 7TV ids */
+/* Bounds for a long evening in a big channel: the maps only lost entries on entitlement.delete
+ * and at a channel change. Loaded personal sets: 512 (the least recently used loaded one goes; it loads again only when
+ * a chatter with it writes whose table emotes.c dropped as well, sw_seen); entitlements: 30 000 per kind (an arbitrary one goes; that chatter loses the paint or badge until 7TV
+ * announces it again). Measured on the PC with "mem sim7tv": 80 B per entitlement, a 5-emote set 1 KB. */
+#define SETS_MAX 512
+#define USERS_MAX 30000
 
 /* libcurl of net.c (not part of net.h) */
 void *net_curl_fn(const char *name);
@@ -216,10 +224,34 @@ static void map_clear(Map *m, void (*free_v)(void *))
     memset(m, 0, sizeof *m);
 }
 
+/* drops one entry other than keep (a rotating bucket, so the same chain is not hit every time); with want_v, only an
+ * entry whose value want_v accepts. Returns 1 when one went. */
+static int map_evict(Map *m, const char *keep, int (*want_v)(const void *v), void (*free_v)(void *))
+{
+    static unsigned at;
+    for (int k = 0; k < m->cap; k++) {
+        MapE **pp = &m->b[(at + (unsigned)k) & (unsigned)(m->cap - 1)];
+        for (; *pp; pp = &(*pp)->next) {
+            MapE *e = *pp;
+            if ((keep && !strcmp(e->k, keep)) || (want_v && !want_v(e->v))) continue;
+            *pp = e->next;
+            if (free_v) free_v(e->v);
+            else free(e->v);
+            free(e->k);
+            free(e);
+            m->n--;
+            at += (unsigned)k + 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* ---- state ----------------------------------------------------------------------------------------------------- */
 
 typedef struct {
     int state;                  /* 0 = wanted, 1 = loading, 2 = loaded */
+    unsigned used;              /* use tick (loaded, a chatter with it wrote): sets_make_room drops the smallest */
     EmoteList l;
 } PSet;
 
@@ -228,6 +260,16 @@ static void pset_free(void *v)
     PSet *p = v;
     if (p) emote_list_free(&p->l);
     free(p);
+}
+
+
+/* the list at its exact size: the parser grows it in steps of 64 emotes, 13 KB for a set of 5 */
+static void list_shrink(EmoteList *l)
+{
+    if (l->n == l->cap) return;
+    if (!l->n) { emote_list_free(l); return; }
+    Emote *v = realloc(l->v, (size_t)l->n * sizeof *v);
+    if (v) { l->v = v; l->cap = l->n; }
 }
 
 static pthread_mutex_t S_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -244,9 +286,31 @@ static struct {
     Map sets;                   /* set id -> PSet */
     SwStats st;
     AppTimer ffz;
+    unsigned set_tick;          /* PSet.used */
 } S;
 
 static int cosmetics(void) { return S.paints || S.badges || S.personal; }
+
+/* S_lock held: before a new set enters S.sets. Drops the least recently used loaded set (a scan of 512 entries, only
+ * when the map is full and a new set comes); a set still loading stays. */
+static void sets_make_room(void)
+{
+    while (S.sets.n >= SETS_MAX) {
+        MapE **victim = NULL;
+        for (int i = 0; i < S.sets.cap; i++)
+            for (MapE **pp = &S.sets.b[i]; *pp; pp = &(*pp)->next) {
+                const PSet *p = (*pp)->v;
+                if (p->state == 2 && (!victim || p->used < ((const PSet *)(*victim)->v)->used)) victim = pp;
+            }
+        if (!victim) return;
+        MapE *e = *victim;
+        *victim = e->next;
+        pset_free(e->v);
+        free(e->k);
+        free(e);
+        S.sets.n--;
+    }
+}
 
 static char *dupstr(const char *s) { return strdup(s ? s : ""); }
 
@@ -544,9 +608,11 @@ void sw_personal_loaded(const char *set_id, const char *json)
 {
     EmoteList l = { 0 };
     if (json) emotes_parse_7tv(json, &l);
+    list_shrink(&l);
     pthread_mutex_lock(&S_lock);
     PSet *p = map_get(&S.sets, set_id);
     if (!p) {
+        sets_make_room();
         p = calloc(1, sizeof *p);
         if (p) map_put(&S.sets, set_id, p);
     }
@@ -555,6 +621,7 @@ void sw_personal_loaded(const char *set_id, const char *json)
         emote_list_free(&p->l);
         p->l = l;
         p->state = 2;
+        p->used = ++S.set_tick;
         memset(&l, 0, sizeof l);
         S.st.sets_loaded++;
     }
@@ -581,23 +648,43 @@ void sw_seen(const char *uid)
 {
     if (!uid || !*uid) return;
     char set[48] = "";
-    int load = 0;
+    int load = 0, loaded = 0;
     pthread_mutex_lock(&S_lock);
     const char *s = S.personal ? map_get(&S.u_set, uid) : NULL;
     if (s) {
         snprintf(set, sizeof set, "%s", s);
         PSet *p = map_get(&S.sets, set);
         if (!p && valid_set_id(set)) {
-            p = calloc(1, sizeof *p);
-            if (p) {
-                p->state = 1;
-                map_put(&S.sets, set, p);
-                load = 1;
+            /* the set went (SETS_MAX) while emotes.c still holds this chatter's table: the emotes show, no new load */
+            pthread_mutex_unlock(&S_lock);
+            int known = emotes_personal_known(uid);
+            pthread_mutex_lock(&S_lock);
+            p = map_get(&S.sets, set);
+            if (!p && !known && S.personal) {
+                sets_make_room();
+                p = calloc(1, sizeof *p);
+                if (p) {
+                    p->state = 1;
+                    map_put(&S.sets, set, p);
+                    load = 1;
+                }
             }
         }
+        if (p && p->state == 2) p->used = ++S.set_tick;
+        loaded = p && p->state == 2 && p->l.n;
     }
     pthread_mutex_unlock(&S_lock);
     if (load) load_set_async(set);
+    /* loaded, but emotes.c dropped the chatter's table (PERSONAL_MAX): applied again */
+    if (loaded && !emotes_personal_known(uid)) {
+        EmoteList copy = { 0 };
+        pthread_mutex_lock(&S_lock);
+        PSet *p = map_get(&S.sets, set);
+        for (int i = 0; p && p->state == 2 && i < p->l.n; i++) list_append(&copy, &p->l.v[i]);
+        pthread_mutex_unlock(&S_lock);
+        if (copy.n) emotes_personal_set(uid, &copy);
+        emote_list_free(&copy);
+    }
 }
 
 /* ---- 7TV messages -------------------------------------------------------------------------------------------- */
@@ -659,6 +746,7 @@ static void on_entitlement(const Sj *obj, int created)
     EmoteList copy = { 0 };
     pthread_mutex_lock(&S_lock);
     if (created) {
+        if (m->n >= USERS_MAX && !map_get(m, uid)) map_evict(m, NULL, NULL, NULL);
         map_put(m, uid, dupstr(ref));
         if (set) {
             /* a set that is loaded already applies at once; else it loads when the user writes (sw_seen) */
@@ -995,12 +1083,14 @@ static int alive(unsigned gen)
     return a;
 }
 
-/* waits ms or until stopped; 1 = still running */
+/* waits ms or until stopped, or until the network comes back (netstat.h,: checked every second
+ * at most); 1 = still running */
 static int nap(unsigned gen, int ms)
 {
+    unsigned ng = netstat_gen();
     pthread_mutex_lock(&S_lock);
     long long until = mono_ms() + ms;
-    while (S.running && S.gen == gen) {
+    while (S.running && S.gen == gen && netstat_gen() == ng) {
         long long left = until - mono_ms();
         if (left <= 0) break;
         long long at = mono_ms() + (left > 1000 ? 1000 : left);
@@ -1273,7 +1363,9 @@ static void *seven_thread(void *arg)
             take_ids(gen);
             continue;
         }
+        unsigned ng = netstat_gen();
         if (!nap(gen, sw_backoff_s(attempt++) * 1000)) break;
+        if (netstat_gen() != ng) attempt = 0;     /* the network is back: the backoff starts over */
     }
     return NULL;
 }
@@ -1305,7 +1397,9 @@ static void *bttv_thread(void *arg)
             ws_close(&w);
             set_connected(1, 0);
         }
+        unsigned ng = netstat_gen();
         if (!nap(gen, sw_backoff_s(attempt++) * 1000)) break;
+        if (netstat_gen() != ng) attempt = 0;
     }
     return NULL;
 }
@@ -1490,6 +1584,7 @@ void sw_stats(SwStats *out)
 {
     pthread_mutex_lock(&S_lock);
     *out = S.st;
+    out->sets_kept = S.sets.n;
     pthread_mutex_unlock(&S_lock);
 }
 

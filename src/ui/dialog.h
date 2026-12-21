@@ -8,6 +8,7 @@
 #define SHRUG_DIALOG_H
 
 #include "types.h"
+#include "text.h"
 
 enum { DLG_CANCEL = -1 };
 
@@ -15,7 +16,8 @@ enum { DLG_CANCEL = -1 };
 typedef void (*DialogDone)(int choice, const char *text, void *ud);
 
 /* The Confirmation of settings.md 4.7: yes, then Cancel, focus on Cancel, black 70 % over everything (no platform
- * dim). destructive has no look (Android's Confirmation has no destructive colour); no NULL = dialog_cancel. */
+ * dim). destructive = 1 draws the yes button red (BTN_DANGER,; Android has no destructive
+ * colour); no NULL = dialog_cancel. */
 void dialog_confirm(const char *title, const char *text, const char *yes, const char *no, int destructive,
                     DialogDone done, void *ud);
 /* Guide/info dialog with one OK button; answers 1 for OK. */
@@ -38,13 +40,22 @@ int  dialog_open(void);           /* a dialog is on top */
 typedef void (*DialogFocus)(int index, void *ud);
 void dialog_choice_live(const char *title, const char *const *labels, int n, int selected, int side,
                         DialogFocus focus, DialogDone done, void *ud);
-/* Reset-page confirmation (settings.md 4.5): SurfaceHigh card 520 dp with the dim; Cancel first and focused, then the
- * Bold yes button; answers 1 or DLG_CANCEL. */
+/* Reset-page confirmation (settings.md 4.5): the same card as dialog_confirm (one layout for
+ * every confirmation, Cancel always right and focused) with a destructive (red) yes; answers 1 or DLG_CANCEL. */
 void dialog_ask(const char *title, const char *text, const char *yes, DialogDone done, void *ud);
 /* NumberDialog with NumberInput's default: an empty or unparsable text counts as `standard` (Save, step). */
 void dialog_number_ex(const char *title, int value, int min, int max, int step, int standard, const char *fmt,
                       DialogDone done, void *ud);
 /* dialog_text: OR into osk_layout to mask the field (PasswordVisualTransformation, pref_mqtt_password). */
 enum { DLG_TEXT_MASKED = 0x100 };
+
+/* v1 append: the look of the confirmation card for screens that draw their own dialog (devices,
+ * follow QR), so every dialog card shares one title, one body text and one radius. */
+typedef enum { DLG_TS_TITLE, DLG_TS_BODY } DlgTextKind;
+TextStyle dialog_style(DlgTextKind kind);        /* title 20 sp ExtraBold, body 13 sp (both 0.5 sp tracking) */
+/* draws (draw = 1) or measures a wrapped block in that style (body: 19 sp line height); returns its height */
+float dialog_para(const char *s, DlgTextKind kind, float max_w, float x, float y, Argb c, int draw);
+float dialog_radius(void);                       /* rad(16) */
+void  dialog_card(Rectf r);                      /* the card: surfaceHigh at dialog_radius() */
 
 #endif

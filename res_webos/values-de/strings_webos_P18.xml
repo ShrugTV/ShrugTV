@@ -15,4 +15,6 @@
     <string name="webos_perr_hint_last_vod">OK: letzte Aufzeichnung ansehen · Zurück: verlassen</string>
     <string name="webos_perr_hint_back">OK oder Zurück: verlassen</string>
     <string name="webos_perr_lowered">Qualität: %1$s</string>
+    <string name="webos_quality_auto_lowered">Verbindung langsam: Qualität auf %1$s gesenkt</string>
+    <string name="webos_quality_auto_raised">Verbindung wieder stabil: Qualität %1$s</string>
 </resources>

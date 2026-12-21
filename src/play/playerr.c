@@ -47,6 +47,7 @@ PerrCause perr_classify(const char *why, int live)
     if (has(why, "restricted")) return PERR_RESTRICTED;
     if (has(why, "channel offline") || st == 404 || has(why, "http_404"))
         return live ? PERR_OFFLINE : PERR_GONE;
+    if (st == 410) return live ? PERR_OFFLINE : PERR_GONE;       /* Gone: the Windows bridge passes it on as it is */
     if (st == 0 || has(why, "no network") || has(why, "network_connection") || has(why, "connection_failed") ||
         has(why, "connection_timeout") || has(why, "timed out") || has(why, "no luna connection"))
         return PERR_NETWORK;

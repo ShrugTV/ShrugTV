@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the network status service (src/sys/netstat.c): one text per kind of
+     failure, shown on the home screen's error and as a toast when the network goes. All 12 languages since 3.6.0
+. -->
+<resources>
+    <string name="webos_net_offline">No internet connection</string>
+    <string name="webos_net_dns">Name lookup failed (DNS) – check the network</string>
+    <string name="webos_net_timeout">Twitch is not answering (timeout)</string>
+    <string name="webos_net_unstable">The connection keeps breaking off</string>
+    <string name="webos_net_tls">Secure connection failed – check the date and time</string>
+    <string name="webos_net_server">Twitch has a problem (server error)</string>
+</resources>

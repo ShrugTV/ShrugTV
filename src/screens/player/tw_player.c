@@ -3,6 +3,9 @@
  * (StreamZapper.kt), the six lists of the channel switcher (SwitcherLists.kt), the user lookup of the info corner and
  * the quality list of the master playlist (PlaybackUrlResolver.qualitiesFromMaster). Worker threads only (jobs.h);
  * everything that needs main-thread state (prefs, live history, favourites) is copied into a TwpCtx first.
+ * Signed out Helix answers every request with 401 (no user token): the top, language and category
+ * lists and the channel lookups then ask GQL like the browse page (tw_browse.c), the followed and recently watched
+ * lists are not asked at all (no GQL way in the app; the switcher leaves them out, pl_switcher.c).
  */
 #include "player_int.h"
 
@@ -14,6 +17,7 @@
 #include "sj.h"
 #include "store.h"
 #include "tapi.h"
+#include "tw_browse.h"
 #include "twitch.h"
 
 #include <stdio.h>
@@ -63,6 +67,11 @@ static void game_of(const TwpCtx *c, char *gid, size_t n)
     if (gid[0] && strcmp(gid, "0")) return;
     gid[0] = 0;
     if (!c->login[0] && !c->user_id[0]) return;
+    if (!acc_signed_in()) {
+        Item st;
+        if (twb_gql_channel(c->user_id, c->login, NULL, &st) > 0) snprintf(gid, n, "%s", st.game_id);
+        return;
+    }
     char q[160];
     if (c->user_id[0]) snprintf(q, sizeof q, "streams?user_id=%s", c->user_id);
     else snprintf(q, sizeof q, "streams?user_login=%s", c->login);
@@ -99,10 +108,36 @@ static int history(const TwpCtx *c, RowType row, ItemList *out)
     return streams(q, row, out);
 }
 
+/* signed out: the GQL directory in viewer order (30 streams), rows set to the asked one */
+static int gql_row(const char *game_id, const char *lang, RowType row, ItemList *out)
+{
+    int r = twb_streams_sorted(game_id, lang, TWB_SORT_VIEWERS, "", out);
+    for (int i = 0; i < out->n; i++) out->v[i].row = row;
+    out->cursor[0] = 0;
+    return r;
+}
+
+static int row_signed_out(const TwpCtx *c, ItemList *out)
+{
+    char gid[24];
+    switch (c->row) {
+    case ROW_TOP_STREAMS: return gql_row(NULL, NULL, ROW_TOP_STREAMS, out);
+    case ROW_LANGUAGE_STREAMS: return gql_row(NULL, c->lang, ROW_LANGUAGE_STREAMS, out);
+    case ROW_CATEGORY:
+    case ROW_CATEGORY_LANG:
+        game_of(c, gid, sizeof gid);
+        if (!gid[0]) return -1;
+        return gql_row(gid, c->row == ROW_CATEGORY_LANG ? c->lang : NULL, c->row, out);
+    default:
+        return -1;   /* followed, recently watched: need the user token */
+    }
+}
+
 int twp_row(const TwpCtx *c, ItemList *out)
 {
     char q[256], gid[24];
     TapiOpts o = opts();
+    if (!acc_signed_in()) return row_signed_out(c, out);
     switch (c->row) {
     case ROW_FOLLOWED_LIVE: {
         int r = tw_followed_live(&o, out);
@@ -146,7 +181,7 @@ int twp_switcher_list(int list, const TwpCtx *c, ItemList *out)
         sort_viewers(out);
         /* followed: favourites first while the pref is on, as in the zapping row and on Home */
         if (list == 0 && pref_bool(PREF_pref_favorites_in_front_of_followed)) tw_favourites_front(out);
-        if (out->n) {
+        if (out->n && acc_signed_in()) {   /* GQL's items come with their avatars */
             TapiOpts o = opts();
             tapi_users_fill(&o, out);   /* avatars of the info row */
         }
@@ -156,6 +191,16 @@ int twp_switcher_list(int list, const TwpCtx *c, ItemList *out)
 
 int twp_user(Item *it)
 {
+    if (!acc_signed_in()) {
+        Item t;
+        if (twb_gql_channel(it->user_id, it->login, &t, NULL) < 0) return -1;
+        if (!it->user_id[0]) snprintf(it->user_id, sizeof it->user_id, "%s", t.user_id);
+        if (!it->login[0]) snprintf(it->login, sizeof it->login, "%s", t.login);
+        if (t.name[0] && (!it->name[0] || !SDL_strcasecmp(it->name, it->login)))
+            snprintf(it->name, sizeof it->name, "%s", t.name);
+        if (!it->avatar[0]) snprintf(it->avatar, sizeof it->avatar, "%s", t.avatar);
+        return 0;
+    }
     TapiOpts o = opts();
     Sj *root = NULL;
     char q[160];
@@ -182,6 +227,7 @@ int twp_user(Item *it)
  * of an item that came without them (a link, the hub's watch, a channel by its id). */
 int twp_stream(const Item *it, Item *out)
 {
+    if (!acc_signed_in()) return twb_gql_channel(it->user_id, it->login, NULL, out) > 0 ? 0 : -1;
     char q[160];
     if (it->user_id[0]) snprintf(q, sizeof q, "streams?user_id=%s", it->user_id);
     else if (it->login[0]) snprintf(q, sizeof q, "streams?user_login=%s", it->login);
@@ -270,6 +316,7 @@ int twp_master_qualities(const char *login, PlQuality *out, int max)
 
 int twp_last_archive(const Item *channel, Item *out)
 {
+    if (!acc_signed_in()) return 1;   /* helix/videos needs the user token: no offer */
     Item ch = *channel;
     if (!ch.user_id[0] && twp_user(&ch) != 0) return -1;
     if (!ch.user_id[0]) return -1;

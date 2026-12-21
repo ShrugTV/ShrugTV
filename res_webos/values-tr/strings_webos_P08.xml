@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_accent_source">Vurgu kaynağı</string>
+    <string name="design_from_stream">Yayından</string>
+    <string name="design_accent_source_summary">Yayından: ana düğme, başlangıç ve kanal sayfasındaki düğmelerin odak çerçevesi ve ilerleme çubuğu yayının görselinden bir renk alır.</string>
+    <string name="design_tint">Renklendirilmiş griler</string>
+    <string name="design_tint_summary">Arka plan, yüzeyler ve ikincil metin hafifçe vurgu rengine kayar.</string>
+    <string name="design_placeholder_art">Renkli yer tutucular</string>
+    <string name="design_placeholder_art_summary">Henüz görseli olmayan kartlar gri bir alan yerine kanal ya da kategori adından koyu bir renk geçişi gösterir.</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string-array name="display_accent_source">
+        <item>@string/theme_from_skin</item>
+        <item>@string/design_from_stream</item>
+    </string-array>
+</resources>

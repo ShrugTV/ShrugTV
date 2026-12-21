@@ -75,4 +75,10 @@ int  custom_skin_import(const char *text, char *name_out, size_t n);   /* 0 ok, 
 int  custom_value_valid(const char *key, const char *value);           /* CustomSkins.valid */
 /* custom_skin_save(base_id, ...): base_id NULL or "" = the base of the design in effect (as Android). */
 
+/* v1 append: with pref_tint_neutrals the greys lean 4 % (Oklab a/b, same lightness) towards the
+ * accent's hue when the theme loads. theme_stream_tint(c) lets surfaces and muted text follow a stream accent instead
+ * (0 = back to the skin's); it bumps theme_gen once per change, without EV_THEME. */
+void theme_stream_tint(Argb c);
+Argb theme_tint_one(Argb grey, Argb toward);
+
 #endif

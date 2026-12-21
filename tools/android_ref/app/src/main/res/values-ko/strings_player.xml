@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_player.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="player_mini_ask">미니 플레이어에서 계속 볼까요?</string>
+    <string name="player_mini_ask_keys">OK: 미니 플레이어 · 뒤로: 나가기</string>
+    <string name="player_mini_full">전체 화면</string>
+    <string name="player_mini_close">닫기</string>
+    <string name="colorkey_favorite_added">즐겨찾기에 추가했어요</string>
+    <string name="colorkey_favorite_removed">즐겨찾기에서 삭제했어요</string>
+</resources>

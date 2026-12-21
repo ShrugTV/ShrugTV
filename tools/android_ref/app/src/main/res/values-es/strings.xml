@@ -195,6 +195,9 @@
     <string name="companion_devices_hint">Estos móviles y ordenadores se conectan sin código. OK sobre un dispositivo y OK otra vez lo elimina; después necesitará de nuevo el código QR o el PIN.</string>
     <string name="companion_devices_empty">Aún no hay dispositivos recordados. Conecta uno con \"Conectar un móvil\".</string>
     <string name="companion_devices_seen">Último uso %1$s · emparejado %2$s</string>
+    <string name="companion_devices_last_used">Último uso %1$s</string>
+    <string name="companion_devices_paired">Emparejado %1$s</string>
+    <string name="companion_devices_just_now">justo ahora</string>
     <string name="companion_devices_confirm">Pulsa OK otra vez para eliminar este dispositivo</string>
     <string name="settings_chat_look_category">Aspecto</string>
     <string name="settings_chat_look_tip">Hace el chat más fácil de leer desde el sofá (como la extensión de navegador 7TV): colores de nombre (como los eligió el usuario, ajustados para leerse bien, o todos en el color de acento), fondos de fila alternos, una línea fina entre mensajes, espaciado compacto para ver más mensajes en pantalla e insignias activadas o no. Los cambios se aplican al próximo canal que abras.</string>
@@ -379,6 +382,7 @@
     <string name="player_press_back_again">Pulsa ATRÁS una vez más para salir de la emisión</string>
     <string name="player_audio_only_hint">Solo audio · OK devuelve la imagen · el chat sigue activo</string>
     <string name="player_rest_hint">En pausa · pulsa cualquier tecla para continuar</string>
+    <string name="player_pause_no_recording">Aquí no se puede pausar: esta emisión no tiene grabación</string>
     <string name="player_btn_prev_category">Categoría anterior</string>
     <string name="player_btn_next_category">Categoría siguiente</string>
     <string name="player_panel_speed">Velocidad</string>
@@ -445,6 +449,9 @@
     <string name="settings_player_vod_next_summary">Cuando termina una grabación, empieza la siguiente del canal tras una cuenta atrás</string>
     <string name="settings_recordings_tip" formatted="false">Al terminar una grabación, la siguiente del mismo canal empieza a los 15 segundos: la emisión siguiente más reciente y, tras la más reciente, la anterior. Se omiten las grabaciones vistas al 90 %. OK la inicia al instante, Atrás se queda. Mientras corre la cuenta atrás, la siguiente grabación ya se está cargando.</string>
     <string name="companion_qr_steps">1. El móvil en la misma red Wi-Fi. 2. Escanea el código con la cámara. O abre esta dirección en el navegador de un móvil u ordenador e introduce el PIN:</string>
+    <string name="companion_pair_step_1">El móvil en la misma red Wi-Fi</string>
+    <string name="companion_pair_step_2">Escanea el código con la cámara</string>
+    <string name="companion_pair_step_3">O abre esta dirección en un navegador e introduce el PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Válido 2 minutos y para un solo móvil. Atrás cierra.</string>
     <string name="companion_no_network">Sin red: conecta el TV a Wi-Fi o Ethernet y activa \"Móvil como acompañante\" en los ajustes.</string>
@@ -626,6 +633,8 @@
     <string name="cat_events">Eventos y mensajes</string>
     <string name="settings_show_advanced">Mostrar ajustes avanzados</string>
     <string name="settings_show_advanced_summary">Muestra los ajustes que rara vez hacen falta (tiempos, detalles de 7TV, topics MQTT, aspecto de las notificaciones) y la página \"Avanzado\". Ocultarlos no desactiva nada.</string>
+    <string name="settings_verbose_log">Registro detallado</string>
+    <string name="settings_verbose_log_summary">Escribe en el registro páginas, teclas, cambios del reproductor y eventos de ventana y de red para buscar fallos. Nunca tokens, contraseñas ni lo que escribes. El registro crece más rápido mientras está activado.</string>
     <string name="settings_home_tip" formatted="false">Inicio reúne lo que ves primero: arranque, filas, qué ocultar, actualización y tamaño de tarjetas; la vista previa de la derecha muestra tarjetas y pantalla de inicio. Las grabaciones vistas al 90 % se atenúan u ocultan. La tecla de menú (≡) abre el menú de una tarjeta, canal o clip, como mantener OK; en otros sitios cambia la vista o abre «Más» en el reproductor.</string>
     <string name="settings_quality_tip">La calidad predeterminada para directos y grabaciones (VOD), la baja latencia y el ajuste de la tasa de fotogramas. En el reproductor, el botón Calidad la cambia para el stream que estás viendo.</string>
     <string name="settings_live_tip">Qué hace el reproductor con un directo: el botón Volver al directo, retroceder en el directo, reiniciar por sí solo un stream atascado, el botón de repetir y qué ocurre cuando termina un stream o empieza un raid.</string>
@@ -837,7 +846,11 @@
     <string name="stats_grid_less">menos</string>
     <string name="stats_grid_more">más</string>
     <string name="stats_mag_time">Tiempo frente al TV</string>
-    <string name="stats_mag_films">Unas %1$d películas</string>
+    <plurals name="stats_mag_films">
+        <item quantity="one">Más o menos %1$d película</item>
+        <item quantity="many">Unas %1$d películas</item>
+        <item quantity="other">Unas %1$d películas</item>
+    </plurals>
     <string name="stats_mag_channel">Tu canal</string>
     <string name="stats_mag_share">%1$d %% de tu tiempo</string>
     <string name="stats_mag_hour">Tu hora</string>

@@ -449,10 +449,12 @@ static int g_as_bool(const Sj *v)
 
 static int starts(const char *s, const char *p) { return !strncmp(s, p, strlen(p)); }
 
-/* SettingsApi.inBackup */
+/* SettingsApi.inBackup, plus the device rows (pref_win_): a setting of this one device, like the
+ * Windows interface size, is not carried to another device by a backup (gen_prefs.py: PF_NOBACKUP) */
 static int in_backup(const char *k)
 {
-    return !starts(k, "pref_mqtt_") && !starts(k, "pref_companion_") && strcmp(k, "pref_mqtt_password");
+    return !starts(k, "pref_mqtt_") && !starts(k, "pref_companion_") && !starts(k, "pref_win_") &&
+           strcmp(k, "pref_mqtt_password");
 }
 
 /* SettingsApi.guarded, plus the two proxy keys: they decide which server gets the playlist request with its token
@@ -628,7 +630,11 @@ static const char *info_of(const char *k, char *buf, size_t n)
     if (!strcmp(k, "pref_version_code")) { snprintf(buf, n, "%d", SHRUG_VERSION_CODE); return buf; }
 #endif
     if (!strcmp(k, "pref_user_id")) { char h[16]; snprintf(buf, n, "%s", sm_hashed_user_id(h)); return buf; }
+#ifdef SHRUG_WINDOWS
+    if (!strcmp(k, "pref_buildType")) return "release";       /* the shipped Windows app */
+#else
     if (!strcmp(k, "pref_buildType")) return app_is_tv() ? "release" : "debug";
+#endif
     if (!strcmp(k, "pref_mqtt_status")) return sapi_mqtt_status ? sapi_mqtt_status(buf, n) : "off";   /* MqttBridge.status */
     return NULL;
 }
@@ -822,6 +828,8 @@ int sapi_tree(const char *lang, JsonW *w)
     jw_obj(w);
     for (int i = 0; i < n; i++) {
         const SetNode *e = sm_node(i);
+        /* a switch of another device's page is not there (pref_win_zap_warm outside the Windows app) */
+        if (e->key && starts(e->key, "pref_win_") && sm_device() != SD_WINDOWS) continue;
         if (e->kind == SN_SWITCH && !(e->flags & SNF_EDITION))
             jw_kbool(w, e->key, safe_bool(e->key, !strcmp(def_of(e), "true")));
     }

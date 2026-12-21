@@ -69,7 +69,11 @@ static void fill(Dbg *d)
 #endif
     char uid[16];
     add(d, 0, "User ID: %s", sm_hashed_user_id(uid));
+#ifdef SHRUG_WINDOWS
+    add(d, 0, "Build type: %s", "RELEASE (Windows)");     /* */
+#else
     add(d, 0, "Build type: %s", app_is_tv() ? "RELEASE" : "DEBUG");
+#endif
 #ifdef SHRUG_BUILD_TIME
     add(d, 0, "Build time: %s", SHRUG_BUILD_TIME);
 #else

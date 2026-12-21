@@ -16,6 +16,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "log_stub.h"   /* the area log as no-ops */
 
 /* ---- fakes of the kernel around scr.c ---- */
 static Uint32 fake_now = 1234;

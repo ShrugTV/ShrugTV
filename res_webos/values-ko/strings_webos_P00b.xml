@@ -3,4 +3,15 @@
 <resources>
     <!-- nav_go() for a route no package registered yet (notported.c); %1$s = route name -->
     <string name="webos_not_ported_yet">아직 이식되지 않음: %1$s</string>
+    <!-- key legend on the PC (keyhints.c, keyboard profile): the Enter key cap, the F1 chip's action -->
+    <string name="webos_keyhint_enter">Enter</string>
+    <string name="webos_keyhint_menu">메뉴</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_keyhint_ok">OK</string>
+    <string name="webos_keyhint_watch">시청</string>
+    <string name="webos_keyhint_open">열기</string>
+    <string name="webos_keyhint_hold_menu">길게: 메뉴</string>
+    <string name="webos_keyhint_favorite">즐겨찾기</string>
+    <string name="webos_keyhint_search">검색</string>
+    <string name="webos_keyhint_settings">설정</string>
 </resources>

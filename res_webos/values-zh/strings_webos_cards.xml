@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_card_join">加入</string>
+    <string name="webos_card_stay">留下</string>
+    <string name="webos_card_lower">以 %1$s 播放</string>
+    <string name="webos_card_last_vod">最近的录像</string>
+    <string name="webos_card_leave">退出</string>
+    <string name="webos_card_switch">立即切换</string>
+</resources>

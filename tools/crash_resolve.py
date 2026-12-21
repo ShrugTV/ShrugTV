@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 r"""Turns a ShrugTV crash file (last_crash.txt, src/services/crash.c) into function names.
 
-  python tools/crash_resolve.py <last_crash.txt>             a local copy
+  python tools/crash_resolve.py <last_crash.txt>             a local copy (the newest record)
+      --all                 every record of the file, oldest first (the file collects records since)
   python tools/crash_resolve.py --host root@<tv>           reads the TV's file over ssh (read only)
   python tools/crash_resolve.py <file> --host <tv>          a local copy; the TV only for its map or libraries
       --sym <file.sym>      a symbol map of your choice instead of the one the Build line names
@@ -20,6 +21,13 @@ binary is linked ET_EXEC, not PIE), "shrugtv(+0x..)" an offset from the load bas
 which. Library frames "libx.so(+0x..)" are offsets from the library's load base; pc and lr of the Registers line are
 turned into module+offset through the Maps lines. A library on the TV keeps only its exported symbols, so a static
 function shows as "after <export>+0x.. (past its end: a function without a symbol)".
+
+Records: every record starts with "Time:"; "Signal ..." (TV, Android), "Exception ..."
+(Windows) or "Freeze: ..." (the watchdog, src/services/crashwatch.c) opens its stack. "Scan:" lists stack words that
+point into the app's code: candidates, not a proven call chain (an old return address stays on the stack), each named
+like a return address. A bare "?[0x..]" frame (Android, Windows without a module) goes through the Maps lines. On
+Windows the Maps lines are the modules ("base-end r-xp 00000000 00:00 0 shrugtv.exe"): frames come out as
+module+RVA; names need the build's shrugtv.pdb (a debugger), this tool has no PDB reader.
 
 Map format (text): "# shrugtv symbols version=<v> build=<b> type=EXEC|DYN sha256=<stripped binary>
 loads=<file offset>:<vaddr>:<size>,..." (the PT_LOAD segments, hex: a Maps line gives a file offset), then one
@@ -246,12 +254,32 @@ FRAME = re.compile(r'^(?P<mod>[^\s(\[]+)(?:\((?P<sym>[^)+]*)(?:\+(?P<off>0x[0-9a
 MAPLINE = re.compile(r'^([0-9a-f]+)-([0-9a-f]+)\s+(\S+)\s+([0-9a-f]+)\s+\S+\s+\d+\s*(.*)$')
 
 
+def split_records(text):
+    """The records of a crash file, oldest first; each starts with its "Time:" line (an old file has one)."""
+    recs, cur = [], []
+    for line in text.splitlines():
+        if line.startswith('Time:') and any(l.strip() for l in cur):
+            recs.append('\n'.join(cur) + '\n')
+            cur = []
+        if cur or line.strip():
+            cur.append(line)
+    if any(l.strip() for l in cur):
+        recs.append('\n'.join(cur) + '\n')
+    return recs
+
+
 def parse_crash(text):
-    c = {'head': {}, 'frames': [], 'regs': {}, 'maps': [], 'fault': None, 'signal': None}
+    """One record: the newest one of the text."""
+    recs = split_records(text)
+    text = recs[-1] if recs else ''
+    c = {'head': {}, 'frames': [], 'regs': {}, 'maps': [], 'fault': None, 'signal': None, 'scan': [], 'ended': None}
     section = 'head'
     for line in text.splitlines():
         s = line.strip()
         if not s:
+            continue
+        if s.startswith('Freeze ended after '):
+            c['ended'] = s
             continue
         if s == 'Maps:':
             section = 'maps'
@@ -262,12 +290,17 @@ def parse_crash(text):
                 c['maps'].append((int(m.group(1), 16), int(m.group(2), 16), m.group(3), int(m.group(4), 16),
                                   m.group(5).strip()))
             continue
-        if s.startswith('Signal '):
+        if s.startswith(('Signal ', 'Exception ', 'Freeze:')):
             c['signal'] = s
             section = 'stack'
             continue
+        if s.startswith('Scan:'):
+            c['scan'] = [int(x, 16) for x in s[5:].split() if x.startswith('0x')]
+            continue
         if s.startswith('Fault address:'):
-            c['fault'] = int(s.split(':', 1)[1], 16)
+            f = s.split(':', 1)[1].split()                 # Windows adds "(read)", "(write)" or "(execute)"
+            c['fault'] = int(f[0], 16)
+            c['access'] = ' '.join(f[1:])
             continue
         if s.startswith('Registers:'):
             for kv in s[len('Registers:'):].split():
@@ -306,6 +339,10 @@ class Resolver:
 
     def is_binary(self, path):
         return os.path.basename(path) == BINARY
+
+    def thumb_mask(self):
+        """ARM 32 bit (a cpsr register) sets bit 0 for Thumb code; x86-64 and AArch64 addresses are taken as they are."""
+        return ~1 if 'cpsr' in self.c['regs'] else ~0
 
     def lib(self, path):
         if path not in self.libs:
@@ -358,8 +395,12 @@ class Resolver:
     def frame(self, f, ret=True):
         """ret: the frame is a return address (every frame of backtrace() but the signal trampoline and the
         interrupted instruction right after it)."""
+        if f['mod'] == '?' and f['abs'] is not None:
+            return self.address(f['abs'] & self.thumb_mask(), ret)
         if self.is_binary(f['mod']):
             return self.name_binary(self.binary_addr(f['off'], f['abs']), ret)
+        if f['off'] is not None and f['mod'].lower().endswith(('.exe', '.dll')):
+            return '%s(+0x%x) (PE module: names come from its .pdb in a debugger)' % (f['mod'], f['off'])
         if f['off'] is not None and not f['sym']:
             named = self.name_lib(f['mod'], self.lib_offset(f['mod'], f['off']), ret)
             return named or 'library offset 0x%x (no copy of the library: --libs or --lib-dir)' % f['off']
@@ -391,6 +432,8 @@ class Resolver:
         if self.is_binary(path):
             typ = (self.map.meta.get('type') if self.map else None) or 'EXEC'
             return '%s %s' % (BINARY, self.name_binary(addr if typ == 'EXEC' else self.binary_addr(None, addr), ret))
+        if path.lower().endswith(('.exe', '.dll')):     # Windows: the offset is the RVA
+            return '%s(+0x%x) (PE module: names come from its .pdb in a debugger)' % (os.path.basename(path), off)
         named = self.name_lib(path, off, ret)
         return '%s(+0x%x) %s' % (os.path.basename(path), off,
                                  named or '(no copy of the library: --libs or --lib-dir)')
@@ -402,7 +445,8 @@ class Resolver:
         out.append(self.c['signal'] or 'no Signal line')
         if self.c['fault'] is not None:
             f = self.c['fault']
-            out.append('Fault address 0x%08x%s' % (f, ' (NULL pointer + 0x%x)' % f if f < 0x1000 else ''))
+            out.append('Fault address 0x%08x%s%s' % (f, ' (NULL pointer + 0x%x)' % f if f < 0x1000 else '',
+                                                    ' ' + self.c['access'] if self.c.get('access') else ''))
         out.append('Stack:')
         frames = self.c['frames']
         tramp = [self.trampoline(fr) for fr in frames]
@@ -410,13 +454,19 @@ class Resolver:
             ret = not tramp[i] and not (i and tramp[i - 1])     # after the trampoline: the faulting instruction
             out.append('  #%d %s\n       -> %s' % (i, fr['line'], self.frame(fr, ret)))
         regs = self.c['regs']
-        for r in ('pc', 'lr'):
+        for r in ('pc', 'lr', 'rip'):
             if r in regs:
-                a = regs[r] & ~1
+                a = regs[r] & self.thumb_mask()
                 note = ' (return address, looked up at -1; Thumb bit cleared)' if r == 'lr' else ''
                 out.append('%s 0x%08x -> %s%s' % (r, regs[r], self.address(a, r == 'lr'), note))
-        if regs:
-            out.append('r0 0x%08x' % regs.get('r0', 0))
+        if 'r0' in regs:
+            out.append('r0 0x%08x' % regs['r0'])
+        if self.c['scan']:
+            out.append('Scan (stack words into the app\'s code: candidates, not a proven call chain):')
+            for a in self.c['scan']:
+                out.append('  0x%08x -> %s' % (a, self.address(a & self.thumb_mask(), True)))
+        if self.c['ended']:
+            out.append(self.c['ended'] + ' (the app came back)')
         if not self.map:
             if 'Build' not in h:
                 out.append('note: no Build line - a crash from a build before; frames of the '
@@ -518,6 +568,7 @@ def main(argv=None):
     ap.add_argument('--sym')
     ap.add_argument('--libs', action='store_true')
     ap.add_argument('--lib-dir')
+    ap.add_argument('--all', action='store_true')
     a = ap.parse_args(argv)
     if a.file:
         with open(a.file, encoding='utf-8', errors='replace') as f:
@@ -526,21 +577,25 @@ def main(argv=None):
         text = ssh_cat(a.host, TV_CRASH).decode('utf-8', 'replace')
     else:
         ap.error('a crash file or --host')
-    crash = parse_crash(text)
-    version, build = crash['head'].get('Version'), crash['head'].get('Build')
-    path = a.sym or find_map(version, build)
-    if not path and a.host and version and build:
-        path = tv_map(a.host, version, build)
-    symmap = None
-    if path:
-        with open(path, encoding='utf-8') as f:
-            symmap = SymMap.parse(f.read())
+    recs = split_records(text) or ['']
     loader = dir_lib_loader(a.lib_dir) if a.lib_dir else tv_lib_loader(a.host) if a.host and a.libs else None
-    r = Resolver(crash, symmap, loader)
-    r.tv_tried = bool(a.host)
-    print(r.report())
-    if path:
-        print('symbol map:', path)
+    for i, rec in enumerate(recs if a.all else recs[-1:]):
+        if a.all:
+            print('%s== record %d of %d' % ('\n' if i else '', i + 1, len(recs)))
+        crash = parse_crash(rec)
+        version, build = crash['head'].get('Version'), crash['head'].get('Build')
+        path = a.sym or find_map(version, build)
+        if not path and a.host and version and build:
+            path = tv_map(a.host, version, build)
+        symmap = None
+        if path:
+            with open(path, encoding='utf-8') as f:
+                symmap = SymMap.parse(f.read())
+        r = Resolver(crash, symmap, loader)
+        r.tv_tried = bool(a.host)
+        print(r.report())
+        if path:
+            print('symbol map:', path)
 
 
 if __name__ == '__main__':

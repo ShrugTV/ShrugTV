@@ -19,8 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define X0 80.0f
-#define RIGHT 1840.0f
+#define X0 160.0f                     /* Android 40 dp; 160 px make room for home's icon rail */
+#define RIGHT (SCREEN_W - 80.0f)      /* 1840 on the TV */
 #define TOP 44.0f
 #define SIDE_Y 148.0f
 #define SIDE_W 380.0f
@@ -275,9 +275,11 @@ static void draw_station(ClipsPage *P, int i, float y)
     FocusLook f = focus_fx(fid(P, 't', i), FX_LIB_BUTTON, focused, 0);
     focus_hit_rect(fid(P, 't', i), r, focused);   /* no ring: pointer hits (#476) */
     gfx_push_scale(r.x + r.w / 2, r.y + r.h / 2, f.scale);
+    /* chosen but not focused: accent text and a slim accent bar at the start, no light fill (buttons B,
+     * H13); focused: the white fill */
     if (focused) gfx_rrect(r, rad(10), 0xFFFFFFFFu);
-    else if (chosen) gfx_rrect(r, rad(10), 0x29FFFFFFu);
-    Argb fg = focused ? 0xFF000000u : 0xFFFFFFFFu;
+    else if (chosen) gfx_rrect(rectf(r.x, r.y + dp(9), dp(3), r.h - dp(18)), dp(1.5f), T.c.accentLight);
+    Argb fg = focused ? 0xFF000000u : chosen ? T.c.accentLight : 0xFFFFFFFFu;
     char num[8], cnt[16];
     snprintf(num, sizeof num, "%02d", i + 1);
     snprintf(cnt, sizeof cnt, "%d", st->n);
@@ -335,20 +337,17 @@ static void tv_draw(ClipsPage *P)
     /* top row */
     HItem h[HEAD_MAX];
     int nh = head_items(P, h);
-    TextStyle big = text_style(16, FW_EXTRABOLD);
-    float ty = TOP + (CU_BTN_H - text_line_height(&big)) / 2;
-    float x = X0;
-    text_draw("CLIP", &big, NULL, x, ty, 0xFFFFFFFFu);
-    x += ceilf(text_measure("CLIP", &big, NULL).w) + dp(10);
-    text_draw("TV", &big, NULL, x, ty, T.c.accentLight);
-    x += ceilf(text_measure("TV", &big, NULL).w) + dp(10);
-    if (s && s->n > 0) {
-        long secs = 0;
-        for (int i = 0; i < s->n; i++) secs += cp_shown(P, st_item(P, s, i))->duration_s;
-        char len[96];
-        TRF(len, sizeof len, S_clips_tv_length, TA_D(s->n), TA_D((secs + 59) / 60));
-        TextStyle ls = text_style(10, FW_REGULAR);
-        text_draw(len, &ls, NULL, x + dp(10), TOP + (CU_BTN_H - text_line_height(&ls)) / 2, 0xCCFFFFFFu);
+    {   /* the title block of every layout (cu_title_draw, H12): the layout's name and length */
+        char len[96] = "";
+        if (s && s->n > 0) {
+            long secs = 0;
+            for (int i = 0; i < s->n; i++) secs += cp_shown(P, st_item(P, s, i))->duration_s;
+            TRF(len, sizeof len, S_clips_tv_length, TA_D(s->n), TA_D((secs + 59) / 60));
+        }
+        const char *name = tr_arr(A_display_clips_layout, CL_TV);
+        float room = (nh > 0 ? h[0].x : RIGHT) - dp(16) - X0;
+        if (len[0] && cu_title_width(name ? name : "Clip TV", len) > room) len[0] = 0;
+        cu_title_draw(name ? name : "Clip TV", len, X0, TOP, CU_BTN_H, 1);
     }
 
     /* the stations */

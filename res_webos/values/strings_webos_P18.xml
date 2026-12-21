@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- webOS-only strings of P18 (media engine): the cause of a playback failure on the error card and the action OK
-     takes for it (src/play/playerr.c). Languages other than English and German fall back to
-     English. -->
+     takes for it (src/play/playerr.c), and the quality notes after repeated stalls (pl_over.c,
+). All 12 languages since 3.6.0. -->
 <resources>
     <string name="webos_perr_network">There is no internet connection. Check the network, then try again.</string>
     <string name="webos_perr_refused">Twitch did not allow playback right now.</string>
@@ -19,4 +19,8 @@
     <string name="webos_perr_hint_back">OK or Back: leave</string>
     <!-- HUD after the lower quality was chosen on the error card; %1$s = e.g. 480p -->
     <string name="webos_perr_lowered">Quality: %1$s</string>
+    <!-- HUD when the start path lowered the live quality after repeated stalls, and when it went back up after a
+         calm time; %1$s = e.g. 720p -->
+    <string name="webos_quality_auto_lowered">Slow connection: quality lowered to %1$s</string>
+    <string name="webos_quality_auto_raised">Connection stable again: quality %1$s</string>
 </resources>

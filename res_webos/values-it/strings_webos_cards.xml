@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_card_join">Unisciti</string>
+    <string name="webos_card_stay">Resta</string>
+    <string name="webos_card_lower">Riproduci in %1$s</string>
+    <string name="webos_card_last_vod">Ultima registrazione</string>
+    <string name="webos_card_leave">Esci</string>
+    <string name="webos_card_switch">Cambia ora</string>
+</resources>

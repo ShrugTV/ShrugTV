@@ -54,7 +54,8 @@ ADVANCED_KEYS = {
     'pref_companion_log', 'prefs_notification_font_size', 'pref_notification_animation',
 }
 SECRET_KEYS = {'pref_mqtt_password'}
-NO_BACKUP_PREFIXES = ('pref_mqtt_', 'pref_companion_')
+# + pref_win_: the Windows app's own device state and look (volume, interface size), never exported or imported
+NO_BACKUP_PREFIXES = ('pref_mqtt_', 'pref_companion_', 'pref_win_')
 GUARDED_PREFIXES = ('pref_companion_',)
 GUARDED_KEYS = {'pref_update_install', 'pref_mqtt_url', 'pref_mqtt_user', 'pref_mqtt_password', 'pref_mqtt_commands'}
 KEEP_KEYS = SECRET_KEYS | {'pref_app_language'}
@@ -73,7 +74,11 @@ STATE_KEYS = [
 # has no such key). Not part of the Android count.
 WEBOS_KEYS = [
     ('pref_prefetch', 'PT_BOOL', 'true', 'webOS 0.6.x: prepare streams ahead (src/play/playstart.c)'),
+    # the Windows app's volume (src/play/volume.c): device state, never exported or imported
+    ('pref_win_volume', 'PT_INT', '100', 'Windows app: the listener\'s volume 0..100 (src/play/volume.c)'),
+    ('pref_win_muted', 'PT_BOOL', 'false', 'Windows app: muted (src/play/volume.c)'),
 ]
+WEBOS_FLAGS = {'pref_prefetch': ['PF_ADVANCED'], 'pref_win_volume': ['PF_NOBACKUP'], 'pref_win_muted': ['PF_NOBACKUP']}
 
 CLASS_TYPE = {'BoolPref': 'PT_BOOL', 'StringPref': 'PT_STRING', 'IntListPref': 'PT_INTLIST', 'IntPref': 'PT_INT_TEXT'}
 # widget of settings.xml -> stored classes it may have in Prefs.kt
@@ -271,8 +276,7 @@ def build(tree, report_order=False):
         rows.append((key, CLASS_TYPE[cls], default, None, 0, 0, 0, ['PF_CODE_ONLY'], 'Prefs.kt CODE_ONLY'))
     android_n = len(rows)
     for key, t, default, src in STATE_KEYS + WEBOS_KEYS:
-        rows.append((key, t, default, None, 0, 0, 0, ['PF_CODE_ONLY'] + (['PF_ADVANCED'] if key == 'pref_prefetch'
-                                                                         else []), src))
+        rows.append((key, t, default, None, 0, 0, 0, ['PF_CODE_ONLY'] + WEBOS_FLAGS.get(key, []), src))
     seen, cnames = set(), {}
     for r in rows:
         if r[0] in seen:

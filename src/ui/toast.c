@@ -2,17 +2,20 @@
  * Glass toasts (login_misc.md 6.3, settings.md 4.8): kt/notification/ToastNotification.kt with
  * res/layout/toast_notification_card(_detailed).xml and res/drawable/notice_card.xml, drawn above every screen.
  *
- * Card for every layout: #EB16161C, 1 dp (2 px) #1FFFFFFF stroke, radius 16 dp = 32 px (fixed: not a skin token, not
- * scaled by cornerScale). Texts are TextViews: no letter spacing (tracking 0), white.
+ * Card for every layout: the note stack's glass box (ns_box: the same card in the player and outside it,
+ *; Android: #EB16161C with a 1 dp #1FFFFFFF stroke, radius 16 dp). Texts are TextViews: no letter
+ * spacing (tracking 0), white.
  *   HINT / SYSTEM  LAYOUT_PLAIN: min width 150 dp, padding 16 x 10 dp, Inter SemiBold font_sp (default 20 sp)
  *   MINIMAL        LAYOUT_LIVE_TEXT: notice_is_live with the channel name in the skin's accent
  *   DETAILED       avatar 44 dp circle, 12 dp gap, "<name> is live" Bold (max 320 dp, 1 line, ellipsis) and the
- *                  stream title 12 sp #ADADB8 (2 dp below, max 320 dp, 1 line); padding 14/18 x 12 dp
- * Position 0..6 = Gravity TOP|START ... BOTTOM|END with a 30 dp (60 px) y offset; 3 = centred and moved down 60 px;
- * anything else = 1 (top middle). HINT and SYSTEM sit bottom middle (5). No x offset at all: ToastNotification.kt
- * L127 tests `gravity and Gravity.CENTER_HORIZONTAL != 0`, and CENTER_HORIZONTAL (0x01) is a bit of LEFT (0x03) and
- * RIGHT (0x05) too, so START and END also get xOffset 0: the corner toasts sit flush with the screen edge (derived
- * from the Gravity constants, not measured on the Fire TV; login_misc.md 6.3 says x = 60, cr_P12.md 4).
+ *                  stream title 12 sp #ADADB8 (2 dp below, max 320 dp, 1 line); padding 14/18 x 12 dp; without an
+ *                  avatar address the avatar slot folds away (18 dp on both sides,: was a 44 dp
+ *                  hole)
+ * Position 0..6 = Gravity TOP|START ... BOTTOM|END, 48 dp from every edge it touches (TOAST_EDGE, the TV's safe
+ * margin); 3 = centred and moved down by the same. anything else = 1 (top middle). HINT and
+ * SYSTEM sit bottom middle (5). Android has a 30 dp y offset and no x offset at all (ToastNotification.kt L127 tests
+ * `gravity and Gravity.CENTER_HORIZONTAL != 0`, a bit of LEFT and RIGHT too), so its corner toasts stuck to the
+ * screen edge.
  *
  * Queue (login_misc-v5, decided by the author 2026-12-08: one after the other): one toast at a
  * time, each for its full duration_ms from the moment it is shown (TOAST_QUEUE_POLICY 1), so when several channels
@@ -26,11 +29,15 @@
  * Deviations: SYSTEM (Android's plain Toast.makeText for "phone connected" and hub notify) is drawn as the plain glass
  * card bottom middle for 3.5 s (login_misc-v6, the spec's recommendation); ToastSpec.tag drops a toast while one
  * with the same tag is queued or shown (Android has no tags; one toast per channel, home-38).
+ * Note stack (notestack.h): in a frame whose screen opened the stack (the player) the toast takes
+ * the next slot there instead of its position, at most NS_MAX_W wide (its texts wrap or end in an ellipsis), in the
+ * shared glass box, faded in over NS_FADE_MS. While the screen's own notes fill the stack a queued toast waits.
  */
 #include "toast.h"
 #include "app.h"
 #include "gfx.h"
 #include "img.h"
+#include "notestack.h"
 #include "strings_ids.h"
 #include "text.h"
 #include "theme.h"
@@ -47,10 +54,7 @@
 #define TOAST_LONG_MS 3500            /* Toast.LENGTH_LONG */
 #define TOAST_FADE_MS 500             /* config_longAnimTime of the system toast animation (AOSP) */
 #define TOAST_QMAX 8
-#define TOAST_EDGE 60.0f              /* 30 dp: the y offset (xOffset is 0, file head) */
-#define CARD_FILL 0xEB16161Cu
-#define CARD_STROKE 0x1FFFFFFFu
-#define CARD_RADIUS 32.0f
+#define TOAST_EDGE dp(48)             /* the margin to every edge a toast touches (file head) */
 #define TITLE_GREY 0xFFADADB8u
 
 typedef struct {
@@ -67,6 +71,8 @@ static int nq;
 static Toast cur, gone;               /* the toast on screen and the one fading out */
 static int has_cur, has_gone;
 static Uint32 gone_at;
+
+static float cap_w;                  /* the stack's width while a toast is laid out for it, 0 = none */
 
 static void cpy(char *d, size_t n, const char *s) { snprintf(d, n, "%s", s ? s : ""); }
 
@@ -175,7 +181,8 @@ int toast_tick(Uint32 now)
         gone = cur; has_gone = 1; gone_at = now; has_cur = 0;
         changed = 1;
     }
-    if (!has_cur && nq > 0) {
+    /* the player's own notes fill the stack: the toast waits (toast_draw wakes the loop once a slot is free) */
+    if (!has_cur && nq > 0 && ns_last_busy() < NS_MAX) {
         cur = queue[0];
         memmove(queue, queue + 1, sizeof queue[0] * (size_t)(nq - 1));
         nq--;
@@ -237,26 +244,29 @@ static Size live_line(const Toast *t, const TextStyle *st, float x, float y, flo
     return s;
 }
 
-static float max_text_w(void) { return SCREEN_W - dp(32); }   /* the toast window wraps up to the screen width */
+/* the toast window wraps up to the screen width; in the stack up to its width */
+static float max_text_w(void) { return cap_w > 0 ? cap_w - dp(32) : SCREEN_W - dp(32); }
+static float col_max_w(void) { return cap_w > 0 && cap_w - dp(88) < dp(320) ? cap_w - dp(88) : dp(320); }
 
 static Size card_size(const Toast *t)
 {
     Size s;
     if (t->layout == TOAST_DETAILED) {
         TextStyle a = tv_style((float)t->font_sp, FW_BOLD), b = tv_style(12, FW_REGULAR);
-        Size l1 = live_line(t, &a, 0, 0, dp(320), 0);
+        Size l1 = live_line(t, &a, 0, 0, col_max_w(), 0);
         float w2 = t->title[0] ? text_measure(t->title, &b, NULL).w : 0;
-        if (w2 > dp(320)) w2 = dp(320);
+        if (w2 > col_max_w()) w2 = col_max_w();
         float col_w = l1.w > w2 ? l1.w : w2;
         float col_h = l1.h + dp(2) + text_line_height(&b);
-        s.w = dp(14) + dp(44) + dp(12) + col_w + dp(18);
-        s.h = dp(12) + (col_h > dp(44) ? col_h : dp(44)) + dp(12);
+        float av = t->url[0] ? dp(44) : 0;               /* no avatar: the slot folds away (file head) */
+        s.w = (av > 0 ? dp(14) + av + dp(12) : dp(18)) + col_w + dp(18);
+        s.h = dp(12) + (col_h > av ? col_h : av) + dp(12);
         return s;
     }
     TextStyle st = tv_style((float)t->font_sp, FW_SEMIBOLD);
     float tw, th;
     if (t->layout == TOAST_MINIMAL) {
-        Size l = live_line(t, &st, 0, 0, 0, 0);
+        Size l = live_line(t, &st, 0, 0, cap_w > 0 ? max_text_w() : 0, 0);
         tw = l.w; th = l.h;
     } else {
         TextBox box = { max_text_w(), 0, TXT_LEFT };
@@ -273,8 +283,8 @@ static Rectf place(const Toast *t, Size s)
 {
     float x, y;
     int p = t->position;
-    if (p == 0 || p == 4) x = 0;                         /* xOffset 0 for every gravity (file head) */
-    else if (p == 2 || p == 6) x = SCREEN_W - s.w;
+    if (p == 0 || p == 4) x = TOAST_EDGE;
+    else if (p == 2 || p == 6) x = SCREEN_W - TOAST_EDGE - s.w;
     else x = (SCREEN_W - s.w) / 2;
     if (p <= 2) y = TOAST_EDGE;
     else if (p == 3) y = (SCREEN_H - s.h) / 2 + TOAST_EDGE;
@@ -286,16 +296,20 @@ static void draw_toast(const Toast *t, float alpha)
 {
     if (alpha <= 0) return;
     Size s = card_size(t);
-    Rectf r = place(t, s);
+    Rectf r;
+    if (cap_w > 0) {
+        if (!ns_place(s.w, s.h, &r)) return;     /* the stack is full: the screen's notes go first */
+    } else {
+        r = place(t, s);
+    }
     gfx_tag("toast");
     gfx_push_alpha(alpha);
-    gfx_rrect(r, CARD_RADIUS, CARD_FILL);
-    gfx_rrect_stroke(r, CARD_RADIUS, 2, CARD_STROKE);
+    ns_box(r, 1.0f);                         /* the same glass in the player's stack and outside it */
     if (t->layout == TOAST_DETAILED) {
         TextStyle a = tv_style((float)t->font_sp, FW_BOLD), b = tv_style(12, FW_REGULAR);
         float col_h = text_line_height(&a) + dp(2) + text_line_height(&b);
         float inner = s.h - dp(24);
-        float ax = r.x + dp(14), ay = r.y + dp(12) + (inner - dp(44)) / 2;
+        float ax = r.x + (t->url[0] ? dp(14) : dp(18)), ay = r.y + dp(12) + (inner - dp(44)) / 2;
         if (t->url[0]) {
             ImgReq rq;
             memset(&rq, 0, sizeof rq);
@@ -305,15 +319,15 @@ static void draw_toast(const Toast *t, float alpha)
             rq.visible = 1;
             img_draw(t->url, &rq, rectf(ax, ay, dp(44), dp(44)), 0, 1.0f);
         }
-        float cx = ax + dp(44) + dp(12), cy = r.y + dp(12) + (inner - col_h) / 2;
-        live_line(t, &a, cx, cy, dp(320), 1);
+        float cx = ax + (t->url[0] ? dp(44) + dp(12) : 0), cy = r.y + dp(12) + (inner - col_h) / 2;
+        live_line(t, &a, cx, cy, col_max_w(), 1);
         if (t->title[0]) {
-            TextBox tb = { dp(320), 1, TXT_LEFT };
+            TextBox tb = { col_max_w(), 1, TXT_LEFT };
             text_draw(t->title, &b, &tb, cx, cy + text_line_height(&a) + dp(2), TITLE_GREY);
         }
     } else {
         TextStyle st = tv_style((float)t->font_sp, FW_SEMIBOLD);
-        if (t->layout == TOAST_MINIMAL) live_line(t, &st, r.x + dp(16), r.y + dp(10), 0, 1);
+        if (t->layout == TOAST_MINIMAL) live_line(t, &st, r.x + dp(16), r.y + dp(10), cap_w > 0 ? max_text_w() : 0, 1);
         else {
             TextBox box = { max_text_w(), 0, TXT_LEFT };
             text_draw(t->text, &st, &box, r.x + dp(16), r.y + dp(10), 0xFFFFFFFFu);
@@ -326,15 +340,21 @@ static void draw_toast(const Toast *t, float alpha)
 void toast_draw(void)
 {
     Uint32 now = app_now();
+    int stack = ns_active(), busy = ns_count(), was_busy = ns_last_busy();
+    float fade = stack ? NS_FADE_MS : TOAST_FADE_MS;
+    cap_w = stack ? NS_MAX_W : 0;
     if (has_gone) {
-        float f = (float)(now - gone_at) / TOAST_FADE_MS;
+        float f = (float)(now - gone_at) / fade;
         if (f < 1) { draw_toast(&gone, 1 - f * f); app_animating(); }      /* accelerate_quad */
     }
     if (has_cur) {
-        float f = (float)(now - cur.shown_at) / TOAST_FADE_MS;
+        float f = (float)(now - cur.shown_at) / fade;
         if (f < 1) { draw_toast(&cur, 1 - (1 - f) * (1 - f)); app_animating(); }   /* decelerate_quad */
         else draw_toast(&cur, 1);
     }
+    cap_w = 0;
+    ns_frame_end(busy);
+    if (was_busy >= NS_MAX && ns_last_busy() < NS_MAX && nq > 0) app_dirty();   /* a slot is free: the queue moves */
 }
 
 #ifdef SHRUG_DESKTOP

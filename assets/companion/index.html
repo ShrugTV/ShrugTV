@@ -168,6 +168,11 @@
     <p id="log-off" class="muted" hidden data-i18n="logOff"></p>
     <div id="log-ui">
       <p class="muted log-about" data-i18n="logAbout"></p>
+      <details id="crash-box" class="crash-box" hidden>
+        <summary><span id="crash-title"></span> <span id="crash-when" class="muted"></span></summary>
+        <pre id="crash-text"></pre>
+        <button type="button" id="crash-copy" data-i18n="logCopy"></button>
+      </details>
       <div class="log-tools">
         <label for="log-search" class="sr-only" data-i18n="logSearch"></label>
         <input id="log-search" type="search" maxlength="80" autocomplete="off" data-i18n-placeholder="logSearch">

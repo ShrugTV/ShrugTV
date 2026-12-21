@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_card_join">Katıl</string>
+    <string name="webos_card_stay">Kal</string>
+    <string name="webos_card_lower">%1$s olarak oynat</string>
+    <string name="webos_card_last_vod">Son kayıt</string>
+    <string name="webos_card_leave">Çık</string>
+    <string name="webos_card_switch">Şimdi geç</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P31: crash and freeze hint. -->
+<resources>
+    <string name="webos_crash_notice">지난번에 ShrugTV가 예기치 않게 종료됐어요. 보고서는 컴패니언의 로그 탭에 있어요.</string>
+    <string name="webos_freeze_notice">지난번에 ShrugTV가 응답하지 않았어요. 보고서는 컴패니언의 로그 탭에 있어요.</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of net (English and notes in values/). Translated by Claude, review. -->
+<resources>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_net_offline">İnternet bağlantısı yok</string>
+    <string name="webos_net_dns">Ad çözümleme başarısız (DNS) – ağı kontrol et</string>
+    <string name="webos_net_timeout">Twitch yanıt vermiyor (zaman aşımı)</string>
+    <string name="webos_net_unstable">Bağlantı sürekli kopuyor</string>
+    <string name="webos_net_tls">Güvenli bağlantı kurulamadı – tarih ve saati kontrol et</string>
+    <string name="webos_net_server">Twitch\'te bir sorun var (sunucu hatası)</string>
+</resources>

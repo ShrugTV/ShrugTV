@@ -282,7 +282,7 @@ void stats_draw_magazine(const StatsView *v, Rectf a)
     st_dur(v, p->total_sec, s, sizeof s);
     int films = (int)(p->total_sec / 7200);
     char films_s[128];
-    TRF(films_s, sizeof films_s, S_stats_mag_films, TA_D(films));
+    TRP(films_s, sizeof films_s, P_stats_mag_films, films, TA_D(films));   /* "1 film", "2 films" (#649 H15) */
     char cmp[256];
     compare(v, cmp, sizeof cmp, &has, &up);
     float mid_h = st_lh(38, FW_EXTRABOLD) + (films >= 1 ? lines_h(films_s, 17, FW_BOLD, in.w, 2) : 0) +
@@ -301,10 +301,11 @@ void stats_draw_magazine(const StatsView *v, Rectf a)
     Rectf t1 = rectf(rx, a.y, tw, th), t2 = rectf(rx + tw + dp(10), a.y, rw - tw - dp(10), th);
     Rectf t3 = rectf(rx, a.y + th + dp(10), tw, a.h - th - dp(10)), t4 = rectf(t2.x, t3.y, t2.w, t3.h);
 
-    /* 1: your channel */
-    Argb bg1 = T.c.background;
+    /* 1: your channel: mint with dark ink like the clip and category tiles. The white (ink) tile of before read as the
+       focused element of the page (H14) */
+    const Argb tile1 = 0xFF6EE7B7, bg1 = 0xFF062A1D;
     if (p->n_channels == 0) {
-        Rectf c = mag_tile(t1, T.c.ink, bg1, tr(S_stats_mag_channel), st_lh(30, FW_EXTRABOLD));
+        Rectf c = mag_tile(t1, tile1, bg1, tr(S_stats_mag_channel), st_lh(30, FW_EXTRABOLD));
         T1(tr(S_webos_stats_none), 30, bg1, FW_EXTRABOLD, c.x, c.y, c.w);
     } else {
         const Ranked *top = &p->top_channels[0];
@@ -316,7 +317,7 @@ void stats_draw_magazine(const StatsView *v, Rectf a)
         float circle = dp(42), col_w = t1.w - dp(36) - circle - dp(10);
         float col_h = st_lh(22, FW_EXTRABOLD) + lines_h(s, 12, FW_REGULAR, col_w, 2);
         float ch = col_h > circle ? col_h : circle;
-        Rectf c = mag_tile(t1, T.c.ink, bg1, tr(S_stats_mag_channel), ch);
+        Rectf c = mag_tile(t1, tile1, bg1, tr(S_stats_mag_channel), ch);
         float cy = c.y + ch / 2;
         gfx_circle(c.x + circle / 2, cy, circle / 2, CHANNEL_COLORS[0]);
         /* the initial, upper-cased */

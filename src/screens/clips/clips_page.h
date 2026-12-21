@@ -10,8 +10,10 @@
 #include "menu.h"
 #include "scr.h"
 #include "scroll.h"
+#include "siderail.h"
 #include "text.h"
 #include "types.h"
+#include "widgets.h"
 
 #define CLIPS_MAX_CATS 128
 #define CLIPS_MAX_STATIONS 8
@@ -37,11 +39,13 @@ typedef struct ClipsPage {
     int n_shown, cap_shown;
     int visible;                  /* visibleCount, capped by n_shown when read (cu_visible) */
     int loading, failed, retry_tick, loading_more;
+    NetMark net;                  /* the network when the last load started (EV_NET 1 retries) */
     unsigned load_seq, more_seq;
     char game_filter[24];         /* "" = all categories */
     ClipsCat cats[CLIPS_MAX_CATS];
     int n_cats;
     int layout;
+    Uint32 note_at;               /* app_now() of the last layout change: the "Menu: layout" note shows briefly */
     int focused_first;            /* the first-focus request ran (once per page visit) */
     int resumes;
     int refreshing;               /* the pool from memory shows, an older one is loaded again behind it (#488) */
@@ -66,6 +70,7 @@ typedef struct ClipsPage {
     struct { int idx; Scroller vert; char hero[ITEM_ID_MAX]; int head_menu_side; } charts;
     struct { Station st[CLIPS_MAX_STATIONS]; int n_st; int *st_idx; int st_cap; char station[32]; int focus_st;
              int strip; char focus_clip[ITEM_ID_MAX]; char on_air[ITEM_ID_MAX]; Scroller side, strip_sc; } tv;
+    SideRail rail;                /* home's icon rail, "Clips" marked */
 } ClipsPage;
 
 /* ---- clips.c (frame) ---- */
@@ -86,6 +91,11 @@ const char *cu_period_name(int p);
 const char *cu_menu_label(int kind);                   /* "Time frame", ... */
 const char *cu_menu_value(const ClipsPage *P, int kind);
 float cu_menu_width(const ClipsPage *P, int kind, int labelled, float max_w);
+/* the one title block of the clips page: title 26 sp extra bold, an optional sub line (count)
+ * 12 sp muted and bottom-aligned with it, centred in a row of height h from y; video = over a picture (white texts).
+ * Width of the title alone or with the sub line (sub NULL or "": none). */
+float cu_title_width(const char *title, const char *sub);
+void  cu_title_draw(const char *title, const char *sub, float x, float y, float h, int video);
 void  cu_menu_draw(const ClipsPage *P, int kind, int labelled, float x, float y, float w, int focused);
 float cu_chip_width(const ClipsPage *P, int period);
 #define CU_BTN_H 80.0f                                 /* tv Button min height 40 dp */

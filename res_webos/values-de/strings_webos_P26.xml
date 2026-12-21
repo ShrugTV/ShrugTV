@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P26 (the player): the Windows app's volume control. -->
+<resources>
+    <!-- the volume button of the player bar and the volume sign over the video -->
+    <string name="webos_volume">Lautstärke</string>
+    <string name="webos_volume_muted">Stumm</string>
+    <!-- the tour's player card with the keyboard profile (tour.c) -->
+    <string name="webos_tour_key_volume_pc">+ und −, Strg+Pfeiltasten oder das Mausrad: Lautstärke; 0: stumm</string>
+    <string name="settings_player_bar_labels_focus">Wächst beim Markieren zur Pille mit Namen (weniger Buttons, ruhiger)</string>
+</resources>

@@ -2,15 +2,22 @@
  * Zapping (player_live.md 9; StreamZapper.kt) and the lookups of a new item (4: avatar, login, follow state).
  *
  * Left/Right and CH+/- step through the row the stream was opened from, without wrap-around: at either end the HUD
- * says player_zap_none; a stream that did not come from a zappable row says player_zap_unavailable (search, links);
+ * says player_zap_none; a stream that did not come from a zappable row says player_zap_unavailable (search, links;
+ * the category page and the browse grid hand their list over);
  * other rows (clips, recordings) do nothing. Android fetches the row again from Helix on every press and only then
  * starts the neighbour, one network round trip per press. Here the row is fetched again in the background whenever
  * an item starts, and a press plays the neighbour of that fresh copy at once: same neighbours, same order (followed:
  * by viewers, favourites first while pref_favorites_in_front_of_followed is on), no wait - and the right neighbour's playback URL is prepared after 3 s of playing
  * (ps_prefetch_neighbour), so a zap to the right usually starts without a token request.
+ * Windows (pref_win_zap_warm): the neighbour in the direction of the last zap is the prepared one
+ * (playstart.c buffers it in the second player), the other side gets its token; the TVs keep the right one.
+ * The category page and the browse grid hand their loaded list over like home. Signed out the
+ * row is never fetched again (Helix: 401) and a list in its own sort order is kept (NAVF_ROW_FIXED): the zaps go
+ * through the handed-over list, its neighbours are prepared the same way.
  */
 #include "player_int.h"
 
+#include "account.h"
 #include "jobs.h"
 #include "playstart.h"
 #include "prefs.h"
@@ -77,6 +84,23 @@ static int zaps_here(void)
     return zappable(pl.row) || (pl.row == ROW_NONE && pl.queue.n > 1);
 }
 
+static int zap_dir = 1;              /* the direction of the last zap in this row, 1 again for a new row */
+
+void pl_zap_new_row(void) { zap_dir = 1; }
+
+/* The side whose neighbour is prepared: the right one, on Windows the one the last zap went to. At the row's end
+ * that side has nobody: then the other one, the only zap left there, so a neighbour is always prepared. */
+static int ahead(void)
+{
+#ifdef SHRUG_WINDOWS
+    if (pref_bool(PREF_pref_win_zap_warm)) {
+        int j = pl.qi + zap_dir;
+        return j >= 0 && j < pl.queue.n ? zap_dir : -zap_dir;
+    }
+#endif
+    return 1;
+}
+
 /* After the picture: stage 1 (the playback token only) for the left and the second right
  * neighbour. The right one gets token and stream 3 s after the picture (playstart.c); a zap to the left or a double zap
  * to the right then starts without a token request (229-318 ms on the C3). playstart runs them one after the other on
@@ -84,8 +108,9 @@ static int zaps_here(void)
 void pl_zap_tokens(void)
 {
     if (!pl_is_live() || pl.queue.n < 2 || !zaps_here()) return;
-    if (pl.qi >= 1) ps_prepare_token(pl.queue.v[pl.qi - 1].login);
-    if (pl.qi + 2 < pl.queue.n) ps_prepare_token(pl.queue.v[pl.qi + 2].login);
+    int d = ahead(), back = pl.qi - d, far = pl.qi + 2 * d;
+    if (back >= 0 && back < pl.queue.n) ps_prepare_token(pl.queue.v[back].login);
+    if (far >= 0 && far < pl.queue.n) ps_prepare_token(pl.queue.v[far].login);
 }
 
 static void row_done(void *ud, int dropped)
@@ -111,7 +136,9 @@ static void row_done(void *ud, int dropped)
 
 void pl_zap_refetch(void)
 {
-    if (!pl.has_item || !zappable(pl.row)) return;
+    /* signed out Helix answers 401 (every row, the followed one first): the handed-over row stays, as does a fixed
+     * one (a category or browse list in its own order) */
+    if (!pl.has_item || !zappable(pl.row) || pl.row_fixed || !acc_signed_in()) return;
     RowJob *j = calloc(1, sizeof *j);
     if (!j) return;
     twp_ctx(&j->c, pl.row, &pl.cur);
@@ -122,7 +149,8 @@ void pl_zap_refetch(void)
 void pl_zap_prefetch(void)
 {
     if (pl_switcher_prepares()) return;   /* the switcher's card holds the slot until it closes */
-    ps_prefetch_neighbour(pl.queue.n > 1 && pl.qi + 1 < pl.queue.n ? &pl.queue.v[pl.qi + 1] : NULL);
+    int j = pl.qi + ahead();
+    ps_prefetch_neighbour(pl.queue.n > 1 && j >= 0 && j < pl.queue.n ? &pl.queue.v[j] : NULL);
 }
 
 void pl_zap(int dir)
@@ -140,6 +168,7 @@ void pl_zap(int dir)
         return;
     }
     pl.qi = j;
+    zap_dir = dir < 0 ? -1 : 1;
     Item it = pl.queue.v[j];
     if (it.row == ROW_NONE) it.row = pl.row;
     pl_play_item(&it, NULL, 0);

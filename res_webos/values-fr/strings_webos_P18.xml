@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the quality notes after repeated stalls. Translated by Claude, review. -->
+<resources>
+    <string name="webos_quality_auto_lowered">Connexion lente : qualité réduite à %1$s</string>
+    <string name="webos_quality_auto_raised">Connexion de nouveau stable : qualité %1$s</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_perr_network">Pas de connexion Internet. Vérifiez le réseau, puis réessayez.</string>
+    <string name="webos_perr_refused">Twitch n\'autorise pas la lecture pour le moment.</string>
+    <string name="webos_perr_geo">Ce contenu n\'est pas disponible dans votre région.</string>
+    <string name="webos_perr_subs">Seuls les abonnés de cette chaîne peuvent regarder ce contenu.</string>
+    <string name="webos_perr_restricted">L\'accès à cet enregistrement est restreint.</string>
+    <string name="webos_perr_offline">La chaîne est hors ligne.</string>
+    <string name="webos_perr_gone">Cette vidéo n\'est plus disponible.</string>
+    <string name="webos_perr_slow">La connexion est trop lente pour cette qualité.</string>
+    <string name="webos_perr_decoder">Cet appareil ne peut pas lire ce format vidéo.</string>
+    <string name="webos_perr_generic">La vidéo n\'a pas pu être chargée.</string>
+    <string name="webos_perr_hint_lower">OK : lire en %1$s · Retour : quitter</string>
+    <string name="webos_perr_hint_last_vod">OK : regarder le dernier enregistrement · Retour : quitter</string>
+    <string name="webos_perr_hint_back">OK ou Retour : quitter</string>
+    <string name="webos_perr_lowered">Qualité : %1$s</string>
+</resources>

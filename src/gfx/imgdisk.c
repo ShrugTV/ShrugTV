@@ -21,6 +21,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef SHRUG_WINDOWS
+#include "winapp.h"
+#define CACHE_DIR winapp_cache_dir   /* %LOCALAPPDATA%, not the roaming data folder */
+#else
+#define CACHE_DIR app_data_dir
+#endif
 
 #define MAX_FILE (1u << 20)
 #define MAX_BYTES (48LL << 20)
@@ -28,7 +34,7 @@
 #define TRIM_EVERY 100
 #define DAY_S 86400LL
 
-static void dir_path(char *out, size_t n) { fs_join(out, n, app_data_dir(), "images"); }
+static void dir_path(char *out, size_t n) { fs_join(out, n, CACHE_DIR(), "images"); }
 
 static void file_path(const char *url, char *out, size_t n)
 {

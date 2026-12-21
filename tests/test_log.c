@@ -101,6 +101,65 @@ int main(void)
     CHECK(log_snapshot_json(&w, 10) == 0);
     jw_free(&w);
 
+    /* areas and levels */
+    char lv[200];
+    log_reset_levels();
+    for (int i = 0; i < LA__N; i++) CHECK(log_min[i] == LOG_INFO);
+    CHECK(!LOG_ON(LA_MEDIA, LOG_DEBUG) && LOG_ON(LA_MEDIA, LOG_INFO));
+    log_levels_text(lv, sizeof lv);
+    CHECK_STR(lv, "info");
+    CHECK(log_configure("debug") == 0);
+    log_levels_text(lv, sizeof lv);
+    CHECK_STR(lv, "debug");
+    CHECK(log_configure("media=trace, net=info") == 0);
+    CHECK(log_min[LA_MEDIA] == LOG_TRACE && log_min[LA_NET] == LOG_INFO && log_min[LA_NAV] == LOG_DEBUG);
+    log_levels_text(lv, sizeof lv);
+    CHECK_STR(lv, "debug media=trace net=info");
+    CHECK(log_configure("all=info,window,input=verbose bogus=debug draw=loud") == 2);
+    CHECK(log_min[LA_WINDOW] == LOG_DEBUG && log_min[LA_INPUT] == LOG_TRACE && log_min[LA_DRAW] == LOG_INFO);
+    CHECK(log_configure("off") == 0 && log_min[LA_INPUT] == LOG_INFO);
+    CHECK(log_configure("on") == 0 && log_min[LA_IMG] == LOG_DEBUG);
+    CHECK_STR(log_area_name(LA_WINDOW), "window");
+    CHECK_STR(log_area_name(99), "?");
+
+    /* gated: nothing is evaluated below the level */
+    log_reset_levels();
+    int evaluated = 0;
+    LOGAD(LA_NET, "x %d", ++evaluated);
+    CHECK(evaluated == 0);
+    log_configure("net=debug");
+    LOGAD(LA_NET, "x %d", ++evaluated);
+    CHECK(evaluated == 1);
+
+    /* an area line: in the ring with the area as tag, redacted like every line */
+    log_clear();
+    LOGAD(LA_NET, "GET usher token=abcdef123 Authorization: Bearer abcdefghijklmnop");
+    LOGAT(LA_NET, "trace is still off");
+    jw_init(&w, 0);
+    CHECK(log_since_json(&w, 0, 10, "v", "d") == 1);
+    o = sj_parse(jw_cstr(&w));
+    l = sj_at(sj_get(o, "lines"), 0);
+    CHECK(!strcmp(sj_at(l, 2)->str, "D") && !strcmp(sj_at(l, 3)->str, "net"));
+    CHECK(!strstr(sj_at(l, 4)->str, "abcdef123") && !strstr(sj_at(l, 4)->str, "abcdefghijklmnop"));
+    sj_free(o);
+    jw_free(&w);
+
+    /* the short URL: no scheme, query or fragment */
+    char u[64];
+    log_short_url("https://usher.ttvnw.net/api/channel/hls/foo.m3u8?sig=abc&token=xyz#t", u, sizeof u);
+    CHECK_STR(u, "usher.ttvnw.net/api/channel/hls/foo.m3u8");
+    log_short_url(NULL, u, sizeof u);
+    CHECK_STR(u, "");
+
+    /* the budget: past it the levels drop back to info */
+    log_reset_levels();
+    log_configure("debug budget=1");
+    for (int i = 0; i < 2000 && LOG_ON(LA_APP, LOG_DEBUG); i++) LOGAD(LA_APP, "%0900d", i);
+    CHECK(!LOG_ON(LA_APP, LOG_DEBUG) && LOG_ON(LA_APP, LOG_INFO));
+    CHECK(log_configure("budget=x") == 1);
+    log_reset_levels();
+    log_clear();
+
     printf("test_log: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;
 }

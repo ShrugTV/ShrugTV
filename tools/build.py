@@ -13,10 +13,18 @@ r"""Builds the native (C) ShrugTV for LG webOS and packs it as an .ipk, on Windo
   python tools/build.py test [--only test_x,test_y]   the unit tests (tests/test_*.c) as Windows programs, run at once
                                            and side by side, each linked with tests/timeres.c (1 ms timer)
                                            (SHRUG_PC_OUT=<dir> puts a plain pc/drive build there instead of build/pc;
-                                           a running build/pc/shrugtv.exe stops a plain build before it deletes)
-  python tools/build.py win [--no-run|--pack]  the Windows app: the PC build with a picture,
-                                           media_windows.c over libmpv, into build/win/; --pack: also the Chocolatey
-                                           package dist/windows/shrugtv.<version>.nupkg
+                                           a plain pc/win build goes into <out>.new and replaces <out> when complete;
+                                           a running <out>/shrugtv.exe or an open file in <out> leaves the build in
+                                           <out>.new, said on stderr. Any abort ends in "build failed: <reason>", exit 1)
+  python tools/build.py win [--no-run|--pack|--zip]  the Windows app: the PC build with a picture,
+                                           media_windows.c over libmpv, into build/win/ (-O2, SHRUG_WINDOWS, no dev_*.c
+                                           galleries, version and build ID compiled in, THIRD-PARTY.txt beside the exe);
+                                           stops without the client ID (--no-client-id goes on, but never with --pack)
+                                           and without a CA bundle. --pack: also the Chocolatey package
+                                           dist/windows/shrugtv.<version>.nupkg and the debug symbols
+                                           dist/symbols/shrugtv-<version>-<build>-win.pdb. --zip: the portable copy
+                                           dist/windows/shrugtv-portable-<version>.zip (build/win/ without .pdb, with
+                                           windows/portable.txt), never started; with --pack both
   python tools/build.py pc|test --pkg P20  isolated build of one package (docs/arch/ARCHITECTURE.md 6, 8): the HEAD
                                            snapshot (build/snap/<commit>/) plus only P20's working-tree files in
                                            build/pc-P20/tree/, output, Zig cache and the compiled objects (obj/,
@@ -50,7 +58,9 @@ contract header x.h (with its "CONTRACT v" banner) is in the tree. Generators: t
 (never committed), the registry included (tools/gen_registry.py).
 
 The PC build needs the SDL2, SDL2_ttf and SDL2_image MinGW packages (libsdl-org releases, the versions of the SDK) in
-%LOCALAPPDATA%\webos-sdk\desktop and takes libcurl from Git for Windows at run time.
+%LOCALAPPDATA%\webos-sdk\desktop and takes libcurl from Git for Windows at run time. The Windows app brings its own:
+libmpv-2.dll from SHRUG_MPV or desktop\mpv (else an installed Jellyfin Media Player's) and desktop\curl\ (libcurl
+with the DLLs it needs) into lib/; windows/THIRD-PARTY.txt must name every DLL it ships, or the build stops.
 
 Needs the webOS SDK of openlgtv/buildroot-nc4 (arm-webos-linux-gnueabi, for its headers and libraries) and Zig as the
 cross compiler, both in %LOCALAPPDATA%\webos-sdk (or WEBOS_SDK). The target is ARMv7 soft-float with glibc 2.12, the
@@ -64,11 +74,13 @@ Crash symbols: the TV binary is linked unstripped (build/shrugtv.unstripped) and
 to dist/symbols/shrugtv-<version>-<build>.sym; strip_elf32 drops the non-allocated sections in Python to make the
 shipped binary, and the build fails if a loadable byte differs between the two. <build> is the commit
 (git rev-parse --short=10), "+<UTC stamp>" when the working tree has any open edit (with --head: when tools/ has one,
-the rest comes from the snapshot), "-noid" with --no-client-id; it is compiled in (SHRUG_BUILD_ID) and crash.c writes
+the rest comes from the snapshot), "-noid" with --no-client-id; it is compiled in (gen/shrug_buildid.c, SHRUG_BUILD_ID
+through the -include'd gen/shrug_buildid.h, so the other objects stay in Zig's cache) and crash.c writes
 it as "Build:" into last_crash.txt, so tools/crash_resolve.py finds the map. An existing map is never overwritten: if
 its functions differ, the build stops before the .ipk is written (one build ID, two binaries).
 """
 import glob
+import gzip
 import hashlib
 import io
 import json
@@ -81,6 +93,7 @@ import sys
 import tarfile
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -193,14 +206,21 @@ def check_tv_symbols():
                  '\navoid the call, or add it to TV_SDL_COMPAT in tools/build.py')
 
 
+_CLIENT_ID = []
+
+
 def client_id():
+    """TWITCH_CLIENT_ID from the environment, else from tools/private.py; asked once per run: a build called it up to
+    five times, each a separate lookup."""
     if os.environ.get('TWITCH_CLIENT_ID'):
         return os.environ['TWITCH_CLIENT_ID']
-    try:
-        import private                  # the private workspace only
-    except ImportError:
-        return ''
-    return private.secret('TWITCH_CLIENT_ID')
+    if not _CLIENT_ID:
+        try:
+            import private                  # the private workspace only
+            _CLIENT_ID.append(private.secret('TWITCH_CLIENT_ID'))
+        except ImportError:
+            _CLIENT_ID.append('')
+    return _CLIENT_ID[0]
 
 
 class Ctx:
@@ -209,6 +229,8 @@ class Ctx:
     def __init__(self, target, pkg=None, tree=None, out=None):
         self.target, self.pkg = target, pkg
         self.windows = False                  # the Windows app (cmd win): the PC build with a picture
+        self.bid = 'unknown'                  # its build ID (build_id), compiled into crash.c and naming the .pdb
+        self.obj_name = None                  # build/obj-<this> for a plain build (it builds in <out>.new)
         self.tree = tree or ROOT
         self.out = out or (OUT if target == 'tv' else PC_OUT)
         self.gen = os.path.join(ROOT, 'build', 'tv-gen') if target == 'tv' and not pkg else \
@@ -223,7 +245,8 @@ class Ctx:
 
 
 CC_TIMEOUT = 120              # s per compiler call (an object, a link); the TV binary in one call gets CC_TIMEOUT_TV
-CC_TIMEOUT_TV = 400           # the whole TV binary took 34-40 s on this PC (2026-12-11)
+CC_TIMEOUT_TV = 400           # the whole TV binary took 34-40 s on this PC (2026-12-11); 5-6 s after a one-file edit
+                              # once the build ID left the flags (2026-12-21)
 
 
 def run_cc(cmd, env, timeout=CC_TIMEOUT):
@@ -635,6 +658,10 @@ def needs_met(path, have):
     return not m or all(h in have for h in m.group(1).split())
 
 
+# dev_*.c the Windows app cannot leave out: playervod.c reads pv_dbg_bridged, defined in dev_playervod.c (2026-12-20)
+WIN_DEV_KEEP = ('dev_playervod.c',)
+
+
 def select_sources(ctx):
     """The .c files of a build: src/**/*.c without the other target's files, with the stub rule (src/stubs/<h>_stub.c
     only while none of its implementing files exists; they are named in its first lines as
@@ -644,8 +671,11 @@ def select_sources(ctx):
         leave += ('media_desktop.c',)         # media_windows.c plays (it is empty in every other build)
     else:
         leave += ('hlsbridge_windows.c',)     # or the stub would give way to an empty file
+    # dev_*.c (the galleries of the PC tests) neither go to the TV nor into the Windows app the users get; WIN_DEV_KEEP
+    # names the ones a real file still links against
     files = [f for f in all_sources(ctx.src) if os.path.basename(f) not in leave and
-             (ctx.target == 'pc' or not os.path.basename(f).startswith('dev_'))]
+             ((ctx.target == 'pc' and (not ctx.windows or os.path.basename(f) in WIN_DEV_KEEP)) or
+              not os.path.basename(f).startswith('dev_'))]
     stubs = [f for f in files if f.endswith('_stub.c')]
     real = {os.path.basename(f) for f in files if f not in stubs}
     keep = []
@@ -726,6 +756,41 @@ def build_id(commit=None, no_id=False):
     head = commit[:10] if commit else git('rev-parse', '--short=10', 'HEAD').strip()
     dirty = git('status', '--porcelain', *(('--', 'tools') if commit else ())).strip()
     return head + ('+' + time.strftime('%Y%m%d%H%M%S', time.gmtime()) if dirty else '') + ('-noid' if no_id else '')
+
+
+def write_if_changed(path, text):
+    """Writes text to path only when it differs: an unchanged file keeps its mtime (ndk-build rebuilds by mtime)."""
+    data = text.encode('utf-8')
+    if read_bytes(path) == data:
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(data)
+    return True
+
+
+BUILDID_H = """/* generated by tools/build.py: the build identity lives in shrug_buildid.c */
+#ifndef SHRUG_BUILDID_H
+#define SHRUG_BUILDID_H
+extern const char shrug_build_id[];
+extern const int shrug_version_code;
+#define SHRUG_BUILD_ID shrug_build_id
+#define SHRUG_VERSION_CODE shrug_version_code
+#endif
+"""
+
+
+def buildid_files(gen, bid, code):
+    """gen/shrug_buildid.h (always the same text, put in front of every file with -include) and gen/shrug_buildid.c
+    (the build ID and the version code). Before, both came as -D to every file: the build ID changes with every commit
+    and with every build of an open tree, so the flags of all files changed and Zig's object cache never hit; a TV
+    build after a one-file edit took 18-28 s (measured 2026-12-21). Now only shrug_buildid.c changes. Returns
+    (header, source); the source is written only when its text changes."""
+    h, c = os.path.join(gen, 'shrug_buildid.h'), os.path.join(gen, 'shrug_buildid.c')
+    write_if_changed(h, BUILDID_H)
+    write_if_changed(c, '/* generated by tools/build.py */\n'
+                        'const char shrug_build_id[] = "%s";\nconst int shrug_version_code = %d;\n' % (bid, code))
+    return h, c
 
 
 def strip_elf32(full, out):
@@ -827,6 +892,9 @@ def compile_binary(ctx, allow_no_id=False, bid='unknown'):
     if not cid:
         print('note: TWITCH_CLIENT_ID not found, the app will only show a hint', file=sys.stderr)
     inc = os.path.join(SYSROOT, 'usr', 'include')
+    ver = app_version(os.path.dirname(ctx.src))
+    files = prepare(ctx)                # first: it may clear gen/*.c
+    idh, idc = buildid_files(ctx.gen, bid, version_code(ver))   # not as -D: the object cache
     libs = [real('libSDL2-2.0.so'), real('libSDL2_ttf-2.0.so'),
             real('libSDL2_image-2.0.so'), real('libluna-service2.so'), real('libglib-2.0.so')]
     base = [zig(), 'cc', '-target', 'arm-linux-gnueabi.2.12', '-mcpu=cortex_a9', '-mfloat-abi=softfp', '-O2',
@@ -834,10 +902,11 @@ def compile_binary(ctx, allow_no_id=False, bid='unknown'):
            '-isystem', inc, '-isystem', os.path.join(inc, 'glib-2.0'),
            '-isystem', os.path.join(LIB, 'glib-2.0', 'include'),
            '-isystem', FFMPEG_INC,
-           '-DSHRUG_CLIENT_ID="%s"' % cid, '-DSHRUG_BUILD_ID="%s"' % bid,
-           '-DSHRUG_VERSION="%s"' % app_version(os.path.dirname(ctx.src)),   # log, HA, companion
-           '-DSHRUG_VERSION_CODE=%d' % version_code(app_version(os.path.dirname(ctx.src)))] + include_flags(ctx) + \
-          [c for c in prepare(ctx) if os.path.basename(c) != 'tv_compat.c'] + [tv_compat(ctx)] + libs + \
+           '-DSHRUG_CLIENT_ID="%s"' % cid,
+           '-DSHRUG_VERSION="%s"' % ver,   # log, HA, companion
+           '-include', idh] + include_flags(ctx) + \
+          [c for c in files if os.path.basename(c) not in ('tv_compat.c', 'shrug_buildid.c')] + \
+          [tv_compat(ctx), idc] + libs + \
           ['-ldl', '-lpthread', '-Wl,--allow-shlib-undefined',
            '-Wl,-rpath,$ORIGIN/lib']
     r = run_cc(base + ['-o', UNSTRIPPED], ctx.env(), CC_TIMEOUT_TV)
@@ -891,7 +960,10 @@ def compile_objects(ctx, files):
     cid = client_id()
     base = [zig(), 'cc', '-target', 'x86_64-windows-gnu', '-O2' if ctx.windows else '-O1', '-g', '-std=gnu11', '-Wall',
             '-Werror=format', '-DSHRUG_DESKTOP', '-DSHRUG_CLIENT_ID="%s"' % cid] + \
-        (['-DSHRUG_WINDOWS'] if ctx.windows else []) + pc_flags() + include_flags(ctx)
+        (['-DSHRUG_WINDOWS', '-DSHRUG_VERSION="%s"' % app_version(ctx.tree)] if ctx.windows else []) + \
+        pc_flags() + include_flags(ctx)
+    # The build ID changes with every build that has open edits: only crash.c gets it, so the other objects stay cached
+    per_file = {'crash.c': ['-DSHRUG_BUILD_ID="%s"' % ctx.bid]} if ctx.windows else {}
     h = hashlib.sha1('\0'.join(base).encode('utf-8'))
     for root in (ctx.src, ctx.gen, os.path.join(ctx.tree, 'tests')):
         for d, _, names in sorted(os.walk(root)):
@@ -900,19 +972,21 @@ def compile_objects(ctx, files):
                     h.update(n.encode() + b'\0' + read_bytes(os.path.join(d, n)))
     headers = h.hexdigest()
     # a plain build wipes its output folder, so its objects live beside it
-    obj_dir = os.path.join(ctx.out, 'obj') if ctx.pkg else os.path.join(ROOT, 'build', 'obj-' + os.path.basename(ctx.out))
+    obj_dir = os.path.join(ctx.out, 'obj') if ctx.pkg else \
+        os.path.join(ROOT, 'build', 'obj-' + (ctx.obj_name or os.path.basename(ctx.out)))
     os.makedirs(obj_dir, exist_ok=True)
     objs, todo = {}, []
     for f in files:
         rel = os.path.relpath(f, ctx.out).replace(os.sep, '/')
-        key = hashlib.sha1((headers + rel).encode() + b'\0' + read_bytes(f)).hexdigest()[:20]
+        extra = '\0'.join(per_file.get(os.path.basename(f), []))
+        key = hashlib.sha1((headers + rel + extra).encode() + b'\0' + read_bytes(f)).hexdigest()[:20]
         objs[f] = os.path.join(obj_dir, os.path.basename(f)[:-2] + '-' + key + '.o')
         if not os.path.exists(objs[f]):
             todo.append(f)
 
     def one(f):
         tmp = objs[f] + '.tmp%d' % threading.get_ident()
-        r = run_cc(base + ['-c', f, '-o', tmp], ctx.env())
+        r = run_cc(base + per_file.get(os.path.basename(f), []) + ['-c', f, '-o', tmp], ctx.env())
         if r.returncode == 0:
             os.replace(tmp, objs[f])
         return r.returncode == 0, r.stderr.replace(cid, '<client id>') if cid else r.stderr
@@ -958,8 +1032,12 @@ def link_pc(ctx, out_exe, objs, extra=()):
 
 
 def pack_windows(ctx):
-    """dist/windows/shrugtv.<version>.nupkg, a Chocolatey package of build/win/ (windows/choco/)."""
+    """dist/windows/shrugtv.<version>.nupkg, a Chocolatey package of build/win/ (windows/choco/), and the debug symbols
+    of its shrugtv.exe as dist/symbols/shrugtv-<version>-<build>-win.pdb (the next build overwrites build/win/)."""
+    if not client_id():
+        sys.exit('no package without TWITCH_CLIENT_ID: the app would sign every user out at the first token refresh')
     ver = app_version(ctx.tree)
+    archive_pdb(ctx, ver)
     stage, dist = os.path.join(ROOT, 'build', 'win-pkg'), os.path.join(ROOT, 'dist', 'windows')
     shutil.rmtree(stage, ignore_errors=True)
     shutil.copytree(os.path.join(ctx.tree, 'windows', 'choco'), stage)
@@ -975,6 +1053,67 @@ def pack_windows(ctx):
     if r.returncode or not os.path.exists(out):
         sys.exit('choco pack: %s%s' % (r.stdout, r.stderr))
     print('packed', os.path.relpath(out, ROOT), '(%.1f MB)' % (os.path.getsize(out) / 1e6))
+
+
+def zip_windows(ctx):
+    """dist/windows/shrugtv-portable-<version>.zip: build/win/ without the debug symbols and the
+    generated sources, at the top of the archive (unpacked over an older copy it replaces the program and keeps the data folder),
+    and windows/portable.txt, which switches the app to its data folder beside shrugtv.exe (src/sys/winapp.c)."""
+    if not client_id():
+        sys.exit('no portable ZIP without TWITCH_CLIENT_ID: the app would sign every user out at the first token refresh')
+    ver = app_version(ctx.tree)
+    dist = os.path.join(ROOT, 'dist', 'windows')
+    os.makedirs(dist, exist_ok=True)
+    out = os.path.join(dist, 'shrugtv-portable-%s.zip' % ver)
+    tmp = out + '.tmp'
+    files = []
+    for top, dirs, names in os.walk(ctx.out):
+        rel_top = os.path.relpath(top, ctx.out)
+        dirs[:] = sorted(d for d in dirs if not (rel_top == '.' and d in ('gen', 'data')))
+        for n in sorted(names):
+            if n.lower().endswith(('.pdb', '.rsp')) or (rel_top == '.' and n.lower() == 'portable.txt'):
+                continue
+            files.append((os.path.join(top, n), os.path.normpath(os.path.join(rel_top, n)).replace(os.sep, '/')))
+    if not any(a == 'shrugtv.exe' for _, a in files):
+        sys.exit('%s has no shrugtv.exe' % shown(ctx.out, ROOT))
+    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for path, arc in files:
+            z.write(path, arc)
+        z.write(os.path.join(ctx.tree, 'windows', 'portable.txt'), 'portable.txt')
+    os.replace(tmp, out)
+    print('zipped', os.path.relpath(out, ROOT), '(%.1f MB, %d files)' % (os.path.getsize(out) / 1e6, len(files) + 1))
+
+
+def archive_pdb(ctx, ver):
+    """build/win/shrugtv.pdb -> dist/symbols/shrugtv-<version>-<build>-win.pdb, so a minidump or crash address of a
+    packed build can be resolved later. An existing file of the same name stays: a different one would mean two
+    binaries under one build ID (as write_symbols refuses for the TV)."""
+    pdb = os.path.join(ctx.out, 'shrugtv.pdb')
+    if not os.path.exists(pdb):
+        sys.exit('%s missing: the linker wrote no debug symbols' % shown(pdb, ROOT))
+    os.makedirs(SYMBOLS, exist_ok=True)
+    dest = os.path.join(SYMBOLS, 'shrugtv-%s-%s-win.pdb' % (ver, ctx.bid))
+    if os.path.exists(dest):
+        if read_bytes(dest) != read_bytes(pdb):
+            sys.exit('%s exists and differs: build %s names two binaries. Commit the open edits (or move the old file '
+                     'away if its package was never installed) and pack again' % (shown(dest, ROOT), ctx.bid))
+    else:
+        shutil.copyfile(pdb, dest)
+    print('symbols', os.path.relpath(dest, ROOT), '(%.1f MB), build %s' % (os.path.getsize(dest) / 1e6, ctx.bid))
+
+
+def check_third_party(ctx):
+    """windows/THIRD-PARTY.txt goes beside shrugtv.exe; every DLL the app ships must be named in it, so a new or
+    swapped library cannot slip into a package without its licence and source."""
+    src = os.path.join(ctx.tree, 'windows', 'THIRD-PARTY.txt')
+    with open(src, encoding='utf-8') as fh:
+        text = fh.read().lower()
+    dlls = sorted(os.path.relpath(p, ctx.out).replace(os.sep, '/') for p in
+                  glob.glob(os.path.join(ctx.out, '*.dll')) + glob.glob(os.path.join(ctx.out, 'lib', '*.dll')))
+    missing = [d for d in dlls if os.path.basename(d).lower() not in text]
+    if missing:
+        sys.exit('windows/THIRD-PARTY.txt does not name %s: add licence and source of each' % ', '.join(missing))
+    shutil.copyfile(src, os.path.join(ctx.out, 'THIRD-PARTY.txt'))
 
 
 def find_mpv():
@@ -1003,24 +1142,240 @@ def windows_resource(ctx):
     return res
 
 
+# ---- a build folder that another process holds ----
+# Measured 2026-12-20: build/win could not be deleted for hours although no shrugtv.exe ran from it. An adb server held a
+# handle to the folder itself (access 0x100020: the current directory it inherited from the adb client that started it);
+# a folder that is a process's current directory can be emptied but neither deleted nor renamed. Defender and the
+# indexer hold a new file only for moments, which the retries cover. A plain build therefore goes into <out>.new and
+# replaces <out> only when complete (publish_out); lock_holders names who holds a folder, without admin rights.
+
+LOCK_RETRIES = 6           # tries per rename/delete, 0.1 s, 0.2 s ... apart (2.1 s in all): Defender scans a new exe briefly
+
+
+def _lock_scan(prefix, result):
+    import ctypes
+    from ctypes import wintypes as w
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    nt = ctypes.WinDLL('ntdll')
+    k.OpenProcess.restype = w.HANDLE
+    k.GetCurrentProcess.restype = w.HANDLE
+    k.DuplicateHandle.argtypes = [w.HANDLE, w.HANDLE, w.HANDLE, ctypes.POINTER(w.HANDLE), w.DWORD, w.BOOL, w.DWORD]
+    k.GetFinalPathNameByHandleW.argtypes = [w.HANDLE, w.LPWSTR, w.DWORD, w.DWORD]
+    k.GetFileType.argtypes = [w.HANDLE]
+    k.CloseHandle.argtypes = [w.HANDLE]
+
+    class Entry(ctypes.Structure):   # SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX
+        _fields_ = [('obj', ctypes.c_void_p), ('pid', ctypes.c_size_t), ('handle', ctypes.c_size_t),
+                    ('access', ctypes.c_ulong), ('bt', ctypes.c_ushort), ('type', ctypes.c_ushort),
+                    ('attr', ctypes.c_ulong), ('res', ctypes.c_ulong)]
+
+    # a handle of our own to a file tells the type index of "File" (it differs between Windows builds)
+    me_pid = os.getpid()
+    with open(__file__, 'rb') as own:
+        import msvcrt
+        own_handle = msvcrt.get_osfhandle(own.fileno())
+        size = 1 << 24
+        while True:
+            buf = ctypes.create_string_buffer(size)
+            st = nt.NtQuerySystemInformation(64, buf, size, None) & 0xffffffff     # SystemExtendedHandleInformation
+            if st == 0xC0000004:                                                    # STATUS_INFO_LENGTH_MISMATCH
+                size *= 2
+                continue
+            if st:
+                return
+            break
+    count = ctypes.c_size_t.from_buffer(buf).value
+    entries = (Entry * count).from_buffer(buf, 2 * ctypes.sizeof(ctypes.c_size_t))
+    ftype = next((e.type for e in entries if e.pid == me_pid and e.handle == own_handle), None)
+    if ftype is None:
+        return
+    me, procs, name = k.GetCurrentProcess(), {}, ctypes.create_unicode_buffer(1024)
+    for e in entries:
+        if e.type != ftype or e.pid in (0, 4, me_pid):
+            continue
+        ph = procs.get(e.pid)
+        if ph is None:
+            ph = procs[e.pid] = k.OpenProcess(0x40, False, e.pid) or 0     # PROCESS_DUP_HANDLE
+        if not ph:
+            continue
+        dup = w.HANDLE()
+        if not k.DuplicateHandle(ph, e.handle, me, ctypes.byref(dup), 0, False, 2):   # DUPLICATE_SAME_ACCESS
+            continue
+        try:
+            if k.GetFileType(dup) == 1 and k.GetFinalPathNameByHandleW(dup, name, 1024, 0):   # FILE_TYPE_DISK
+                p = name.value[4:] if name.value.startswith('\\\\?\\') else name.value
+                if os.path.normcase(p).startswith(prefix):
+                    result.append((e.pid, p))
+        finally:
+            k.CloseHandle(dup)
+    for ph in procs.values():
+        if ph:
+            k.CloseHandle(ph)
+
+
+def lock_holders(path, timeout=20):
+    if os.name != 'nt':
+        return []
+    full = os.path.normcase(os.path.abspath(path))
+    found = []
+    t = threading.Thread(target=lambda: _lock_try_scan(full, found), daemon=True)
+    t.start()
+    t.join(timeout)            # a handle that blocks the query must not hang the build; then nobody is named
+    if t.is_alive():
+        return []
+    names = _process_names()
+    seen, out = set(), []
+    for pid, p in found:
+        if (pid, p) not in seen:
+            seen.add((pid, p))
+            out.append((pid, names.get(pid, '?'), p))
+    return out
+
+
+def _lock_try_scan(prefix, found):
+    try:
+        _lock_scan(prefix, found)
+    except Exception:          # the table layout or an API differs: naming the holder is a help, not a must
+        pass
+
+
+def _process_names():
+    import csv
+    try:
+        out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    names = {}
+    for row in csv.reader(io.StringIO(out)):
+        if len(row) > 1 and row[1].isdigit():
+            names[int(row[1])] = row[0]
+    return names
+
+
+def lock_describe(path):
+    hs = lock_holders(path)
+    return ', '.join(sorted({'%s (pid %d)' % (n, pid) for pid, n, _ in hs}))
+
+
+def _lock_retry(fn, *args):
+    for i in range(LOCK_RETRIES):
+        try:
+            return fn(*args)
+        except OSError:
+            if i == LOCK_RETRIES - 1:
+                raise
+            time.sleep(0.1 * (i + 1))
+
+
+def remove_tree_retry(path):
+    """rmtree with retries; True when path is gone."""
+    if not os.path.lexists(path):
+        return True
+    try:
+        _lock_retry(shutil.rmtree, path)
+        return True
+    except OSError:
+        return False
+
+
+def prune_old_outs(out):
+    """Removes <out>.old-* left by an earlier publish that could not delete them at once."""
+    parent, base = os.path.split(out)
+    for name in os.listdir(parent) if os.path.isdir(parent) else []:
+        if name.startswith(base + '.old-'):
+            shutil.rmtree(os.path.join(parent, name), ignore_errors=True)
+
+
+def fresh_dir(path):
+    """An empty folder at path, or at path-2, path-3 ... when path is held; returns the one made."""
+    for n in range(1, 10):
+        p = path if n == 1 else '%s-%d' % (path, n)
+        if remove_tree_retry(p):
+            os.makedirs(p)
+            return p
+    sys.exit('no free build folder at %s (held by %s)' % (path, lock_describe(path) or 'an unknown process'))
+
+
+def _exe_locked(exe):
+    try:
+        open(exe, 'r+b').close()
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def publish_out(stage, out, warn=None):
+    """Puts the build in stage at out: renames out aside and stage in its place, or, when out itself is held (a
+    process's current directory), swaps the entries inside it. A running out/shrugtv.exe, or a file in out that cannot
+    be moved, leaves out untouched and the build in stage; the reason goes to warn."""
+    warn = warn or (lambda m: print(m, file=sys.stderr, flush=True))
+    rel = lambda p: shown(p, ROOT)            # SHRUG_PC_OUT may lie on another drive
+    if not os.path.exists(out):
+        _lock_retry(os.rename, stage, out)
+        return out
+    exe = os.path.join(out, 'shrugtv.exe')
+    if os.path.exists(exe) and _exe_locked(exe):
+        # the old behaviour refused to build; deleting under a running app would break it (2026-12-01)
+        warn('build: %s is running, it stays; this build is in %s' % (rel(exe), rel(stage)))
+        return stage
+    trash = '%s.old-%d-%d' % (out, int(time.time()), os.getpid())
+    try:
+        _lock_retry(os.rename, out, trash)
+    except OSError:
+        return _publish_inside(stage, out, trash, warn)
+    try:
+        _lock_retry(os.rename, stage, out)
+    except OSError as e:
+        warn('build: %s could not take the new build (%s); this build is in %s' % (rel(out), e, rel(stage)))
+        return stage
+    shutil.rmtree(trash, ignore_errors=True)       # what stays held goes at the next build (prune)
+    return out
+
+
+def _publish_inside(stage, out, trash, warn):
+    who = lock_describe(out)
+    os.makedirs(trash)
+    moved = []
+    for name in sorted(os.listdir(out)):
+        try:
+            _lock_retry(os.rename, os.path.join(out, name), os.path.join(trash, name))
+            moved.append(name)
+        except OSError as e:
+            for m in reversed(moved):             # the old build stays whole rather than half gone
+                try:
+                    os.rename(os.path.join(trash, m), os.path.join(out, m))
+                except OSError:
+                    pass
+            shutil.rmtree(trash, ignore_errors=True)
+            warn('build: %s is held%s (%s: %s); this build is in %s' %
+                 (shown(out, ROOT), ' by ' + who if who else '', name, e.strerror or e, shown(stage, ROOT)))
+            return stage
+    for name in sorted(os.listdir(stage)):
+        _lock_retry(os.rename, os.path.join(stage, name), os.path.join(out, name))
+    remove_tree_retry(stage)
+    shutil.rmtree(trash, ignore_errors=True)
+    print('build: %s is held%s, its contents were swapped in place' % (shown(out, ROOT), ' by ' + who if who else ''))
+    return out
+
+
 def build_pc(ctx, run):
+    final = None
     if ctx.pkg:
         for name in os.listdir(ctx.out) if os.path.isdir(ctx.out) else []:
             if name not in ('tree', 'gen', '.zig', 'shots', 'drawlog', 'tests', '.lock', 'obj'):
                 p = os.path.join(ctx.out, name)
                 shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
     else:
-        running = os.path.join(ctx.out, 'shrugtv.exe')
-        if os.path.exists(running):
-            # Windows locks a running program against writing; rmtree would delete the unlocked files (assets,
-            # cacert.pem) under the running app and then fail (2026-12-01, integrator after wave 2).
-            try:
-                open(running, 'r+b').close()
-            except PermissionError:
-                sys.exit('build: %s is running; close it, or build elsewhere with SHRUG_PC_OUT=build/pc-wt '
-                         '(or --pkg <id>)' % shown(running, ROOT))
-        if os.path.exists(ctx.out):
-            shutil.rmtree(ctx.out)
+        # A plain build goes into a fresh <out>.new and replaces <out> only when it is complete (publish_out): a
+        # handle on <out> (an adb server whose current directory it was, Defender, a running app) used to stop the
+        # build at rmtree with WinError 32. The objects stay in build/obj-<name of out>.
+        final = ctx.out
+        prune_old_outs(final)
+        ctx.obj_name = os.path.basename(final)
+        ctx.out = fresh_dir(final + '.new')
+        ctx.gen = os.path.join(ctx.out, 'gen')
     exe = os.path.join(ctx.out, 'shrugtv.exe')
     # The import libraries of the DLLs, named in full: -lSDL2 would take the static libSDL2.a and miss gdi32 & co.
     implibs = [os.path.join(sdl_dir(n), 'lib', 'lib%s.dll.a' % n) for n in ('SDL2', 'SDL2_ttf', 'SDL2_image')]
@@ -1044,6 +1399,16 @@ def build_pc(ctx, run):
     ca = next((c for c in CA_BUNDLES if os.path.exists(c)), None)
     if ca:
         shutil.copyfile(ca, os.path.join(ctx.out, 'assets', 'cacert.pem'))
+    elif ctx.windows:
+        # the bundled libcurl uses OpenSSL, which does not read the Windows certificate store: every HTTPS call
+        # of the package would fail
+        sys.exit('no CA bundle found (%s): install Git for Windows or put one there' % ', '.join(CA_BUNDLES[:1]))
+    if ctx.windows:
+        check_third_party(ctx)
+    if final:
+        ctx.out = publish_out(ctx.out, final, warn=lambda m: print(m, file=sys.stderr, flush=True))
+        ctx.gen = os.path.join(ctx.out, 'gen')
+        exe = os.path.join(ctx.out, 'shrugtv.exe')
     print('built', shown(exe, ROOT))   # SHRUG_PC_OUT may lie on another drive
     if run:
         subprocess.Popen([exe], cwd=ctx.out)
@@ -1157,59 +1522,129 @@ def read_bytes(path):
         return None
 
 
-AUTH_FILES = ('auth.json', os.path.join('priv', 'auth.json'))
+PRIV_AUTH = os.path.join('priv', 'auth.json')
+
+
+def auth_state(raw):
+    """The sign-in in the bytes of a priv/auth.json (account.c acc__obfuscate: XOR with SHA-256(key | nonce | block
+    counter), base64), or None when it does not decode. Both the PC test build and the Windows app write this one
+    format with the same key; only the PC build also keeps a plain auth.json mirror, the Windows app does not."""
+    import base64
+    try:
+        o = json.loads(raw)
+        if o.get('v') != 1:
+            return None
+        nonce, d = base64.b64decode(o['n']), bytearray(base64.b64decode(o['d']))
+        key = b'ShrugTV/webOS/auth/v1'
+        for blk in range((len(d) + 31) // 32):
+            ks = hashlib.sha256(key + nonce + blk.to_bytes(4, 'big')).digest()
+            for i in range(min(32, len(d) - blk * 32)):
+                d[blk * 32 + i] ^= ks[i]
+        return json.loads(bytes(d))
+    except (ValueError, KeyError, TypeError, AttributeError):    # AttributeError: JSON that is no object
+        return None
 
 
 def sync_auth(user, data, before):
-    """After a "# DATA-DIR: user" walk: hands a token the walk refreshed in its copy back to the developer's folder.
-    The app signs in as a public client (no client secret), and Twitch accepts such a refresh token only once: a
-    walk that refreshes in its copy consumes the token the original still holds, and the next start from the
-    original is refused and signs out. before = the bytes of AUTH_FILES when the copy was made. The PC build keeps
-    the plain auth.json as a mirror of priv/auth.json (account.c) only while signed in, so the mirror decides: it is
-    written only when the copy's differs and the original still holds what was copied (nobody signed in meanwhile);
-    a copy that lost it (refresh refused, signed out) leaves the original alone. priv/auth.json (obfuscated, cr_P13.md
-    3) follows under the same rule, and only together with the mirror, so a signed-out copy never reaches the
-    original. Nothing is ever deleted in the original."""
-    after = [read_bytes(os.path.join(data, f)) for f in AUTH_FILES]
-    if not after[0] or after[0] == before[0] or read_bytes(os.path.join(user, AUTH_FILES[0])) != before[0]:
+    """After a "# DATA-DIR: user" walk: hands a token the walk refreshed in its copy back to the portable test app's
+    data folder. The app signs in as a public client (no client secret), and Twitch accepts a
+    refresh token only once: a walk that refreshes in its copy consumes the token the original still holds, and the
+    next start of the test app would be refused and sign out. before = the bytes of priv/auth.json when the copy was
+    made. Only priv/auth.json goes back, and only when the copy's still decodes as signed in (tokens, not loggedOut)
+    with a refresh token other than the copied one, and the original still holds what was copied. The PC build's
+    plain auth.json mirror stays in the copy: the Windows app keeps none. Nothing is ever deleted in the original."""
+    after = read_bytes(os.path.join(data, PRIV_AUTH))
+    if not after or after == before:
         return
-    done = []
-    for f, a, b in zip(AUTH_FILES, after, before):
-        dst = os.path.join(user, f)
-        if not a or a == b or read_bytes(dst) != b:
-            continue
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        tmp = dst + '.tmp%d' % os.getpid()
-        with open(tmp, 'wb') as fh:
-            fh.write(a)
-        os.replace(tmp, dst)
-        done.append(f.replace(os.sep, '/'))
-    print('drive: the walk refreshed the sign-in; %s handed back to %s' % (' and '.join(done), user))
+    dst = os.path.join(user, PRIV_AUTH)
+    a, b = auth_state(after), auth_state(before) if before else None
+    if not a or a.get('loggedOut') or not a.get('access') or not a.get('refresh'):
+        print('drive: the walk ended signed out in its copy; %s left alone' % dst)
+        return
+    if b and a.get('refresh') == b.get('refresh'):
+        return                                          # rewritten (profile, savedAt), same token: nothing to hand back
+    if read_bytes(dst) != before:
+        print('drive: %s changed during the walk; the refreshed token of the copy is NOT handed back' % dst)
+        return
+    tmp = dst + '.tmp%d' % os.getpid()
+    with open(tmp, 'wb') as fh:
+        fh.write(after)
+    os.replace(tmp, dst)
+    print('drive: the walk refreshed the sign-in; priv/auth.json handed back to %s' % user)
 
 
-def run_drive(ctx, scripts):
+def portable_test_mod():
+    """tools/portable_test.py: the folder of the portable test app (target()), its sign-in, its lock test.lock and the
+    check for a running copy, shared so that drive walks and portable_test runs never use the sign-in at once."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import portable_test
+    return portable_test
+
+
+def run_drive(ctx, scripts, opts_serial=False):
     """Runs drive scripts against the package's PC build: hidden window, software renderer, fake wall clock, net
     replay from tests/net/<folder of the script>/ ("net <scenario>"), a fresh data dir build/pc-<pkg>/data/<script>/ (seeded by a
     "# DATA-DIR:" line) unless SHRUG_DATA_DIR is set; shots in build/pc-<pkg>/shots/<script>/. Exit code per script."""
-    exe = build_pc(ctx, run=False)
     if not scripts:
         pat = os.path.join(ctx.tree, 'tests', 'drive', ctx.pkg or '*', '*.td')
         scripts = sorted(glob.glob(pat))
     if not scripts:
         sys.exit('no drive script in tests/drive/%s/' % (ctx.pkg or '*'))
-    failed = 0
-    have = contracts(ctx.src)
+    found = []
     for s in scripts:
         hits = [c for c in (s, os.path.join(ctx.tree, s), os.path.join(ctx.tree, 'tests', 'drive', ctx.pkg or '', s))
                 if os.path.isfile(c)]
         if not hits:
             sys.exit('no drive script %s (a path, or a name in tests/drive/%s/)' % (s, ctx.pkg or '<pkg>'))
-        s = os.path.abspath(hits[0])
+        found.append(os.path.abspath(hits[0]))
+    # A script on the developer's sign-in refreshes the token: without the client ID Twitch refuses it (400), the
+    # start page is the sign-in and the script fails late and unclear. Stop before building.
+    user = [shown(s, ctx.tree) for s in found
+            if re.search(r'^#\s*DATA-DIR:\s*user\s*$', head_lines(s, 6), re.M)]
+    if user and not client_id():
+        sys.exit('TWITCH_CLIENT_ID not found (tools/private.py or the environment), needed by "# DATA-DIR: user" '
+                 'in %s: set it in the environment'
+                 % ', '.join(user))
+    pt = portable_test_mod()
+    if user and 'SHRUG_DATA_DIR' not in os.environ:
+        # The sign-in of these walks is the portable test app's: stop before building if it has
+        # none or is open by hand (two processes on one sign-in use up each other's refresh token).
+        if not pt.signed_in(pt.target()):
+            sys.exit('drive: the portable test app %s is not signed in (no data\\priv\\auth.json), needed by '
+                     '"# DATA-DIR: user" in %s: python tools/portable_test.py status' % (pt.target(), ', '.join(user)))
+        if pt.running_here(pt.target()):
+            sys.exit('drive: shrugtv.exe in %s is open, close it first ("# DATA-DIR: user" uses its sign-in)'
+                     % pt.target())
+    exe = build_pc(ctx, run=False)
+    have = contracts(ctx.src)
+    # Side by side: the scripts mostly wait (real "wait"s, animations, net replay): twelve
+    # instances used about one of 16 CPU threads (10.5 CPU s in 10 s, measured 2026-12-21), so up to 24 run at once. Each gets its own data, shot and drawlog dirs (by script) and its own companion
+    # port; the frame budgets count the thread's own CPU cycles (SHRUG_FRAME_CLOCK=cpu, app.c), not wall time, and are
+    # 25 % wider (SHRUG_FRAME_SLACK, testdrive.c: shared caches and cores, up to +13 % measured). One
+    # lane stays serial on the default port 8765: the walks on the test app's sign-in (one refresh token, test.lock)
+    # and the scripts that check that port. Longest first, from the times of the last run (drive_times.json).
+    # SHRUG_DRIVE_JOBS=1 or --serial runs one at a time with wall-clock budgets as before.
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = 1 if opts_serial else int(os.environ.get('SHRUG_DRIVE_JOBS') or max(2, min(24, (os.cpu_count() or 4) * 3 // 2)))
+    tpath = os.path.join(ctx.out, 'drive_times.json')
+    try:
+        times = json.load(open(tpath, encoding='utf-8'))
+    except (OSError, ValueError):
+        times = {}
+    out_lock = threading.Lock()
+
+    def emit(line):
+        with out_lock:
+            print(line, flush=True)
+
+    def one(s, extra):
         if not needs_met(s, have):
-            print('%-40s skipped (needs a contract header not in the tree yet)' % shown(s, ctx.tree))
-            continue
+            emit('%-40s skipped (needs a contract header not in the tree yet)' % shown(s, ctx.tree))
+            return 0
         stem = os.path.splitext(os.path.basename(s))[0]
         env = ctx.env()
+        env.update(extra)
         env.update({'SHRUG_SCRIPT_FILE': s,
                     'SHRUG_SHOT_DIR': os.path.join(ctx.out, 'shots', stem),
                     'SHRUG_DRAWLOG_DIR': os.path.join(ctx.out, 'drawlog', stem),
@@ -1218,57 +1653,134 @@ def run_drive(ctx, scripts):
         env.setdefault('SHRUG_FAKE_NOW', '2026-12-01T12:00:00Z')
         seed = re.search(r'^#\s*DATA-DIR:\s*(\S+)', head_lines(s, 6), re.M)
         auth_seed = None
+        walk_lock = None
         if 'SHRUG_DATA_DIR' not in env:
-            # A fresh data dir per script, so a run never writes the developer's own sign-in
-            # (%APPDATA%/ShrugTV/shrugtv-webos, docs/arch/cr_P00a.md 3) and starts from the same state every time.
-            # "# DATA-DIR: <folder of the tree>" seeds it with a fixture (tests/fixtures/<pkg>/...); "# DATA-DIR: user"
-            # seeds it with a copy of the developer's folder for walks against the live network that need a real
-            # sign-in. The original is only read, except auth.json afterwards (sync_auth): on 2026-12-01 a full
-            # "drive" run let walk_06.td rewrite it.
+            # A fresh data dir per script, so a run never writes anybody's own sign-in and starts from the same state
+            # every time. "# DATA-DIR: <folder of the tree>" seeds it with a fixture (tests/fixtures/<pkg>/...);
+            # "# DATA-DIR: user" seeds it with a copy of data\ of the portable test app (tools/portable_test.py,
+            # %SHRUG_PORTABLE_TEST% or %USERPROFILE%\ShrugTV-Test) for walks against the live
+            # network that need a real sign-in. Until 2026-12-21 that was %APPDATA%/ShrugTV/shrugtv-webos, the PC
+            # build's own folder, signed out since. The original is only read, except
+            # priv/auth.json afterwards (sync_auth). The walk holds the test app's test.lock (the same as
+            # portable_test.py run) from the copy until sync_auth, and is refused while the test app is open.
             data = os.path.join(ctx.out, 'data', stem)
             shutil.rmtree(data, ignore_errors=True)
-            user = os.path.join(os.environ.get('APPDATA', ''), 'ShrugTV', 'shrugtv-webos')
             if seed and seed.group(1) == 'user':
-                if os.path.isdir(user):
-                    shutil.copytree(user, data)
-                    auth_seed = (user, data, [read_bytes(os.path.join(user, f)) for f in AUTH_FILES])
-                else:
-                    os.makedirs(data)
+                root = pt.target()
+                user = os.path.join(root, 'data')
+                walk_lock = pt.Lock(os.path.join(root, 'test.lock')).__enter__()
+                if pt.running_here(root):
+                    walk_lock.__exit__(None, None, None)
+                    emit('drive: shrugtv.exe in %s is open, close it first' % root)
+                    return 1
+                shutil.copytree(user, data)
+                auth_seed = (user, data, read_bytes(os.path.join(user, PRIV_AUTH)))
             elif seed:
                 shutil.copytree(os.path.join(ctx.tree, seed.group(1)), data)
             else:
                 os.makedirs(data)
             env['SHRUG_DATA_DIR'] = data
-        for d in ('SHRUG_SHOT_DIR', 'SHRUG_DRAWLOG_DIR'):
-            shutil.rmtree(env[d], ignore_errors=True)    # only this script's old run
-            os.makedirs(env[d], exist_ok=True)
-        t0 = time.time()
+        # try/finally: the hand-back and the lock also run when build.py is interrupted (Ctrl+C) or fails while the
+        # walk runs. A walk that refreshed has used up the original's refresh token; without sync_auth the new one
+        # would live only in this copy, and the next run of the script deletes the copy (rmtree above).
+        p = None
         try:
-            # UTF-8: testdrive echoes every command, a CJK "until text" included (cr_P01.md 2)
-            p = subprocess.Popen([exe], cwd=ctx.out, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 text=True, encoding='utf-8', errors='replace')
-            out, err = p.communicate(timeout=600)
-            code, log = p.returncode, (out or '') + (err or '')
-        except subprocess.TimeoutExpired:
-            # subprocess.run's own timeout waited for the pipes after its kill and a run hung for 15 h
-            #: kill the whole tree, then wait a bounded time for what it wrote.
-            if os.name == 'nt':
-                subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True)
-            else:
-                p.kill()
+            for d in ('SHRUG_SHOT_DIR', 'SHRUG_DRAWLOG_DIR'):
+                shutil.rmtree(env[d], ignore_errors=True)    # only this script's old run
+                os.makedirs(env[d], exist_ok=True)
+            t0 = time.time()
             try:
-                out, err = p.communicate(timeout=15)
+                # UTF-8: testdrive echoes every command, a CJK "until text" included (cr_P01.md 2)
+                p = subprocess.Popen([exe], cwd=ctx.out, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     text=True, encoding='utf-8', errors='replace')
+                out, err = p.communicate(timeout=600)
+                code, log = p.returncode, (out or '') + (err or '')
             except subprocess.TimeoutExpired:
-                out, err = '', ''
-            code, log = -1, (out or '') + (err or '') + '\ntestdrive FAIL: timeout after 600 s\n'
-        if auth_seed:
-            sync_auth(*auth_seed)
+                # subprocess.run's own timeout waited for the pipes after its kill and a run hung for 15 h
+                #: kill the whole tree, then wait a bounded time for what it wrote.
+                if os.name == 'nt':
+                    subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True)
+                else:
+                    p.kill()
+                try:
+                    out, err = p.communicate(timeout=15)
+                except subprocess.TimeoutExpired:
+                    out, err = '', ''
+                code, log = -1, (out or '') + (err or '') + '\ntestdrive FAIL: timeout after 600 s\n'
+        finally:
+            if p is not None and p.poll() is None:
+                # interrupted: stop the walk before reading its sign-in, so it cannot write after the hand-back
+                if os.name == 'nt':
+                    subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True)
+                else:
+                    p.kill()
+                try:
+                    p.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    pass
+            try:
+                if auth_seed:
+                    sync_auth(*auth_seed)
+            finally:
+                if walk_lock:
+                    walk_lock.__exit__(None, None, None)
         with open(os.path.join(env['SHRUG_SHOT_DIR'], 'log.txt'), 'w', encoding='utf-8') as f:
             f.write(log)
         fails = [l for l in log.splitlines() if 'testdrive FAIL' in l]
-        print('%-40s %s (%.1f s)%s' % (shown(s, ctx.tree), 'ok' if code == 0 else 'FAILED %s' % code,
-                                       time.time() - t0, ''.join('\n    ' + l for l in fails)))
-        failed += code != 0
+        took = time.time() - t0
+        times[stem] = round(took, 1)
+        emit('%-40s %s (%.1f s)%s' % (shown(s, ctx.tree), 'ok' if code == 0 else 'FAILED %s' % code,
+                                      took, ''.join('\n    ' + l for l in fails)))
+        return code != 0
+
+    def stem_of(s):
+        return os.path.splitext(os.path.basename(s))[0]
+
+    def serial_lane(s):
+        h = head_lines(s, 6)
+        return bool(re.search(r'^#\s*DATA-DIR:\s*user\s*$', h, re.M)) or '8765' in read_bytes(s).decode('utf-8', 'replace')
+
+    order = sorted(found, key=lambda s: -times.get(stem_of(s), 60.0))
+    t_all = time.time()
+    if jobs <= 1:
+        failed = sum(one(s, {}) for s in order)
+    else:
+        lane = [s for s in order if serial_lane(s)]
+        pool_scripts = [s for s in order if not serial_lane(s)]
+        slots = list(range(1, jobs))
+        slot_lock = threading.Lock()
+
+        # the scripts with frame budgets at most eight at a time: with 24 instances the software renderer of
+        # category drew 12.8 ms against 8 even as the best of four frames (shared memory bandwidth, 2026-12-21)
+        budget_sem = threading.Semaphore(8)
+
+        def pooled(s):
+            if re.search(r'frame_us', read_bytes(s).decode('utf-8', 'replace')):
+                with budget_sem:
+                    return pooled_run(s)
+            return pooled_run(s)
+
+        def pooled_run(s):
+            with slot_lock:
+                k = slots.pop()
+            try:
+                return one(s, {'SHRUG_FRAME_CLOCK': 'cpu', 'SHRUG_FRAME_SLACK': '1.25', 'SHRUG_COMPANION_PORT': str(28900 + k)})
+            finally:
+                with slot_lock:
+                    slots.append(k)
+
+        def run_lane():
+            return sum(one(s, {'SHRUG_FRAME_CLOCK': 'cpu', 'SHRUG_FRAME_SLACK': '1.25'}) for s in lane)
+
+        with ThreadPoolExecutor(max_workers=1) as lx, ThreadPoolExecutor(max_workers=len(slots)) as ex:
+            lane_f = lx.submit(run_lane)
+            failed = sum(ex.map(pooled, pool_scripts)) + lane_f.result()
+    try:
+        with open(tpath, 'w', encoding='utf-8') as fh:
+            json.dump(times, fh, indent=0, sort_keys=True)
+    except OSError:
+        pass
+    print('drive: %d script(s) in %.0f s, %d side by side' % (len(found), time.time() - t_all, jobs))
     if failed:
         sys.exit('%d drive script(s) failed' % failed)
 
@@ -1329,9 +1841,22 @@ def assemble(tree=ROOT, allow_no_id=False, bid='unknown'):
         return json.load(f), shipped
 
 
+_EPOCH = []
+
+
+def source_epoch():
+    """The time every file of the .ipk carries: SOURCE_DATE_EPOCH, else the commit time of HEAD. With time.time()
+    two builds of one commit gave two .ipk files; now they are byte for byte the same when the binary is
+."""
+    if not _EPOCH:
+        v = os.environ.get('SOURCE_DATE_EPOCH') or git('log', '-1', '--format=%ct').strip()
+        _EPOCH.append(int(v) if v.isdigit() else int(time.time()))
+    return _EPOCH[0]
+
+
 def add(tar, name, data=None, mode=0o644, directory=False, dir_mode=0o755):
     info = tarfile.TarInfo(name)
-    info.mtime = int(time.time())
+    info.mtime = source_epoch()
     if directory:
         info.type, info.mode = tarfile.DIRTYPE, dir_mode
         tar.addfile(info)
@@ -1342,14 +1867,15 @@ def add(tar, name, data=None, mode=0o644, directory=False, dir_mode=0o755):
 
 def targz(fill):
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode='w:gz', format=tarfile.GNU_FORMAT) as tar:
-        fill(tar)
+    with gzip.GzipFile(fileobj=buf, mode='wb', mtime=source_epoch()) as gz:   # the gzip header has a time too
+        with tarfile.open(fileobj=gz, mode='w', format=tarfile.GNU_FORMAT) as tar:
+            fill(tar)
     return buf.getvalue()
 
 
 def ar_member(name, data):
     # Member names without the GNU trailing slash, as dpkg-deb and ares-package write them
-    header = name.ljust(16) + str(int(time.time())).ljust(12) + '0'.ljust(6) + '0'.ljust(6) + \
+    header = name.ljust(16) + str(source_epoch()).ljust(12) + '0'.ljust(6) + '0'.ljust(6) + \
         '100644'.ljust(8) + str(len(data)).ljust(10) + '`\n'
     return header.encode('ascii') + data + (b'\n' if len(data) % 2 else b'')
 
@@ -1439,7 +1965,8 @@ def main(argv):
         i += 1
     pkg = opts.get('--pkg') or None
     if cmd not in ('tv', 'pc', 'win', 'test', 'drive'):
-        sys.exit(__doc__)
+        print(__doc__, file=sys.stderr)
+        sys.exit('unknown command %s' % cmd)
     freed = prune_pkg_trees()
     if freed:
         print('build: freed %.2f GB in package trees idle for %d days' % (freed / 1024 ** 3, PKG_IDLE_DAYS))
@@ -1467,12 +1994,21 @@ def main(argv):
             sys.exit('the Windows app is built from the whole tree (no --pkg)')
         if not os.path.isdir(os.path.join(ROOT, 'windows')):
             sys.exit('the Windows app is a prototype and not part of this edition (no windows/ folder)')
+        pack = '--pack' in sys.argv
+        zipped = '--zip' in sys.argv
+        no_id = bool(opts.get('--no-client-id'))
+        if not client_id() and (pack or zipped or not no_id):
+            # like the TV build: without the ID the app cannot refresh its token
+            sys.exit('TWITCH_CLIENT_ID not found (tools/private.py or the environment); build with --no-client-id '
+                     'to go on without it (not with --pack or --zip)')
         ctx = Ctx('pc', out=os.path.join(ROOT, 'build', 'win'))
         ctx.windows = True
-        pack = '--pack' in sys.argv
-        build_pc(ctx, run=not opts.get('--no-run') and not pack)
+        ctx.bid = build_id(None, no_id and not client_id())
+        build_pc(ctx, run=not opts.get('--no-run') and not pack and not zipped)
         if pack:
             pack_windows(ctx)
+        if zipped:
+            zip_windows(ctx)
         return
     if pkg:
         # "pc --no-run" and "test" of a package record a pass; --skip-passed (the pre-commit hook) skips one whose
@@ -1511,8 +2047,35 @@ def run_cmd(cmd, ctx, opts, args):
     elif cmd == 'test':
         run_tests(ctx, opts['--only'].split(',') if '--only' in opts else None)
     elif cmd == 'drive':
-        run_drive(ctx, args)
+        run_drive(ctx, args, bool(opts.get('--serial')))
+
+
+def report_failure(argv):
+    """main, and on any abort a last line "build failed: <reason>" and exit code 1 (130 on Ctrl+C): a filtered output
+    (grep, tail) used to swallow the reason, and a test then ran against a missing exe."""
+    try:
+        main(argv)
+    except SystemExit as e:
+        if e.code in (None, 0):
+            raise
+        reason = e.code if isinstance(e.code, str) else 'exit code %s' % e.code
+        sys.stdout.flush()
+        if isinstance(e.code, str):
+            print(e.code, file=sys.stderr)
+        last = [ln.strip() for ln in reason.strip().splitlines() if ln.strip()]
+        print('build failed: %s' % (last[0] if len(last) == 1 else ' / '.join(last[:2])), file=sys.stderr, flush=True)
+        sys.exit(e.code if isinstance(e.code, int) else 1)
+    except KeyboardInterrupt:
+        sys.stdout.flush()
+        print('build failed: interrupted', file=sys.stderr, flush=True)
+        sys.exit(130)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        sys.stdout.flush()
+        print('build failed: %s: %s' % (type(e).__name__, e), file=sys.stderr, flush=True)
+        sys.exit(1)
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    report_failure(sys.argv[1:])

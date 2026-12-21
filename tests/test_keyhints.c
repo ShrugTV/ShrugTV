@@ -35,11 +35,25 @@ static PerfStats perf;
 Theme T;
 
 Uint32 app_now(void) { return now; }
-void app_dirty_at(Uint32 t) { (void)t; }
-void app_dirty(void) {}
+static int dirties;          /* app_dirty calls: the frames the legend asked for */
+void app_dirty(void) { dirties++; }
+/* one pending timer (keyhints keeps one), run by step() when due */
+static void (*tm_fn)(void *);
+static Uint32 tm_at;
+AppTimer app_timer(Uint32 delay_ms, void (*fn)(void *ud), void *ud)
+{
+    (void)ud;
+    tm_fn = fn;
+    tm_at = now + delay_ms;
+    return 1;
+}
+void app_timer_cancel(AppTimer t) { (void)t; tm_fn = NULL; }
 void app_animating(void) {}
 const PerfStats *app_perf(void) { return &perf; }
 Screen *nav_top(void) { return top; }
+KeyProfile keys_profile(void) { return KP_REMOTE; }      /* keys.c */
+int keys_has_colour_keys(void) { return 1; }
+const char *keys_colour_cap(KeyCode c) { (void)c; return NULL; }
 unsigned nav_version(void) { return ver; }
 int card_focused_now(Item *out) { if (card_on && out) *out = focused; return card_on; }
 int mini_on(void) { return mini; }
@@ -85,7 +99,12 @@ static int failed;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failed++; } } while (0)
 
 static void go(Screen *s) { top = s; ver++; }
-static void step(Uint32 ms) { now += ms; keyhints_tick(now); }
+static void step(Uint32 ms)
+{
+    now += ms;
+    if (tm_fn && (Sint32)(now - tm_at) >= 0) { void (*fn)(void *) = tm_fn; tm_fn = NULL; fn(NULL); }
+    keyhints_tick(now);
+}
 static int frame(void) { texts = 0; keyhints_draw(); perf.frames++; return texts; }   /* texts drawn */
 static void key(KeyCode c, KeyAction a) { KeyEv k; memset(&k, 0, sizeof k); k.code = c; k.act = a; keyhints_key(&k); }
 
@@ -171,6 +190,33 @@ int main(void)
     go(&home_scr);
     step(16);
     CHECK(settle(16) == 0);
+    step(1000);
+    CHECK(settle(300) == 7);
+
+    /* the legend's moment asks for one frame only while the page is still on top: a page
+     * covered within the second (a gallery, the player) or an arrow on another screen draws nothing at rest */
+    go(&other_scr);
+    step(16);
+    go(&home_scr);
+    step(16);
+    dirties = 0;
+    step(1000);
+    CHECK(dirties == 1);
+    go(&home_scr);
+    home_scr.gen = 17;                     /* a new page instance (back from another screen) */
+    step(16);
+    go(&other_scr);
+    step(16);
+    dirties = 0;
+    step(1100);
+    CHECK(dirties == 0);
+    key(K_RIGHT, KA_DOWN);                 /* a fast scroll on a screen without the legend */
+    step(100);
+    key(K_RIGHT, KA_DOWN);
+    step(1100);
+    CHECK(dirties == 0);
+    go(&home_scr);
+    step(16);
     step(1000);
     CHECK(settle(300) == 7);
 

@@ -29,10 +29,12 @@
  * CPU rule: nothing is drawn while nothing changes. The uptime text changes once a minute (app_dirty_at on the exact
  * minute of the uptime, not Android's 15 s ticker), pictures arrive through img.c, the cross-fade animates through it.
  */
+#include "accent.h"
 #include "anim.h"
 #include "app.h"
 #include "backdrop.h"
 #include "clock.h"
+#include "emptystate.h"
 #include "events.h"
 #include "fmt.h"
 #include "focus.h"
@@ -78,12 +80,14 @@ enum {
 enum { HERO_LOADING = 0, HERO_SIGNED_IN = 1, HERO_SIGNED_OUT = 2, HERO_ERROR = 3 };
 
 /* ---- geometry (px of the 1920 x 1080 frame; home.md 2.1, 3.1, 3.2) ---- */
-#define HERO_W 1920.0f
+#define HERO_W ((float)SCREEN_W)          /* the frame's width: wider in the Windows app */
 #define HERO_H 680.0f                     /* HeroHeight 340 dp */
 #define INFO_X 160.0f                     /* padding(start = 80 dp) */
 #define INFO_Y 72.0f                      /* padding(top = 36 dp) */
 #define INFO_W 880.0f                     /* width(440 dp) */
 #define GAP 16.0f                         /* Arrangement.spacedBy(8 dp) */
+#define BTN_GAP 28.0f                     /* 14 dp between the buttons: a lit one grows by 5 % a side (buttons B,
+) and must not touch its neighbour */
 #define AVATAR 72.0f                      /* 36 dp circle */
 #define PLACEHOLDER 0xFF2A2340u           /* HeroPreview.kt L122 */
 #define SELECT_MS 250                     /* HERO_IDLE_MS */
@@ -421,17 +425,25 @@ static long uptime_min(const Hero *st)
 
 static void draw_buttons(const Hero *st, float y)
 {
-    ButtonSpec b;
-    float x = INFO_X;
+    ButtonSpec b[3];
+    float bx[3], x = INFO_X;
     static const StrId labels[3] = { S_home_watch, S_home_to_channel, S_home_multiview };
-    for (int i = 0; i < buttons(st); i++) {
-        memset(&b, 0, sizeof b);
-        b.label = tr(labels[i]);
-        b.icon = i == 0 ? IC_home_play : IC_NONE;
-        b.kind = i == 0 ? BTN_PRIMARY : BTN_PLAIN;
-        b.bold = i == 0;
-        int f = st->focused && st->btn == i;
-        x += w_button(fid(st, 1, i), &b, x, y, f, f && st->pressed) + GAP;
+    int n = buttons(st);
+    for (int i = 0; i < n; i++) {
+        memset(&b[i], 0, sizeof b[i]);
+        b[i].label = tr(labels[i]);
+        b[i].icon = i == 0 ? IC_home_play : IC_NONE;
+        b[i].kind = i == 0 ? BTN_PRIMARY : BTN_PLAIN;
+        b[i].bold = i == 0;
+        bx[i] = x;
+        x += w_button_width(&b[i]) + BTN_GAP;
+    }
+    /* the focused one last: its shadow lies over the neighbours, not under them */
+    int fb = st->focused ? st->btn : -1;
+    for (int k = 0; k < n; k++) {
+        int i = focus_draw_order(k, fb, n);
+        int f = i == fb;
+        w_button(fid(st, 1, i), &b[i], bx[i], y, f, f && st->pressed && keys_ok_down());
     }
 }
 
@@ -470,17 +482,22 @@ static void draw_info_hero(Screen *s, const Hero *st)
     ar.group = s->gen;
     ar.visible = 1;
     img_draw(h->avatar, &ar, rectf(INFO_X, y + roundf((row2 - AVATAR) / 2), AVATAR, AVATAR), T.c.placeholder, 1);
+    accent_learn(h->login, h->avatar, &ar, 0);           /* stream accent */
     float tx = INFO_X + AVATAR + dp(10), ty = y + roundf((row2 - col) / 2);
-    gfx_push_clip(rectf(tx, ty, INFO_X + INFO_W - tx, col));   /* maxLines = 1, overflow Clip */
-    text_draw(h->name, &ns, NULL, tx, ty, T.c.text);
-    text_draw(h->game, &cs, NULL, tx, ty + nh, T.c.accentLight);
+    gfx_push_clip(rectf(tx, ty, INFO_X + INFO_W - tx, col));   /* maxLines = 1 */
+    TextBox one = { INFO_X + INFO_W - tx, 1, TXT_LEFT };        /* a long name ends in "…" (H10) */
+    text_draw(h->name, &ns, &one, tx, ty, T.c.text);
+    text_draw(h->game, &cs, &one, tx, ty + nh, T.c.accentLight);
     gfx_pop_clip();
     y += row2 + GAP;
-    /* 3. title 13 sp textMedium, at most 2 lines, ellipsis */
+    /* 3. title 13 sp textMedium, at most 2 lines, ellipsis. The row always keeps room for both lines so the buttons
+       stay where they are when the hero changes between a one- and a two-line title (31 px jump,
+       H11) */
     TextStyle ts = text_style(13, FW_REGULAR);
     TextBox tb = { INFO_W, 2, TXT_LEFT };
     TextMetrics tm = text_draw(h->title, &ts, &tb, INFO_X, y, T.c.textMedium);
-    y += px_h(h->title[0] ? tm.h : text_line_height(&ts)) + GAP;
+    float two = 2 * text_line_height(&ts);
+    y += px_h(tm.h > two ? tm.h : two) + GAP;
     /* 4. Watch / Go to channel / Multiview */
     draw_buttons(st, y);
 }
@@ -501,14 +518,18 @@ static void draw_info(Screen *s, Hero *st)
         b.icon = IC_NONE;
         b.kind = BTN_PRIMARY;
         b.bold = 1;
-        w_button(fid(st, 2, 0), &b, INFO_X, y, st->focused, st->focused && st->pressed);
+        w_button(fid(st, 2, 0), &b, INFO_X, y, st->focused, st->focused && st->pressed && keys_ok_down());
         break;
     }
-    case M_ERROR:
-        /* StatusNote(ERROR, "", retry, errorText = loginState.text.ifBlank { null }) */
-        w_status_note_ex(fid(st, 3, 0), NOTE_ERROR, "", st->err[0] ? st->err : NULL, 1,
-                         rectf(INFO_X, INFO_Y, INFO_W, 0), st->focused, st->focused && st->pressed);
+    case M_ERROR: {
+        /* the shared empty/error state (reload symbol, heading, "Try again") from the top of the info column instead
+           of a start-aligned line and button: the same look as the clips, categories and statistics pages; it fits
+           above the rows (H17). errorText = loginState.text.ifBlank { null } */
+        EmptyState e = { NOTE_ERROR, IC_NONE, NULL, st->err[0] ? st->err : NULL, NULL, 0 };
+        w_empty_state(fid(st, 3, 0), &e, rectf(INFO_X, INFO_Y, INFO_W, 0), st->focused,
+                      st->focused && st->pressed && keys_ok_down(), NULL);
         break;
+    }
     case M_EMPTY: {
         TextStyle t = text_style(22, FW_BOLD);
         TextBox box = { INFO_W, 0, TXT_LEFT };
@@ -554,6 +575,7 @@ static void draw_background(Screen *s, Hero *st)
         }
 #endif
     }
+    if (url[0]) accent_learn(st->hero.login, url, &rq, 1);   /* the avatar's colour first, this one if it has none */
     if (live >= 1) { /* only the video */ }
     else if (url[0]) img_draw(url, &rq, box, PLACEHOLDER, 1 - live);
     else gfx_fill(box, argb_fade(PLACEHOLDER, 1 - live));
@@ -568,6 +590,7 @@ static void hero_draw(Screen *s)
 #endif
     gfx_tag("hero");
     draw_background(s, st);
+    accent_follow(s->gen, mode(st) == M_HERO ? st->hero.login : "");   /* before the buttons */
     draw_info(s, st);
     gfx_tag(NULL);
 }
@@ -577,9 +600,9 @@ static int hero_tick(Screen *s, Uint32 now)
 {
     Hero *st = s->st;
     (void)now;
-    /* the picture fills the hero's width; its middle 680 of 1080 px show, the page covers the rest */
+    /* the 16:9 picture fills the hero's width; its middle 680 of 1080 px show, the page covers the rest */
     preview_want(s->gen, st->active && mode(st) == M_HERO && st->hero.kind == IT_STREAM ? &st->hero : NULL,
-                 rectf(0, (HERO_H - SCREEN_H) / 2, SCREEN_W, SCREEN_H), 1);
+                 rectf(0, (HERO_H - SCREEN_W * 9 / 16) / 2, SCREEN_W, SCREEN_W * 9 / 16), 1);
     if (backdrop_bake()) return 1;      /* once per skin; draw() never rasterises */
     if (!st->has_hero || mode(st) != M_HERO || st->hero.started_ms <= 0) return 0;
     long m = uptime_min(st);

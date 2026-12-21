@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_about.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="info_about_1">Twitch の非公式 Android TV クライアントです。ライブ配信、動画、チャット、チャンネルをリモコンで操作できます。</string>
+    <string name="info_about_footer">バージョン %1$s · 非公式クライアント、Twitch とは無関係です</string>
+    <string name="info_privacy_controller">「運営者情報」に記載の提供者です。アプリ自体は提供者に何も送信しません。</string>
+</resources>

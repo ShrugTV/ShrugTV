@@ -578,7 +578,12 @@ void sl_register_master(int slot, const char *master_url, const char *master, co
 
 /* ---- alternate tokens ------------------------------------------------------------------------------------------ */
 
-static int http_net(const char *url, const char *body, int prio, char **out)
+/* The requests of an alternate search end at once when the bridge slot it runs for is asked to end
+ * (bridge_cancel_flag): bridge_stop waits for that producer thread, and up to 3 player types x
+ * 2 tries x (token + master + media playlist) at 7 s each held a channel change for up to a minute on a hanging net. */
+static int aborted(const volatile int *cancel) { return cancel && *cancel; }
+
+static int http_net(const char *url, const char *body, int prio, const volatile int *cancel, char **out)
 {
     static const char *const get_h[] = { "User-Agent: ShrugTV", NULL };
     static const char *const post_h[] = { "User-Agent: ShrugTV", "Client-ID: " TW_GQL_CLIENT_ID,
@@ -586,7 +591,7 @@ static int http_net(const char *url, const char *body, int prio, char **out)
     NetOpts o = { (NetPrio)prio, HTTP_TIMEOUT_MS, body ? post_h : get_h, body, NULL, 0 };
     Buf b;
     memset(&b, 0, sizeof b);
-    net_request_ex(url, &o, &b);
+    net_request_cancel(url, &o, cancel, &b);
     int ok = b.status == 200;
     if (ok) *out = dup(b.data ? b.data : "");
     else LOGW(TAG, "HTTP %ld", b.status);
@@ -594,11 +599,18 @@ static int http_net(const char *url, const char *body, int prio, char **out)
     return ok && *out;
 }
 
-static int http(const char *url, const char *body, int prio, char **out)
+static int http(const char *url, const char *body, int prio, const volatile int *cancel, char **out)
 {
     SlHttp fn = http_fn;
     *out = NULL;
-    return fn ? fn(url, body, prio, out) : http_net(url, body, prio, out);
+    if (aborted(cancel)) return 0;
+    int ok = fn ? fn(url, body, prio, out) : http_net(url, body, prio, cancel, out);
+    if (ok && aborted(cancel)) {        /* answered, but nobody waits for it any more */
+        free(*out);
+        *out = NULL;
+        return 0;
+    }
+    return ok;
 }
 
 /* URLEncoder.encode: letters, digits and ".-*_" stay, space -> '+', every other byte %XX */
@@ -628,7 +640,8 @@ static unsigned rnd(void)
 
 /* The variants of a fresh master for that player type, cached 5 min; -1 = token or usher failed.
  * *out is malloc'd. */
-static int alt_master(const char *ch, const char *type, int refresh, int prio, SlVariant **out)
+static int alt_master(const char *ch, const char *type, int refresh, int prio, const volatile int *cancel,
+                      SlVariant **out)
 {
     char key[96];
     snprintf(key, sizeof key, "%s|%s", ch, type);
@@ -656,7 +669,7 @@ static int alt_master(const char *ch, const char *type, int refresh, int prio, S
              "playerBackend: \\\"mediaplayer\\\", playerType: \\\"%s\\\"}) { value signature } }\"}",
              ch, platform, type);
     char *resp = NULL;
-    if (!http("https://gql.twitch.tv/gql", body, prio, &resp)) return -1;
+    if (!http("https://gql.twitch.tv/gql", body, prio, cancel, &resp)) return -1;
     Sj *root = sj_parse(resp);
     free(resp);
     const Sj *tok = root ? sj_get(sj_get(root, "data"), "streamPlaybackAccessToken") : NULL;
@@ -685,7 +698,7 @@ static int alt_master(const char *ch, const char *type, int refresh, int prio, S
     sj_free(root);
     free(enc);
     char *mtext = NULL;
-    int ok = http(usher, NULL, prio, &mtext);
+    int ok = http(usher, NULL, prio, cancel, &mtext);
     free(usher);
     if (!ok) return -1;
     SlVariant *v = NULL;
@@ -709,7 +722,7 @@ static int alt_master(const char *ch, const char *type, int refresh, int prio, S
 }
 
 /* A media playlist without "stitched" from another player type, or NULL; type = the one that gave it */
-static char *find_clean_alt(const SlVariant *wanted, int prio, char *type_out, size_t tn)
+static char *find_clean_alt(const SlVariant *wanted, int prio, const volatile int *cancel, char *type_out, size_t tn)
 {
     const char *order[4];
     int no = 0;
@@ -721,10 +734,10 @@ static char *find_clean_alt(const SlVariant *wanted, int prio, char *type_out, s
     if (pref[0]) order[no++] = pref;
     for (int i = 0; i < 3; i++)
         if (strcmp(ALT_TYPES[i], pref)) order[no++] = ALT_TYPES[i];
-    for (int t = 0; t < no; t++) {
-        for (int attempt = 0; attempt < 2; attempt++) {
+    for (int t = 0; t < no && !aborted(cancel); t++) {
+        for (int attempt = 0; attempt < 2 && !aborted(cancel); attempt++) {
             SlVariant *v = NULL;
-            int n = alt_master(wanted->channel, order[t], attempt > 0, prio, &v);
+            int n = alt_master(wanted->channel, order[t], attempt > 0, prio, cancel, &v);
             if (n < 0) break;
             const SlVariant *match = sl_pick_variant(v, n, wanted);
             if (!match) {
@@ -732,7 +745,7 @@ static char *find_clean_alt(const SlVariant *wanted, int prio, char *type_out, s
                 break;
             }
             char *media = NULL;
-            int ok = http(match->url, NULL, prio, &media);
+            int ok = http(match->url, NULL, prio, cancel, &media);
             char video[64];
             snprintf(video, sizeof video, "%s", match->video);
             sl_free_variants(v, n);
@@ -824,7 +837,19 @@ char *sl_process(int slot, const char *url, const char *text)
     if (counted) searching[slot]++;
     unlock();
     char type[16] = "";
-    char *alt = find_clean_alt(&want, prio_of(slot), type, sizeof type);
+    const volatile int *cancel = bridge_cancel_flag();
+    Uint32 t0 = now_ms();
+    char *alt = find_clean_alt(&want, prio_of(slot), cancel, type, sizeof type);
+    if (aborted(cancel)) {
+        /* the slot ends (a channel change, Back): nobody plays this playlist; the section is not changed */
+        free(alt);
+        lock();
+        if (counted) searching[slot]--;
+        unlock();
+        LOGAI(LA_NET, "alternate search for %s in slot %d stopped after %u ms: the slot ends", want.channel, slot,
+              (unsigned)(now_ms() - t0));
+        return NULL;
+    }
     char label[64];
     if (alt) snprintf(label, sizeof label, "%s (%s)", SL_LABEL_ALT, type);
     else snprintf(label, sizeof label, "%s", SL_LABEL_TRIM);

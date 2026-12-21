@@ -1,7 +1,9 @@
 /*
  * Seek previews of a recording (P27): while the user seeks, a picture of the target position
- * from the recording's storyboards above the playhead (bar open) or above the seek HUD (bar closed), with the time and
- * the chapter name in a rounded frame.
+ * from the recording's storyboards right above the playhead, the target time under it and the jump and chapter as a
+ * small line, without a frame. With the bar open it stands on the bar's timeline; with the bar
+ * closed on a thin seek line at the bottom (pv_preview_seekline), so it is always at the playhead, never in the centre.
+ * The picture's round corners are cut into the decoded sheet on the worker (alpha), so drawing stays one copy.
  *
  * Nothing happens until the first seek step of a recording. Then one job asks GQL for video.seekPreviewsURL and
  * fetches the info file (tw_vod.c); after that the sheet holding the wanted tile is fetched and decoded on a worker
@@ -11,18 +13,21 @@
  * recording and is freed when another item opens or the player closes. Without storyboards (no URL, an error, a
  * clip) nothing is drawn: the player behaves as before.
  */
+#include "accent.h"
 #include "pv_int.h"
 
 #include "app.h"
 #include "gfx.h"
 #include "jobs.h"
 #include "log.h"
+#include "media.h"
 #include "net.h"
 #include "testdrive.h"
 #include "text.h"
 #include "theme.h"
 
 #include <SDL2/SDL_image.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +35,8 @@
 #define TAG "playervod"
 #define PV_SB_CACHE 4
 #define PV_SB_BAND_BYTES (640 * 1024)   /* per frame: about 150 rows of an 1100 px sheet */
+#define PV_PREVIEW_W 320.0f             /* frame px of the picture */
+#define PV_PREVIEW_R 16.0f              /* its corner radius in frame px (8 dp) */
 
 typedef enum { SH_FREE, SH_LOADING, SH_UPLOADING, SH_READY, SH_FAILED } ShState;
 
@@ -125,6 +132,8 @@ static void info_done(void *ud, int dropped)
     free(j);
 }
 
+static void round_tiles(SDL_Surface *s, int tw, int th);
+
 static void sheet_run(void *ud)
 {
     SbJob *j = ud;
@@ -142,10 +151,49 @@ static void sheet_run(void *ud)
         if (raw) {
             j->surf = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
             SDL_FreeSurface(raw);
+            if (j->surf) round_tiles(j->surf, j->sb.w, j->sb.h);
         }
     }
     buf_free(&b);
     j->ms = SDL_GetTicks() - t0;
+}
+
+/* cuts the round corners of every tile into the sheet's alpha (worker thread): the radius is PV_PREVIEW_R at the
+ * drawn width PV_PREVIEW_W, in tile px; the edge pixel gets its coverage (4x4 samples) */
+static void round_tiles(SDL_Surface *s, int tw, int th)
+{
+    if (tw <= 0 || th <= 0 || s->format->format != SDL_PIXELFORMAT_ARGB8888) return;
+    float r = PV_PREVIEW_R * (float)tw / PV_PREVIEW_W;
+    int n = (int)ceilf(r);
+    if (n < 1 || 2 * n > tw || 2 * n > th) return;
+    unsigned char cov[64 * 64];
+    if (n > 64) return;
+    for (int y = 0; y < n; y++)                 /* coverage of the top-left corner, 0..255 */
+        for (int x = 0; x < n; x++) {
+            int in = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++) {
+                    float dx = r - ((float)x + (sx + 0.5f) / 4.0f), dy = r - ((float)y + (sy + 0.5f) / 4.0f);
+                    if (dx <= 0 || dy <= 0 || dx * dx + dy * dy <= r * r) in++;
+                }
+            cov[y * n + x] = (unsigned char)(in * 255 / 16);
+        }
+    if (SDL_MUSTLOCK(s)) SDL_LockSurface(s);
+    for (int ty = 0; ty + th <= s->h; ty += th)
+        for (int tx = 0; tx + tw <= s->w; tx += tw)
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++) {
+                    unsigned c = cov[y * n + x];
+                    if (c == 255) continue;
+                    int px[4] = { tx + x, tx + tw - 1 - x, tx + x, tx + tw - 1 - x };
+                    int py[4] = { ty + y, ty + y, ty + th - 1 - y, ty + th - 1 - y };
+                    for (int k = 0; k < 4; k++) {
+                        Uint32 *p = (Uint32 *)((Uint8 *)s->pixels + (size_t)py[k] * (size_t)s->pitch) + px[k];
+                        Uint32 a = (*p >> 24) * c / 255;
+                        *p = (*p & 0x00FFFFFFu) | (a << 24);
+                    }
+                }
+    if (SDL_MUSTLOCK(s)) SDL_UnlockSurface(s);
 }
 
 static Sheet *find_sheet(int idx)
@@ -206,6 +254,7 @@ static void want_sheet(int idx)
     slot->wanted = now ? now : 1;
     j->gen = sb.gen;
     j->sheet = idx;
+    j->sb = sb.sb;                             /* the tile size: round_tiles cuts the corners */
     if (!jobs_submit(JP_VISIBLE, 0, NULL, sheet_run, sheet_done, j)) {
         free(j);
         slot->st = SH_FREE;
@@ -286,31 +335,60 @@ int pv_preview_tick(void)
 
 /* ---- drawing ---- */
 
-/* the frame's size for the current storyboard; 0 = nothing to draw (no storyboard, or not seeking) */
+static TextStyle time_style(void) { return text_style(14, FW_BOLD); }
+static TextStyle small_style(void) { return text_style(12, FW_SEMIBOLD); }
+
+/* the small line under the time: the jump of the seek HUD ("+17:20", the part before the arrow) and the chapter */
+static void small_line(long target_ms, char *out, size_t n)
+{
+    out[0] = 0;
+    const char *arrow = pv.hud[0] ? strstr(pv.hud, "\xE2\x86\x92") : NULL;
+    if (arrow) {
+        size_t k = (size_t)(arrow - pv.hud);
+        while (k > 0 && pv.hud[k - 1] == ' ') k--;
+        if (k >= n) k = n - 1;
+        memcpy(out, pv.hud, k);
+        out[k] = 0;
+    }
+    int ci = pv.nch ? chapter_index_at(pv.ch, pv.nch, target_ms) : -1;
+    if (ci >= 0) {
+        size_t k = strlen(out);
+        snprintf(out + k, n - k, "%s%s", k ? " \xC2\xB7 " : "", pv.ch[ci].name);
+    }
+}
+
+/* the preview's size for the current storyboard; 0 = nothing to draw (no storyboard, or not seeking) */
 int pv_preview_size(float *w, float *h)
 {
     if (!pv.preview_on || sb.st != PVSB_READY || tween_value(&pv.hud_fade) <= 0.001f) return 0;
-    TextStyle ts = text_style(14, FW_BOLD), cs = text_style(12, FW_REGULAR);
-    float iw = dp(176), ih = iw * (float)sb.sb.h / (float)sb.sb.w;
-    *w = iw + dp(12);
-    *h = dp(6) + ih + dp(6) + text_line_height(&ts) + (pv.nch ? text_line_height(&cs) : 0) + dp(8);
+    TextStyle ts = time_style(), cs = small_style();
+    float iw = PV_PREVIEW_W, ih = iw * (float)sb.sb.h / (float)sb.sb.w;
+    char sl[160];
+    small_line(pv.seek_target, sl, sizeof sl);
+    *w = iw;
+    *h = ih + dp(6) + text_line_height(&ts) + (sl[0] ? text_line_height(&cs) : 0);
     return 1;
 }
 
-/* the frame with its top-left corner at x, y (pv_preview_size gave its size) */
+/* white text with a soft dark copy under it (one cached texture, drawn twice) */
+static void shadow_text(const char *t, const TextStyle *st, const TextBox *b, float x, float y, Argb c)
+{
+    text_draw(t, st, b, x, y + dp(1), 0xB3000000);
+    text_draw(t, st, b, x, y, c);
+}
+
+/* the preview with its top-left corner at x, y (pv_preview_size gave its size) */
 void pv_preview_draw(float x, float y, long target_ms)
 {
     float w, h;
     if (!pv_preview_size(&w, &h)) return;
-    TextStyle ts = text_style(14, FW_BOLD), cs = text_style(12, FW_REGULAR);
+    TextStyle ts = time_style(), cs = small_style();
     float a = tween_value(&pv.hud_fade);
-    float iw = w - dp(12), ih = iw * (float)sb.sb.h / (float)sb.sb.w;
+    float iw = w, ih = iw * (float)sb.sb.h / (float)sb.sb.w;
     gfx_push_alpha(a);
     gfx_tag("seek_preview");
-    Rectf fr = rectf(x, y, w, h);
-    gfx_rrect(fr, rad(12), 0xE0000000);
-    gfx_rrect_stroke(fr, rad(12), dp(1), glass(0.2f));
-    Rectf ir = rectf(x + dp(6), y + dp(6), iw, ih);
+    Rectf ir = rectf(x, y, iw, ih);
+    gfx_glow(ir, PV_PREVIEW_R, dp(10), 0x99000000);   /* soft shadow, baked 9-slice */
     int sheet, col, row;
     int tile = vod_storyboard_tile(&sb.sb, target_ms, &sheet, &col, &row);
     Sheet *s = tile >= 0 ? find_sheet(sheet) : NULL;
@@ -318,14 +396,40 @@ void pv_preview_draw(float x, float y, long target_ms)
     int shown = s && s->tex && (s->st == SH_READY || (s->st == SH_UPLOADING && src.y + src.h <= s->up_rows)) &&
                 src.x + src.w <= s->w && src.y + src.h <= s->h;
     if (shown) gfx_tex(s->tex, &src, ir, 0xFFFFFFFF);
-    else gfx_rrect(ir, rad(6), TV.c.surface);
-    char t[24];
+    else gfx_rrect(ir, PV_PREVIEW_R, TV.c.surface);
+    char t[24], sl[160];
     vod_format_time(target_ms, t, sizeof t);
+    small_line(target_ms, sl, sizeof sl);
     TextBox tb = { iw, 1, TXT_CENTER };
     float ty = ir.y + ih + dp(6);
-    text_draw(t, &ts, &tb, ir.x, ty, 0xFFFFFFFF);
-    int ci = pv.nch ? chapter_index_at(pv.ch, pv.nch, target_ms) : -1;
-    if (ci >= 0) text_draw(pv.ch[ci].name, &cs, &tb, ir.x, ty + text_line_height(&ts), TV.c.textMedium);
+    shadow_text(t, &ts, &tb, ir.x, ty, 0xFFFFFFFF);
+    if (sl[0]) shadow_text(sl, &cs, &tb, ir.x, ty + text_line_height(&ts), 0xFFE6E6E6);
     gfx_tag(NULL);
     gfx_pop_alpha();
+}
+
+/* The bar is closed: a thin seek line at the bottom of the video area (the bar's margin, round ends) with the preview
+ * above the target. 1 = drawn (the caller leaves out its HUD box: the preview names the jump). */
+int pv_preview_seekline(Rectf va)
+{
+    float pw, ph;
+    long dur = pv.tl_dur > 0 ? pv.tl_dur : media_duration_ms();
+    if (!pv_preview_size(&pw, &ph) || dur <= 0) return 0;
+    float a = tween_value(&pv.hud_fade);
+    float m = dp(48), x = va.x + m, w = va.w - 2 * m, th = 6.0f, cy = va.y + va.h - dp(40);
+    float prog = (float)pv.seek_target / (float)dur;
+    prog = prog < 0 ? 0 : prog > 1 ? 1 : prog;
+    float played = w * prog;
+    gfx_push_alpha(a);
+    gfx_tag("seek_line");
+    gfx_rrect(rectf(x, cy - th / 2, w, th), th / 2, 0x59FFFFFF);
+    if (played >= th) gfx_rrect(rectf(x, cy - th / 2, played, th), th / 2, accent_for(pv.cur.login, TV.c.accent));
+    gfx_circle(x + played, cy, dp(5), 0xFFFFFFFF);
+    gfx_tag(NULL);
+    gfx_pop_alpha();
+    float px = x + played - pw / 2;
+    if (px < x) px = x;
+    if (px + pw > x + w) px = x + w - pw;
+    pv_preview_draw(px, cy - dp(14) - ph, pv.seek_target);
+    return 1;
 }

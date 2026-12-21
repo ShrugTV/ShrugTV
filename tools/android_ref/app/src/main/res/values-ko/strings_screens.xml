@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_screens.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="browse_title">탐색</string>
+    <string name="browse_categories">카테고리</string>
+    <string name="browse_live">라이브 채널</string>
+    <string name="category_sort">정렬:</string>
+    <string name="category_sort_viewers">시청자 (많은 순)</string>
+    <string name="category_sort_viewers_asc">시청자 (적은 순)</string>
+    <string name="category_sort_recent">최근 시작</string>
+    <string name="category_sort_relevance">추천</string>
+</resources>

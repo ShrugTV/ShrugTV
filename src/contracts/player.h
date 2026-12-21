@@ -58,6 +58,12 @@ typedef struct PlayerExt {
     /* An extra bar row above the buttons (live rewind timeline): height in px when present, 0 = none. */
     float (*bar_row_height)(void);
     void (*bar_row_draw)(Rectf area, int focused);
+    /* v1 append: a live stream is paused only where it can go on from the paused point (live
+     * rewind with a found recording, P34). The first extension with pause_offered decides; with none a live stream
+     * is not paused at all (a short hint instead). Recordings and clips pause as before. */
+    int  (*pause_offered)(void);                  /* 1 = the live stream shown may be paused */
+    void (*paused)(void);                         /* the core paused the live stream: note the point */
+    int  (*resume)(void);                         /* 1 = went on by itself (inside the window or into the recording) */
 } PlayerExt;
 void player_register_ext(const PlayerExt *e);     /* from REGISTER_INIT; NULL members = not used */
 int  player_bar_open(void);                       /* control bar shown (extensions draw their row only then) */
@@ -83,5 +89,8 @@ int    mini_key(const KeyEv *k);                  /* keys.c, before nav_key; 1 =
 void   mini_draw(void);                           /* app.c, after nav_draw */
 /* v1 append: the colour keys on the pages (colorkeys.c); the player keeps its own */
 int    colorkey(const KeyEv *k);                  /* keys.c, after mini_key; 1 = consumed */
+/* v1 append: the pointer over the mini player: a click opens the player, the page under it gets
+ * neither hover nor click nor wheel. keys.c, before the page's pointer; 1 = consumed */
+int    mini_pointer(const SDL_Event *e);
 
 #endif

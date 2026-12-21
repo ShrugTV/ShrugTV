@@ -92,6 +92,17 @@ static StrId status_id(DeviceFlowStatus s)
     }
 }
 
+/* the status dot: a failure red, an expired code amber, waiting and the rest the accent, so "Twitch unreachable" no
+ * longer looks like "waiting for approval" */
+static Argb status_dot(DeviceFlowStatus s)
+{
+    switch (s) {
+    case DF_ERROR: case DF_DENIED: return W_DANGER;
+    case DF_EXPIRED: return 0xFFF5A524u;
+    default: return T.c.accentLight;
+    }
+}
+
 static void status_text(const DeviceFlow *df, char *out, size_t n)
 {
     StrId id = status_id(df->status);
@@ -231,7 +242,7 @@ static void draw_column(const DeviceFlow *df)
     /* status pill: RoundedCornerShape(50), as wide as its content */
     float pw = dp(12) + dp(7) + dp(8) + pm.w + dp(12);
     gfx_rrect(rectf(x, y, pw, h_pill), h_pill / 2, glass(0.08f));
-    gfx_circle(x + dp(12) + dp(3.5f), y + h_pill / 2, dp(3.5f), T.c.accentLight);
+    gfx_circle(x + dp(12) + dp(3.5f), y + h_pill / 2, dp(3.5f), status_dot(df->status));
     text_draw(status, &ps, &pill_box, x + dp(12) + dp(7) + dp(8), y + (h_pill - pm.h) / 2, T.c.textMedium);
 }
 

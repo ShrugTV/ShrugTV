@@ -60,6 +60,7 @@ static float alpha = 1, alpha_stack[STACK];
 static int alpha_n;
 static Rectf clip_stack[STACK];
 static int clip_n;
+static unsigned clip_ser[STACK], clip_ser_next;   /* gfx_clip_serial */
 static int clip_empty;
 static int warm_n;               /* gfx_warm_begin depth */
 static float org_x, org_y;               /* frame px of the current target's (0,0) */
@@ -67,6 +68,8 @@ static int drawlog_on, notes_off;
 static const char *tag;
 static Uint32 frame_no = 1;
 static int depth;                /* open gfx_layer_begin calls, also those beyond LAYER_DEPTH */
+static float px_scale = 1;       /* gfx_px_scale */
+static float px_x0, px_y0;       /* frame px of the window's top-left pixel (letterbox), for gfx_tex_px */
 
 /* group layers: pooled render targets (gfx_layer_begin/end) */
 static struct { SDL_Texture *tex; int w, h; Uint32 used; int busy; } pool[POOL];
@@ -308,7 +311,20 @@ void gfx_begin_frame(void)
     SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
     set_color(T.c.background | 0xFF000000u);
     SDL_RenderClear(R);
+#ifdef SHRUG_WINDOWS
+    /* the scale SDL applies to the frame (SDL_RenderSetLogicalSize or whatever app.c/winapp.c set), the smaller axis
+     * when they differ; a scale within 0.2 % of 1 counts as 1 so a 1920x1080 window keeps the old path exactly */
+    float sx = 1, sy = 1;
+    SDL_RenderGetScale(R, &sx, &sy);
+    float s = sx < sy ? sx : sy;
+    if (!(s > 0.25f && s < 8.0f) || fabsf(s - 1.0f) < 0.002f) s = 1;
+    px_scale = s;
+    px_x0 = px_y0 = 0;
+    if (s != 1) SDL_RenderWindowToLogical(R, 0, 0, &px_x0, &px_y0);
+#endif
 }
+
+float gfx_px_scale(void) { return px_scale; }
 
 static void layers_trim(void);
 
@@ -398,9 +414,13 @@ void gfx_push_clip(Rectf r)
         float x1 = SHRUG_MIN(s.x + s.w, c.x + c.w), y1 = SHRUG_MIN(s.y + s.h, c.y + c.h);
         s = rectf(x0, y0, x1 > x0 ? x1 - x0 : 0, y1 > y0 ? y1 - y0 : 0);
     }
-    if (clip_n < STACK) clip_stack[clip_n++] = s;
+    if (clip_n < STACK) { clip_ser[clip_n] = ++clip_ser_next; clip_stack[clip_n++] = s; }
     apply_clip();
 }
+
+int gfx_clip_depth(void) { return clip_n; }
+unsigned gfx_clip_serial(int level) { return level >= 1 && level <= clip_n ? clip_ser[level - 1] : 0; }
+unsigned gfx_clip_pushes(void) { return clip_ser_next; }
 
 void gfx_pop_clip(void)
 {
@@ -795,6 +815,33 @@ void gfx_tex(SDL_Texture *t, const SDL_Rect *src, Rectf dst, Argb tint)
         gfxi_copy_dev(t, src, &o, gfxi_faded(tint));
     }
     gfxi_note("image", s, tint);
+}
+
+void gfx_tex_px(SDL_Texture *t, Rectf dst, Argb tint)
+{
+#ifdef SHRUG_WINDOWS
+    ASSERT_MAIN();
+    if (!t) return;
+    if (px_scale == 1 || depth || SDL_GetRenderTarget(R)) { gfx_tex(t, NULL, dst, tint); return; }
+    Rectf s = gfxi_apply(dst);
+    if (!gfxi_skip()) {
+        Argb c = gfxi_faded(tint);
+        if (ARGB_A(c)) {
+            SDL_FRect o = { s.x, s.y, s.w, s.h };
+            if (xf.a == 1.0f) {
+                o.x = px_x0 + roundf((s.x - px_x0) * px_scale) / px_scale;
+                o.y = px_y0 + roundf((s.y - px_y0) * px_scale) / px_scale;
+            }
+            SDL_SetTextureColorMod(t, ARGB_R(c), ARGB_G(c), ARGB_B(c));
+            SDL_SetTextureAlphaMod(t, ARGB_A(c));
+            SDL_RenderCopyF(R, t, NULL, &o);
+            count_call();
+        }
+    }
+    gfxi_note("image", s, tint);
+#else
+    gfx_tex(t, NULL, dst, tint);
+#endif
 }
 
 void gfx_tex_crop(SDL_Texture *t, int tw, int th, Rectf dst, Argb tint)

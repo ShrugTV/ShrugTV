@@ -17,8 +17,14 @@
  * - the error retry (player_live-v7: 2 s, 4 s with a fresh token, then the error stands) and the stall watch
  *   (player_live-19: health.c, once a second, pref_player_self_heal);
  * - VOD and clip starts at a position (media_play_at), recordings through the bridge's VOD mode.
+ *
+ * Windows: the prepared neighbour is also buffered by the second player (warm_tick, media_warm in
+ * media_windows.c), muted and unseen, while the player shows a live stream and nothing else needs that player; a zap to
+ * it takes that player over (media_play of the same URL). Off with pref_win_zap_warm, in multiview, the mini player, a
+ * page preview, audio only, a pause, the background and while a start or retry runs.
  */
 #include "playstart.h"
+#include "log.h"
 #include "app.h"
 #include "events.h"
 #include "fsutil.h"
@@ -27,14 +33,19 @@
 #include "jobs.h"
 #include "media.h"
 #include "net.h"
+#include "netstat.h"
 #include "playerr.h"
 #include "playlist.h"
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "quality.h"
 #include "twitch.h"
+#include "volume.h"
 #ifdef SHRUG_DESKTOP
 #include "testdrive.h"
+#endif
+#ifdef SHRUG_WINDOWS
+#include "media_windows.h"
 #endif
 
 #include <stdio.h>
@@ -58,6 +69,18 @@
 #define PLAYER_PREFETCH_MS 3000
 #define LL_LEAD 2                   /* live start lead in segments with low latency */
 #define HEALTH_TICK_MS 1000
+/* Keeping the live edge: a stall that left the picture this far past where the item normally
+ * plays goes back to the edge (assumption, to be tuned on the TV: with low latency the user wants the edge, without
+ * it a few seconds more are fine) */
+#define EDGE_BEHIND_LL_MS 4000
+#define EDGE_BEHIND_MS 8000
+/* A pause longer than the bridge's ring (16 segments of 2 s) minus the start lead lost its point: the TV's connection
+ * fell behind the ring. Resumed without the recording (rewind.c offers the paused point with it), the stream goes on at
+ * the edge instead of hanging until the stall watch reloads it 10 s later. */
+/* A step up the player could not make now (mini player) is asked again this much later (#568) */
+#define QRAISE_RETRY_MS 2000
+#define RING_SEGMENTS 16
+#define SEGMENT_MS 2000
 
 /* Recordings and clips are prepared too: a recording card after the dwell (token and playlists,
  * bridge_prepare_vod), the next recording of the end card, a clip card and the next clip of the queue (its URL) */
@@ -152,6 +175,7 @@ static Item neighbour;              /* the right neighbour in the player */
 static int neighbour_set;
 static Uint32 ok_at;                /* key press of the running start */
 static int waiting_first_picture;
+static int waiting_picture;         /* the same until a frame of it is shown (picture_ms; PLAYING may come before) */
 static int url_wanted;              /* a start has no URL yet: what plays meanwhile is the stream before it */
 static Uint32 last_start_ms;
 static PsHooks hooks;
@@ -168,6 +192,20 @@ static char last_error[160];
 static Uint32 health_at;            /* next stall check */
 static AppTimer health_timer;
 static int health_reloads, retries; /* counters for the log and testdrive */
+static EdgeKeep edge;               /* where the live item normally plays behind its edge */
+static int edge_keeps;              /* testdrive: stalls after which it went back to the edge */
+static Uint32 paused_at;            /* ps_note_pause: the live stream was paused then (0 = not) */
+static QualityWatch qwatch;         /* stalls of the item and the steps down made for them */
+static int (*qstep_fn)(int dir, int cap, const char *login);
+static int qsteps;                  /* testdrive: steps made (down and up) */
+static long long qcalm_ms = QWATCH_CALM_MS;
+/* The network and the item that plays: net_lost = the network went away while it was wanted (or
+ * it started without one); while offline no retry and no stall reload starts it again (each would only fail, and the
+ * stall watch gave up after three), and EV_NET 1 loads it again at once unless its picture still moves. */
+static int net_lost;
+static int net_reloads;             /* testdrive: loads again on the network's return */
+static long off_pos = -2;           /* the position at the last check while offline, and when it last moved */
+static Uint32 off_move_at;
 /* Last known position of the recording that plays: a reload or retry resumes there. The pipeline is already stopped
  * (IDLE, position -1) when a retry is due, and a fresh load reports no position until its first event. */
 static long vod_pos;
@@ -196,6 +234,7 @@ static int halts_expected(const int halts, int slot)
 
 static int in_background;           /* EV_FOREGROUND 0: nothing is prepared on a page */
 static void on_foreground(int ev, int on, void *data, void *ud);
+static void on_net(int ev, int a, void *data, void *ud);
 
 static SDL_cond *tok_cond;
 
@@ -206,6 +245,7 @@ static void ensure_started(void)
     tok_cond = SDL_CreateCond();
     started = 1;
     app_listen(EV_FOREGROUND, on_foreground, NULL);
+    app_listen(EV_NET, on_net, NULL);
     in_background = !app_foreground();   /* the event before the first use is gone */
 }
 
@@ -224,6 +264,9 @@ static struct { char login[64]; char url[4400]; Uint32 at; } tok_cache[TOK_CACHE
 #define TOK_BUSY 4
 static char tok_busy[TOK_BUSY][64];    /* logins whose token is being fetched */
 static int tok_requests;               /* tw_playback_url calls (testdrive ps_tokens) */
+#ifdef SHRUG_DESKTOP
+static int tok_mark;                   /* testdrive ps_tokens_mark: ps_tokens_since counts from here */
+#endif
 
 /* "expires" of the token in the usher URL (seconds since 1970), 0 = not found. The value is the token's JSON as
  * URLEncoder wrote it: ..%22expires%22%3A1765400000%2C.. */
@@ -318,6 +361,14 @@ static void forget_token(const char *login)
     for (int i = 0; i < TOK_CACHE; i++)
         if (!login || !strcmp(tok_cache[i].login, login)) tok_cache[i].login[0] = 0;
     SDL_UnlockMutex(lock);
+}
+
+/* The mini player's retry (pl_mini.c): its new start must not take the token that may have failed */
+void ps_forget_token(const char *login)
+{
+    if (!started || !login || !login[0]) return;
+    forget_token(login);
+    fprintf(stderr, "time %u: token of %s dropped (retry)\n", SDL_GetTicks(), login);
 }
 
 /* The last clip URLs: the next clip of the queue and a clip card the focus rested on are fetched
@@ -444,7 +495,11 @@ static int prepared_for(const char *login, const char *sig, char *out, size_t n)
         fprintf(stderr, "playstart: prepared %s not used (%s, now %s)\n", login, pf_sig, sig);
         return 0;
     }
-    if (!strstr(pf_url, "/live.mp4") && SDL_GetTicks() - pf_at > PREFETCH_FRESH_MS) return 0;
+    int running = strstr(pf_url, "/live.mp4") != NULL;     /* the TV's bridge keeps producing */
+#ifdef SHRUG_WINDOWS
+    running = running || media_warm_plays(pf_url);          /* the warm player keeps fetching its playlist */
+#endif
+    if (!running && SDL_GetTicks() - pf_at > PREFETCH_FRESH_MS) return 0;
     snprintf(out, n, "%s", pf_url);
     play_url_slot = pf_slot;
     pf_ready_login[0] = 0;  /* from now on it is the stream that plays, not a prepared one */
@@ -953,6 +1008,9 @@ static void forget_prefetch(void)
     pf_ready_login[0] = 0;
     pf_login[0] = 0;
     SDL_UnlockMutex(lock);
+#ifdef SHRUG_WINDOWS
+    media_warm(NULL);               /* its local playlist goes with the slot */
+#endif
 }
 
 static void ask_prefetch(const char *login)
@@ -1006,7 +1064,9 @@ static void begin_item(const char *key, const Item *it, int vod)
     if (strcmp(cur_key, key) != 0) {
         snprintf(cur_key, sizeof cur_key, "%s", key);
         quality_set_current(setting_cap(vod));
+        qwatch_reset(&qwatch);      /* a quality change of the same item keeps its stalls and steps */
     }
+    paused_at = 0;
     if (it) cur_item = *it;
     health_reset(&health, 1);
     retry_reset(&retry);
@@ -1014,6 +1074,9 @@ static void begin_item(const char *key, const Item *it, int vod)
     final_error = 0;
     last_error[0] = 0;
     health_at = 0;
+    net_lost = netstat_state() == NS_OFFLINE;
+    off_pos = -2;
+    off_move_at = 0;
     if (!health_timer) health_timer = app_every(HEALTH_TICK_MS, health_wake, NULL);
 }
 
@@ -1041,8 +1104,9 @@ static void restart_item(void)
 
 static void fail_for_good(const char *why)
 {
-    /* offline: the token was not the cause, an OK on the error card finds out again in one request */
-    if (is_live && strcmp(why, OFFLINE_TEXT) != 0) forget_token(cur_item.login);
+    /* offline: the token was not the cause, an OK on the error card finds out again in one request; the same while
+     * the network is gone */
+    if (is_live && strcmp(why, OFFLINE_TEXT) != 0 && netstat_state() != NS_OFFLINE) forget_token(cur_item.login);
     forget_clips();
     final_error = 1;
     retry_at = 0;
@@ -1054,16 +1118,110 @@ static void fail_for_good(const char *why)
             perr_name(perr_classify(why, is_live)));
 }
 
+/* Back to the live edge: a seekable live stream seeks there; one whose bridge runs is loaded
+ * again at the edge (ps_reload_live); else, when allowed, the item starts again (a fresh token, as the stall watch
+ * would). 1 = done. */
+static int to_live_edge(int may_restart, const char *why)
+{
+    long pos = media_position_ms(), off = media_live_offset_ms();
+    if (pos >= 0 && off >= 0 && media_live_seekable()) {
+        LOGAI(LA_MEDIA, "%s of %s: %ld ms behind, seek to the live edge", why, cur_item.login, off);
+        media_seek(pos + off);
+        edge_keep_reset(&edge);
+        return 1;
+    }
+    if (ps_reload_live()) {
+        LOGAI(LA_MEDIA, "%s of %s: %ld ms behind, loaded again at the live edge", why, cur_item.login, off);
+        return 1;
+    }
+    if (!may_restart) {
+        LOGAI(LA_MEDIA, "%s of %s: %ld ms behind, the edge is not reachable here", why, cur_item.login, off);
+        return 0;
+    }
+    LOGAI(LA_MEDIA, "%s of %s: %ld ms behind, started again at the live edge", why, cur_item.login, off);
+    restart_item();
+    return 1;
+}
+
+static void keep_edge_after_stall(long long stall_ms)
+{
+    if (!is_live || preview || final_error || retry_at || waiting_first_picture) return;
+    long off = media_live_offset_ms();
+    long behind = pref_bool(PREF_pref_low_latency) ? EDGE_BEHIND_LL_MS : EDGE_BEHIND_MS;
+    if (!edge_keep_after_stall(&edge, off, behind)) {
+        LOGAD(LA_MEDIA, "stall of %lld ms of %s: %ld ms behind (normally %ld, before %ld), stays", stall_ms,
+              cur_item.login, off, edge.base, edge.last);
+        edge_keep_note(&edge, off);
+        return;
+    }
+    if (to_live_edge(1, "after a stall")) edge_keeps++;
+}
+
+/* A counted stall of the live item: the second within a minute asks the player for one step
+ * lower, which it refuses for a quality chosen in the menu or at its lowest step. 1 = the step was made (the lower
+ * quality starts warm at the live edge). */
+static int quality_stall(Uint32 now)
+{
+    if (!is_live || preview || final_error) return 0;
+    if (!qwatch_stall(&qwatch, (long long)now)) {
+        LOGAD(LA_MEDIA, "stall of %s counted for the quality (cap %d)", cur_item.login, quality_current());
+        return 0;
+    }
+    int cap = quality_current();
+    int r = qstep_fn ? qstep_fn(-1, cap, cur_item.login) : 0;
+    if (r <= 0) {
+        LOGAI(LA_MEDIA, "second stall of %s within %lld s: quality %d kept (%s)", cur_item.login,
+              QWATCH_WINDOW_MS / 1000, cap, r < 0 ? "not in the full player" : "menu choice, lowest step or no player");
+        return 0;
+    }
+    qwatch_stepped(&qwatch, (long long)now, -1);
+    qsteps++;
+    LOGAI(LA_MEDIA, "second stall of %s within %lld s: quality %d -> %d", cur_item.login, QWATCH_WINDOW_MS / 1000,
+          cap, quality_current());
+    return 1;
+}
+
+static void quality_raise(Uint32 now)
+{
+    int cap = quality_current();
+    int r = qstep_fn ? qstep_fn(1, cap, cur_item.login) : 0;
+    if (r < 0) {
+        /* not now (the mini player, an overlay mode): the step stays due and is asked again QRAISE_RETRY_MS later,
+         * else the lowered quality would hold until the next zap while the menu says Auto */
+        LOGAD(LA_MEDIA, "%s calm for %lld s: step up postponed (not in the full player)", cur_item.login,
+              qcalm_ms / 1000);
+        qwatch.calm_since = (long long)now - qcalm_ms + QRAISE_RETRY_MS;
+        return;
+    }
+    if (r == 0) {
+        LOGAI(LA_MEDIA, "%s calm for %lld s: no step up (the menu chose since)", cur_item.login, qcalm_ms / 1000);
+        qwatch_reset(&qwatch);
+        return;
+    }
+    qwatch_stepped(&qwatch, (long long)now, 1);
+    qsteps++;
+    LOGAI(LA_MEDIA, "%s calm for %lld s: quality %d -> %d", cur_item.login, qcalm_ms / 1000, cap, quality_current());
+}
+
 static void watch(Uint32 now)
 {
     if (!want_play || final_error) return;
     int st = media_state();
     if (preview) {
-        /* no retries, no stall watch: a preview that fails leaves the still picture (preview.c) */
+        /* no retries, no stall watch: a preview that fails leaves the still picture (preview.c), the mini player ends
+         * (pl_mini.c). While the network is gone the failure is held instead: ps_preview_state says loading (the
+         * still picture stays, the mini player waits) and EV_NET 1 starts it again. */
         SDL_LockMutex(lock);
-        if (status_text[0]) preview_failed = 1;
+        int bad = status_text[0] != 0;
         SDL_UnlockMutex(lock);
-        if (st == MEDIA_ERROR) preview_failed = 1;
+        if (st == MEDIA_ERROR) bad = 1;
+        if (bad && !preview_failed && netstat_state() == NS_OFFLINE) {
+            if (!net_lost) LOGAI(LA_MEDIA, "%s of %s failed while offline: held until the network is back",
+                                 preview == 3 ? "mini player" : "preview", cur_key[0] ? cur_key : "-");
+            net_lost = 1;
+        } else if (bad) {
+            preview_failed = 1;
+        }
         return;
     }
     if (st == MEDIA_PLAYING) retry_reset(&retry);
@@ -1117,6 +1275,15 @@ static void watch(Uint32 now)
     if (retry_at) {
         if ((Sint32)(now - retry_at) >= 0) {
             retry_at = 0;
+            if (netstat_state() == NS_OFFLINE) {
+                /* the network is gone: a new start would fail the same way. The error stands now, EV_NET 1 starts
+                 * the item again */
+                net_lost = 1;
+                LOGAI(LA_MEDIA, "retry of %s while offline: not started, waits for the network",
+                      cur_key[0] ? cur_key : "-");
+                fail_for_good(last_error);
+                return;
+            }
             restart_item();
         }
         return;
@@ -1126,6 +1293,17 @@ static void watch(Uint32 now)
     if (health_at && (Sint32)(now - health_at) < 0) return;
     health_at = now + HEALTH_TICK_MS;
     if (!health_at) health_at = 1;
+    if (netstat_state() == NS_OFFLINE) {
+        /* no stall reloads while the network is gone: they would fail and use up the three
+         * reloads before the give-up. The stall timers start again after the outage; whether the picture still moves
+         * decides on EV_NET 1. */
+        long p = media_position_ms();
+        if (p != off_pos) { off_pos = p; off_move_at = now; }
+        if (!net_lost) LOGAI(LA_MEDIA, "%s: network gone, stall watch paused", cur_key[0] ? cur_key : "-");
+        net_lost = 1;
+        health_reset(&health, 0);
+        return;
+    }
     int wants = (st == MEDIA_LOADING || st == MEDIA_PLAYING) && !(hold_fn && hold_fn());
     long pos = media_position_ms();
     HealthVerdict v = health_check(&health, (long long)now, wants, st == MEDIA_LOADING, st == MEDIA_PLAYING,
@@ -1138,10 +1316,16 @@ static void watch(Uint32 now)
         break;
     case HV_STALL_ENDED:
         fprintf(stderr, "playstart: stall %s ended after %lld ms\n", health_kind_name(v.kind), v.ms);
+        if (v.ms >= QWATCH_MIN_STALL_MS && quality_stall(now)) break;   /* the lower quality starts at the edge */
+        keep_edge_after_stall(v.ms);
         break;
     case HV_RELOAD:
         fprintf(stderr, "playstart: stall %s for %lld ms, reload %d%s\n", health_kind_name(v.kind), v.ms, v.attempt,
                 heal ? "" : " (self heal off: only logged)");
+        if (heal && quality_stall(now)) {
+            health_reloads++;       /* the step down is the reload: a warm start in the lower quality */
+            break;
+        }
         if (heal) {
             health_reloads++;
             health_reset(&health, 0);
@@ -1154,6 +1338,13 @@ static void watch(Uint32 now)
         if (heal) fail_for_good(v.kind == HK_FROZEN ? "Playback stalled (frozen)" : "Playback stalled (buffering)");
         break;
     default:
+        if (st == MEDIA_PLAYING && wants && is_live && !preview) {
+            /* only a picture that moves sets where the item plays: a frozen one (PLAYING, the position stands, the
+             * watch calls it FROZEN after 3 s) grows its offset, and noting that made the stall look like a rewind */
+            if (health.stall_kind == HK_NONE && health.last_move_at == (long long)now)
+                edge_keep_note(&edge, media_live_offset_ms());
+            if (qwatch_raise_due(&qwatch, (long long)now, qcalm_ms)) quality_raise(now);
+        }
         break;
     }
 }
@@ -1188,11 +1379,13 @@ static int keeps_playing(void)
 static void start_live(const char *login)
 {
     fprintf(stderr, "time %u: play %s\n", SDL_GetTicks(), login);
+    edge_keep_reset(&edge);
     want_play = 1;
     is_live = 1;
     playing_since = 0;
     ok_at = SDL_GetTicks();
     waiting_first_picture = 1;
+    waiting_picture = 1;
     url_wanted = 1;
     int cap = quality_current();
     int warm = warm_start;
@@ -1233,7 +1426,10 @@ static void start_live(const char *login)
      * until then. */
     SDL_LockMutex(lock);
     play_slot = second ? cur_slot : 1 - cur_slot;   /* the other slot is the second video's */
+    int ps_slot = play_slot;
     SDL_UnlockMutex(lock);
+    LOGAD(LA_MEDIA, "start %s in slot %d (%s%s%s)", login, ps_slot, preview ? "preview" : "player",
+          warm ? ", quality change" : "", in_flight ? ", prefetch still running" : "");
     if (warm) fprintf(stderr, "time %u: quality change of %s (cap %d), the token is kept while valid\n", SDL_GetTicks(),
                       login, cap);
     request(PS_PLAY, login, NULL, 0, cap, sig, warm);
@@ -1271,10 +1467,13 @@ static void start_vod(const Item *it, long start_ms)
 /* The preview ends: the stream prepared for the focused card (the other slot) keeps running */
 static void preview_halt(void)
 {
+    LOGAD(LA_MEDIA, "%s of %s ends, slot %d keeps its prepared stream", preview == 3 ? "mini player" : "preview",
+          cur_key[0] ? cur_key : "-", 1 - cur_slot);
     preview = 0;
     preview_failed = 0;
     want_play = 0;
     waiting_first_picture = 0;
+    waiting_picture = 0;
     url_wanted = 0;
     SDL_LockMutex(lock);
     play_ready = 0;
@@ -1306,6 +1505,8 @@ static int preview_promote(const Item *it, const char *key)
     }
     fprintf(stderr, "time %u: preview of %s goes on in the player%s\n", SDL_GetTicks(), it->login,
             picture ? "" : " (no picture yet)");
+    LOGAD(LA_MEDIA, "hand-over preview -> player of %s in slot %d, picture %s, window full screen, sound on", it->login,
+          cur_slot, picture ? "yes" : "not yet");
     return 1;
 }
 
@@ -1348,6 +1549,8 @@ int ps_to_mini(Rectf window)
     media_set_muted(0);
     if (st == MEDIA_PAUSED) media_resume();
     fprintf(stderr, "time %u: %s goes on in the mini player\n", SDL_GetTicks(), cur_key + 2);
+    LOGAD(LA_MEDIA, "hand-over player -> mini player of %s in slot %d, window %.0f,%.0f %.0fx%.0f", cur_key + 2, cur_slot,
+          window.x, window.y, window.w, window.h);
     return 1;
 }
 
@@ -1403,7 +1606,9 @@ int ps_second_state(void)
 }
 
 void ps_second_window(Rectf r) { second_window = r; if (second == 3) media2_set_window(r); }
-void ps_second_volume(int pct) { second_volume = pct; if (second == 3) media2_set_volume(pct); }
+/* pct is the app's (heard 100, else 0); the player gets it with the listener's level on top (volume.h) */
+void ps_second_volume(int pct) { second_volume = pct; if (second == 3) media2_set_volume(vol_scale(pct)); }
+void ps_second_volume_apply(void) { if (second == 3) media2_set_volume(vol_scale(second_volume)); }
 
 static void second_fail(Uint32 now)
 {
@@ -1444,7 +1649,7 @@ static int second_tick(Uint32 now)
         if (!ready) return 0;
         second = 3;
         fprintf(stderr, "time %u: second video %s\n", SDL_GetTicks(), second_login);
-        media2_play(second_url, second_window, second_volume);
+        media2_play(second_url, second_window, vol_scale(second_volume));
         return 1;
     }
     if (media2_state() == MEDIA_ERROR) { second_fail(now); return 1; }
@@ -1497,6 +1702,7 @@ void ps_stop(void)
     want_play = 0;
     neighbour_set = 0;
     waiting_first_picture = 0;
+    waiting_picture = 0;
     url_wanted = 0;
     retry_at = 0;
     if (health_timer) { app_timer_cancel(health_timer); health_timer = 0; }
@@ -1599,6 +1805,56 @@ static void drop_stale_prefetch(void)
 /* The app left the screen with a stream prepared on a page: its bridge loaded the stream on for nobody. It stops;
  * back in front, the card that still has the focus is prepared again. The player handles its
  * own stream and neighbour. */
+/* The network is back (EV_NET 1): the item that plays (player, mini player, page preview) loads
+ * again at once when the outage broke it - an error, a retry or a held failure, a stall, no picture - with fresh
+ * retries and stall reloads; a live picture that kept moving through a short outage plays on. One load per return of
+ * the network: a failure after it takes the normal retries. */
+static void on_net(int ev, int a, void *data, void *ud)
+{
+    (void)ev; (void)data; (void)ud;
+    if (!want_play) { net_lost = 0; return; }
+    if (a == 0) { net_lost = 1; return; }
+    if (!net_lost) return;
+    net_lost = 0;
+    if (url_wanted && !final_error && !preview_failed && !retry_at) {
+        /* a start runs: it asks with the network. Unless it already failed (token or playlist) - a preview holds that
+         * failure without retries, so it loads again here (or watch() would end it now that the network is there) */
+        SDL_LockMutex(lock);
+        int failed = status_text[0] != 0;
+        SDL_UnlockMutex(lock);
+        if (!failed) return;
+    }
+    int st = media_state();
+    Uint32 now = app_now();
+    int moving = 0;
+    if (!final_error && !retry_at && !preview_failed) {
+        if (preview) moving = st == MEDIA_PLAYING;
+        else if (st == MEDIA_PAUSED) moving = 1;               /* paused on purpose: it loads when it resumes */
+        else if (st == MEDIA_PLAYING)   /* the position moved at the last check while offline (or no check came) */
+            moving = off_move_at ? now - off_move_at < HEALTH_TICK_MS * 2 + 500 : health.stall_kind == HK_NONE;
+    }
+    if (moving) {
+        LOGAI(LA_MEDIA, "network back: %s still plays, no reload", cur_key[0] ? cur_key : "-");
+        return;
+    }
+    LOGAI(LA_MEDIA, "network back: %s loads again (%s)", cur_key[0] ? cur_key : "-",
+          final_error ? "error" : retry_at ? "retry waiting" : url_wanted ? "start failed" :
+          preview ? "preview held or stalled" : "stalled");
+    fprintf(stderr, "playstart: network back, %s loads again\n", cur_key[0] ? cur_key : "-");
+    net_reloads++;
+    final_error = 0;
+    retry_reset(&retry);
+    retry_at = 0;
+    last_error[0] = 0;
+    preview_failed = 0;
+    health_reset(&health, 1);
+    health_at = 0;
+    off_pos = -2;
+    off_move_at = 0;
+    restart_item();
+    app_dirty();
+}
+
 static void on_foreground(int ev, int on, void *data, void *ud)
 {
     (void)ev; (void)data; (void)ud;
@@ -1716,6 +1972,28 @@ static void maybe_prefetch(void)
     ask_prefetch(it->login);
 }
 
+#ifdef SHRUG_WINDOWS
+/* The prepared neighbour into the second player: only while the live stream of the player plays
+ * (not paused, no start or retry running, not audio only), nothing else wants that player (multiview, mini player, a
+ * page preview) and the app is in front; everything else stops it. Called every loop pass: cheap when nothing changes. */
+static int warm_wanted;             /* testdrive */
+static void warm_tick(void)
+{
+    char url[4400] = "";
+    int ok = pref_bool(PREF_pref_win_zap_warm) && pref_bool(PREF_pref_prefetch) && want_play && is_live && !preview &&
+             !second && !in_background && !url_wanted && !waiting_first_picture && !final_error && !retry_at &&
+             quality_current() >= 0 && setting_cap(0) >= 0 && media_state() == MEDIA_PLAYING && neighbour_set;
+    if (ok) {
+        SDL_LockMutex(lock);
+        if (pf_ready_login[0] && !strcmp(pf_ready_login, neighbour.login) && strstr(pf_url, "127.0.0.1"))
+            snprintf(url, sizeof url, "%s", pf_url);
+        SDL_UnlockMutex(lock);
+    }
+    warm_wanted = url[0] != 0;
+    media_warm(url[0] ? url : NULL);
+}
+#endif
+
 int ps_tick(Uint32 now)
 {
     if (!started) return 0;
@@ -1730,6 +2008,13 @@ int ps_tick(Uint32 now)
     if (ready && want_play) {
         /* Hand over: the stream before ends with its bridge (the pipeline is unloaded by media_play) */
         url_wanted = 0;
+        if (LOG_ON(LA_MEDIA, LOG_DEBUG)) {
+            char u[64];
+            log_short_url(play_url, u, sizeof u);
+            log_area(LA_MEDIA, LOG_DEBUG, "hand-over %s: slot %d -> %d%s, %s%s, %s", cur_key[0] ? cur_key : "-", cur_slot,
+                     slot, slot != cur_slot ? " (old slot released)" : "", preview == 3 ? "mini player" : preview ? "preview" :
+                     "player", start >= 0 ? " at a position" : "", u);
+        }
         if (slot != cur_slot) media_release(cur_slot);
         SDL_LockMutex(lock);
         cur_slot = slot;
@@ -1761,6 +2046,17 @@ int ps_tick(Uint32 now)
 #endif
         redraw = 1;
     }
+    if (waiting_picture && !url_wanted && want_play && !preview && media_has_picture()) {
+        /* key press to the first frame of the new stream (Windows: a taken-over warm player has it at once) */
+        waiting_picture = 0;
+        fprintf(stderr, "time %u: picture after %u ms\n", SDL_GetTicks(), SDL_GetTicks() - ok_at);
+#ifdef SHRUG_DESKTOP
+        td_metric("picture_ms", (double)(SDL_GetTicks() - ok_at));
+#endif
+    }
+#ifdef SHRUG_WINDOWS
+    warm_tick();
+#endif
     int before = media_state();
     watch(now);
     if (media_state() != before) redraw = 1;
@@ -1772,8 +2068,11 @@ int ps_tick(Uint32 now)
         td_metric("live_offset_ms", (double)media_live_offset_ms());
         td_metric("ps_reloads", (double)health_reloads);
         td_metric("ps_retries", (double)retries);
+        td_metric("ps_net_reloads", (double)net_reloads);
         td_metric("ps_final_error", (double)final_error);
         td_metric("ps_cap", (double)quality_current());
+        td_metric("ps_edge_keeps", (double)edge_keeps);
+        td_metric("ps_qsteps", (double)qsteps);
         SDL_LockMutex(lock);
         int pf = pf_ready_login[0] ? 2 : pf_login[0] ? 1 : 0;
         int toks = tok_requests;
@@ -1787,6 +2086,10 @@ int ps_tick(Uint32 now)
         td_metric("ps_clip_preps", (double)cp);
         td_metric("ps_clip_hits", (double)ch);
         td_metric("ps_bg_jobs", (double)bg_jobs);
+        td_metric("ps_tokens_since", (double)(toks - tok_mark));
+#ifdef SHRUG_WINDOWS
+        td_metric("ps_warm", (double)warm_wanted);
+#endif
     }
 #endif
     return redraw;
@@ -1805,6 +2108,7 @@ int ps_tick(Uint32 now)
  *                       start at once, without retries
  * ps_media <what> [n]   the control API: pause, resume, seek <ms>, rate <r>, volume <pct>, quality <height>
  * ps_fail <text>        the item that plays fails for good with that text (the error card's cause)
+ * ps_restart            the item that plays starts again in its mode (a new token), as the network's return does it
  * ps_stop               stops (Back out of the player)
  * ps_tick publishes media_state, media_pos_ms, media_dur_ms, live_offset_ms, ps_reloads, ps_retries,
  * ps_final_error, ps_cap and ps_prefetch (0 none, 1 in flight, 2 prepared) as metrics for "assert"/"until metric". */
@@ -1995,6 +2299,16 @@ int td_ps_media(const char *td_args_)
     return 0;
 }
 
+/* ps_qcalm <ms>: the calm time before a step back up (10 min in the app) */
+REGISTER_TD("ps_qcalm", td_ps_qcalm);
+int td_ps_qcalm(const char *td_args_)
+{
+    long long ms = td_args_ ? atoll(td_args_) : 0;
+    if (ms <= 0) return 1;
+    qcalm_ms = ms;
+    return 0;
+}
+
 REGISTER_TD("ps_dwell_clear", td_ps_dwell_clear);
 int td_ps_dwell_clear(const char *td_args_)
 {
@@ -2029,6 +2343,44 @@ int td_ps_fail(const char *td_args_)
 {
     if (!td_args_ || !*td_args_ || !want_play) return 1;
     fail_for_good(td_args_);
+    return 0;
+}
+
+/* ps_restart: the item that plays starts again as the network's return does it (a new token, the same mode: player,
+ * mini player or page preview), e.g. while offline, so its start fails at the token */
+REGISTER_TD("ps_restart", td_ps_restart);
+int td_ps_restart(const char *td_args_)
+{
+    (void)td_args_;
+    if (!want_play) return 1;
+    restart_item();
+    return 0;
+}
+
+/* ps_zap: the neighbour of ps_neighbour plays, as a zap in the player starts it (the channel before becomes the
+ * neighbour, so the next ps_zap goes back); picture_ms is key to first frame */
+REGISTER_TD("ps_zap", td_ps_zap);
+int td_ps_zap(const char *td_args_)
+{
+    (void)td_args_;
+    if (!td_neighbour.login[0] || !td_item.login[0]) return 1;
+    Item next = td_neighbour;
+    td_neighbour = td_item;
+    td_item = next;
+    td_log("ps_zap: %s, neighbour now %s", td_item.login, td_neighbour.login);
+    td_play_now(NULL);
+    ps_prefetch_neighbour(&td_neighbour);
+    return 0;
+}
+
+/* ps_tokens_mark: the metric ps_tokens_since counts token requests from now on */
+REGISTER_TD("ps_tokens_mark", td_ps_tokens_mark);
+int td_ps_tokens_mark(const char *td_args_)
+{
+    (void)td_args_;
+    SDL_LockMutex(lock);
+    tok_mark = tok_requests;
+    SDL_UnlockMutex(lock);
     return 0;
 }
 
@@ -2098,6 +2450,8 @@ int ps_reload_live(void)
     fprintf(stderr, "time %u: reload %s at the live edge (slot %d keeps running)\n", SDL_GetTicks(), cur_item.login,
             cur_slot);
     edge_reloads++;
+    edge_keep_reset(&edge);
+    paused_at = 0;
     ok_at = SDL_GetTicks();
     waiting_first_picture = 1;
     playing_since = 0;
@@ -2116,6 +2470,35 @@ int ps_reload_live(void)
     media_play(cur_url);
     return 1;
 }
+
+void ps_note_pause(void)
+{
+    paused_at = SDL_GetTicks();
+    if (!paused_at) paused_at = 1;
+}
+
+int ps_resume_live(void)
+{
+    Uint32 at = paused_at;
+    paused_at = 0;
+    if (!at || !started || !want_play || !is_live || preview) return 0;
+    /* a seekable pipeline keeps its own window: rewind.c's plan decides there (window_length) */
+    if (media_live_seekable()) return 0;
+    Uint32 ms = SDL_GetTicks() - at;
+    int lead = pref_bool(PREF_pref_low_latency) ? LL_LEAD : 4;
+    Uint32 limit = (Uint32)((RING_SEGMENTS - lead) * SEGMENT_MS);
+    if (ms < limit) {
+        LOGAD(LA_MEDIA, "resume of %s after a pause of %u ms: goes on where it stood", cur_item.login, (unsigned)ms);
+        return 0;
+    }
+    LOGAI(LA_MEDIA, "resume of %s after a pause of %u ms (over %u): the paused point is gone", cur_item.login,
+          (unsigned)ms, (unsigned)limit);
+    if (!to_live_edge(0, "resume")) return 0;
+    if (media_state() == MEDIA_PAUSED) media_resume();   /* a seek keeps the pause; a reload plays by itself */
+    return 1;
+}
+
+void ps_set_quality_step(int (*step)(int dir, int cap, const char *login)) { qstep_fn = step; }
 
 void ps_prepare_token(const char *login)
 {

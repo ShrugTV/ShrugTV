@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_about.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="info_about_1">Android TV için resmî olmayan bir Twitch istemcisi: canlı yayınlar, videolar, sohbet ve kanallar, kumandayla kullanılır.</string>
+    <string name="info_about_footer">Sürüm %1$s · resmî olmayan istemci, Twitch ile bağlantılı değildir</string>
+    <string name="info_privacy_controller">Künye\'de belirtilen sağlayıcı. Uygulamanın kendisi ona hiçbir şey göndermez.</string>
+</resources>

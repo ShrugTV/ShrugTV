@@ -22,6 +22,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+unsigned netstat_gen(void);
+unsigned netstat_gen(void) { return 0; }   /* the network status service (netstat.c): never back */
 
 /* the lists on disk: no disk in this test, every list comes from the faked network */
 const char *app_data_dir(void) { return "unused/"; }
@@ -69,6 +71,7 @@ void buf_free(Buf *b) { free(b->data); b->data = NULL; }
 int net_replaying(void) { return 1; }
 void *net_curl_fn(const char *name) { (void)name; return NULL; }
 const char *net_ca_path(void) { return ""; }
+int acc_signed_in(void) { return 1; }   /* the badge lists are asked signed in only */
 int tapi_helix(const TapiOpts *o, const char *path_query, Sj **root) { (void)o; (void)path_query; *root = NULL; return 404; }
 void chat_add_history(const char *login, const char *const *lines, int n) { (void)login; (void)lines; (void)n; }
 AppTimer app_every(Uint32 ms, void (*fn)(void *), void *ud) { (void)ms; (void)fn; (void)ud; return 1; }
@@ -462,6 +465,85 @@ static void test_meter(void)
 }
 
 #undef main      /* SDL.h via emote_anim.c */
+/*: the maps of a long evening stay bounded. 1100 chatters share one personal set: emotes.c keeps
+ * 1024 tables, a dropped chatter gets the set again when writing (sw_seen, no new load); entitlements per kind stop
+ * at 30 000. */
+static void test_bounds(void)
+{
+    sw_test_state("71092938", "SETC", "USERC", 1, 1, 1);
+    char j[512], uid[16];
+    for (int i = 0; i < 1100; i++) {
+        snprintf(j, sizeof j, "{\"op\":0,\"d\":{\"type\":\"entitlement.create\",\"body\":{\"object\":{\"kind\":"
+                 "\"EMOTE_SET\",\"ref_id\":\"PSHARED\",\"user\":{\"id\":\"U7\",\"connections\":[{\"id\":\"%d\","
+                 "\"platform\":\"TWITCH\"}]}}}}}", 900000 + i);
+        sw_7tv_message(j);
+    }
+    sw_personal_loaded("PSHARED", "{\"id\":\"PSHARED\",\"emotes\":[{\"id\":\"s1\",\"name\":\"SharedOne\","
+                       "\"data\":{\"animated\":false,\"host\":{\"url\":\"//cdn.7tv.app/emote/S1\",\"files\":"
+                       "[{\"name\":\"2x.webp\",\"width\":64,\"height\":64,\"format\":\"WEBP\"}]}}}]}");
+    int known = 0, dropped = -1;
+    for (int i = 0; i < 1100; i++) {
+        snprintf(uid, sizeof uid, "%d", 900000 + i);
+        if (emotes_personal_known(uid)) known++;
+        else if (dropped < 0) dropped = i;
+    }
+    CHECK(known == 1024 && dropped >= 0);
+    LONG fetches = set_fetches;
+    snprintf(uid, sizeof uid, "%d", 900000 + dropped);
+    EmotePlace pl[2];
+    CHECK(emotes_match("hi SharedOne", uid, EMOTES_ALL, pl, 2) == 0);
+    sw_seen(uid);
+    CHECK(emotes_personal_known(uid) && emotes_match("hi SharedOne", uid, EMOTES_ALL, pl, 2) == 1);
+    Sleep(50);
+    CHECK(set_fetches == fetches);                    /* applied from the loaded set, not fetched again */
+    SwStats st;
+    sw_stats(&st);
+    CHECK(st.sets_kept == 1);
+    /* entitlements: at most 30 000 per kind */
+    sw_test_state("71092938", "SETC", "USERC", 1, 1, 1);
+    for (int i = 0; i < 30100; i++) {
+        snprintf(j, sizeof j, "{\"op\":0,\"d\":{\"type\":\"entitlement.create\",\"body\":{\"object\":{\"kind\":"
+                 "\"PAINT\",\"ref_id\":\"PA\",\"user\":{\"id\":\"U7\",\"connections\":[{\"id\":\"%d\","
+                 "\"platform\":\"TWITCH\"}]}}}}}", 100000 + i);
+        sw_7tv_message(j);
+    }
+    sw_stats(&st);
+    CHECK(st.users == 30000);
+    /* sets: at most 512, the least recently used loaded one goes; a chatter whose table emotes.c still holds does not
+     * fetch the dropped set again, one whose table went too does (once) */
+    sw_test_state("71092938", "SETC", "USERC", 1, 1, 1);
+    char set[16];
+    for (int i = 0; i < 520; i++) {
+        snprintf(j, sizeof j, "{\"op\":0,\"d\":{\"type\":\"entitlement.create\",\"body\":{\"object\":{\"kind\":"
+                 "\"EMOTE_SET\",\"ref_id\":\"PS%d\",\"user\":{\"id\":\"U7\",\"connections\":[{\"id\":\"%d\","
+                 "\"platform\":\"TWITCH\"}]}}}}}", i, 800000 + i);
+        sw_7tv_message(j);
+    }
+    for (int i = 0; i < 520; i++) {
+        if (i == 508) sw_seen("800000");                 /* PS0 used again: not the oldest any more */
+        snprintf(set, sizeof set, "PS%d", i);
+        snprintf(j, sizeof j, "{\"id\":\"%s\",\"emotes\":[{\"id\":\"e%d\",\"name\":\"Pers%d\",\"data\":"
+                 "{\"animated\":false,\"host\":{\"url\":\"//cdn.7tv.app/emote/E%d\",\"files\":[{\"name\":"
+                 "\"2x.webp\",\"width\":64,\"height\":64,\"format\":\"WEBP\"}]}}}]}", set, i, i, i);
+        sw_personal_loaded(set, j);
+    }
+    sw_stats(&st);
+    CHECK(st.sets_kept == 512);
+    fetches = set_fetches;
+    emotes_personal_set("800000", NULL);
+    sw_seen("800000");                                /* PS0 stayed (recently used): applied, no fetch */
+    CHECK(emotes_personal_known("800000"));
+    CHECK(emotes_personal_known("800002"));
+    sw_seen("800002");                                /* PS2 went, the table is still there: no fetch */
+    Sleep(50);
+    CHECK(set_fetches == fetches);
+    emotes_personal_set("800001", NULL);
+    sw_seen("800001");                                /* PS1 went with the table: fetched again */
+    wait_for(&set_fetches, fetches + 1);
+    CHECK(set_fetches == fetches + 1 && !strcmp(last_set_url, "https://7tv.io/v3/emote-sets/PS1"));
+    sw_test_state("71092938", "SETC", "USERC", 1, 1, 1);
+}
+
 int main(void)
 {
     EmotesConfig cfg;
@@ -477,6 +559,7 @@ int main(void)
     test_dispatch();
     test_cosmetics();
     test_personal();
+    test_bounds();
     test_bttv();
     test_anim_clock();
     test_anim_url();

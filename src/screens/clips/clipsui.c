@@ -4,6 +4,8 @@
  * focusable 16:9 card), ChannelLine, EmptyNote and the small text helpers. Everything draws from the caches.
  */
 #include "clips_page.h"
+#include "emptystate.h"
+#include "icons_ids.h"
 
 #include "anim.h"
 #include "cards.h"
@@ -193,12 +195,17 @@ void cu_menu_draw(const ClipsPage *P, int kind, int labelled, float x, float y, 
     menu_geo(P, kind, labelled, &g);
     Rectf r = rectf(x, y, w, g.h);
     float radius = g.h / 2;
-    Argb fill = focused ? T.c.ink : glass(0.12f), fg = focused ? T.c.background : T.c.textMedium;
-    FocusLook f = focus_fx(fid(P, 'm', kind), FX_BUTTON, focused, 0);
+    /* buttons B: white when focused (or hovered), else dark glass with an outline; over the
+     * picture of Stage and Clip TV the video glass, so a bright frame does not swallow the button (#649 H2) */
+    FocusId id = fid(P, 'm', kind);
+    FocusLook f = focus_fx(id, FX_BUTTON, focused, 0);
+    int hot = focus_lit(id, focused), video = P->layout == CL_STAGE || P->layout == CL_TV;
+    Argb fg = hot ? (video ? TV.c.background : T.c.background) : video ? TV.c.text : T.c.text;
     gfx_tag("clips_menu");
     gfx_push_scale(x + w / 2, y + g.h / 2, f.scale);
     focus_glow(r, radius, &f);
-    gfx_rrect(r, radius, fill);
+    if (hot) gfx_rrect(r, radius, video ? TV.c.ink : T.c.ink);
+    else w_glass(r, radius, video);
     /* the value shrinks first when the button gets less than it needs (weight(1f, fill = false)) */
     float gap = dp(7);
     float room = w - 2 * dp(16) - (g.lw > 0 ? g.lw + gap : 0) - gap - g.aw;
@@ -236,6 +243,31 @@ float cu_chip_width(const ClipsPage *P, int period)
 {
     ButtonSpec b = chip_spec(cu_period_name(period), P->set.period == period);
     return w_button_width(&b);
+}
+
+/* ---- the title block (one for every layout, H12) ---- */
+
+float cu_title_width(const char *title, const char *sub)
+{
+    TextStyle t = text_style(26, FW_EXTRABOLD);
+    float w = ceilf(text_measure(title, &t, NULL).w);
+    if (sub && *sub) {
+        TextStyle cs = text_style(12, FW_REGULAR);
+        w += dp(10) + ceilf(text_measure(sub, &cs, NULL).w);
+    }
+    return w;
+}
+
+void cu_title_draw(const char *title, const char *sub, float x, float y, float h, int video)
+{
+    TextStyle t = text_style(26, FW_EXTRABOLD);
+    float th = text_line_height(&t), ty = y + (h - th) / 2;
+    text_draw(title, &t, NULL, x, ty, video ? 0xFFFFFFFFu : T.c.text);
+    if (sub && *sub) {
+        TextStyle cs = text_style(12, FW_REGULAR);
+        float cx = x + ceilf(text_measure(title, &t, NULL).w) + dp(10);
+        text_draw(sub, &cs, NULL, cx, ty + th - dp(4) - text_line_height(&cs), video ? 0xCCFFFFFFu : T.c.textMuted);
+    }
 }
 
 /* ---- the header row (chips and menus) ---- */
@@ -420,14 +452,21 @@ float cu_channel_line(const ClipsPage *P, const Item *it, float x, float y, floa
     return h;
 }
 
-/* EmptyNote (L247-L256): only while shown is empty */
+/* EmptyNote (L247-L256): only while shown is empty. A wide column shows the centred empty state with symbol, heading,
+ * line and button (emptystate.h, H8) in the rest of the page below y; the TV view's narrow side
+ * column keeps the one-sentence note. */
 float cu_note(ClipsPage *P, float x, float y, float w)
 {
     if (P->n_shown > 0) return 0;
     NoteKind k = P->loading ? NOTE_LOADING : P->failed ? NOTE_ERROR : NOTE_EMPTY;
     const char *empty = tr(P->set.source == CSRC_FAVORITES ? S_clips_empty_favorites : S_clips_empty);
-    return w_status_note_ex(fid(P, 'r', 0), k, empty, NULL, 1, rectf(x, y, w, 0), P->zone == Z_RETRY && !P->menu_open,
-                            P->zone == Z_RETRY && P->pressed);
+    int focused = P->zone == Z_RETRY && !P->menu_open, pressed = P->zone == Z_RETRY && P->pressed && keys_ok_down();
+    if (w >= dp(300)) {
+        EmptyState e = { k, IC_home_clips, empty, NULL, NULL, 0 };
+        float bottom = SCREEN_H - dp(60);
+        return w_empty_state(fid(P, 'r', 0), &e, rectf(x, y, w, bottom > y ? bottom - y : 0), focused, pressed, NULL);
+    }
+    return w_status_note_ex(fid(P, 'r', 0), k, empty, NULL, 1, rectf(x, y, w, 0), focused, pressed);
 }
 
 /* seenAlpha: a whole card at 0.4 as one group (gfx_layer), the alpha stack where render targets are missing */

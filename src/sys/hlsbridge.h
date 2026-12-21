@@ -47,6 +47,9 @@ int  bridge_prepare_vod_cap(const char *key, const char *master_url, int cap);
  * to bridge_expect_halts on the thread that resolves, right before. A halt in between then aborts that resolve
  * (it returns early, the caller releases the slot) instead of being cleared. -1 = no check (the default). */
 int  bridge_halts(int slot);
+/* Bytes the two bridges hold in buffers (TS input, fragment ring, init segment), for the TV's diag line
+ *. */
+size_t bridge_mem_bytes(void);
 /* v1 append: the "https://<host>/" of the live media playlists seen so far, one per line, newest
  * first, at most three ("" before the first). Twitch picks one of three hosts per start (33 starts on the C3), so the
  * next start can connect to them while its token is on the way. set: what an earlier run had. Any thread. */
@@ -72,5 +75,11 @@ void bridge_vod_seek_abort(int slot);
 
 /* v1 append: live start lead in segments before the edge, 2..4 (4 = the default start) */
 void bridge_set_live_lead(int n);
+
+/* v1 append: the abort flag of the bridge slot this thread works for (its producer, or
+ * bridge_resolve while it runs): != 0 once bridge_halt or bridge_stop asked the slot to end. A playlist hook that makes
+ * requests of its own hands it to net_request_cancel and checks it between them, so bridge_stop, which waits for the
+ * producer, is not held up by them. NULL on any other thread and where nothing waits for the hook. */
+const volatile int *bridge_cancel_flag(void);
 
 #endif

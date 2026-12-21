@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the quality notes after repeated stalls. Translated by Claude, review. -->
+<resources>
+    <string name="webos_quality_auto_lowered">连接较慢：画质已降至 %1$s</string>
+    <string name="webos_quality_auto_raised">连接已恢复稳定：画质 %1$s</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_perr_network">没有网络连接。请检查网络后重试。</string>
+    <string name="webos_perr_refused">Twitch 目前不允许播放。</string>
+    <string name="webos_perr_geo">此内容在你所在的地区不可用。</string>
+    <string name="webos_perr_subs">只有此频道的订阅者才能观看。</string>
+    <string name="webos_perr_restricted">此录像的访问受到限制。</string>
+    <string name="webos_perr_offline">频道已离线。</string>
+    <string name="webos_perr_gone">此视频已不可用。</string>
+    <string name="webos_perr_slow">网络速度太慢，无法播放此画质。</string>
+    <string name="webos_perr_decoder">此设备无法播放该视频格式。</string>
+    <string name="webos_perr_generic">无法加载视频。</string>
+    <string name="webos_perr_hint_lower">确定：以 %1$s 播放 · 返回：退出</string>
+    <string name="webos_perr_hint_last_vod">确定：观看最近的录像 · 返回：退出</string>
+    <string name="webos_perr_hint_back">确定或返回：退出</string>
+    <string name="webos_perr_lowered">画质：%1$s</string>
+</resources>

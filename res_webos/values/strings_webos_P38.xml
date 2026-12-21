@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- webOS-only strings of P38 (edition extras): the update notice of the public edition.
-     Languages other than English and German fall back to English. -->
+<!-- webOS-only strings of P38 (edition extras): the update notice of the public edition and of
+     the Windows app. All 12 languages since 3.6.0
+. -->
 <resources>
     <!-- dialog text under update_title ("Version %1$s is available"); %1$s = the running version -->
     <string name="webos_update_hint">Installed: %1$s. Open the Homebrew Channel and update ShrugTV there.</string>
@@ -10,4 +11,31 @@
     <string name="webos_update_toast">Version %1$s is available – update it in the Homebrew Channel</string>
     <!-- the Homebrew Channel could not be launched -->
     <string name="webos_update_no_hbchannel">Could not open the Homebrew Channel. Open it from the app list.</string>
+    <!-- Windows app: dialog text and daily toast instead of the Homebrew Channel; %1$s = the new
+         version. The command stays in English in every language. -->
+    <string name="win_update_choco">New version %1$s – update with \'choco upgrade shrugtv\'</string>
+    <!-- Windows app, portable copy (portable.txt beside shrugtv.exe): instead of win_update_choco;
+         %1$s = the new version. "data" is the folder with sign-in and settings beside shrugtv.exe. -->
+    <string name="win_update_zip">New version %1$s – unpack shrugtv-portable-%1$s.zip (built with \'build.py win --zip\', dist\\windows) over this folder; data stays</string>
+    <!-- Windows app: the "Interface size" row on the appearance page (pref_win_ui_scale); the
+         Windows app lays its UI out on 1920x1080 divided by the chosen percentage -->
+    <string name="win_ui_scale">Interface size</string>
+    <string name="win_ui_scale_summary">Smaller buttons and cards, more per row. 100 % = TV size.</string>
+    <string name="win_ui_scale_tv">100 % (TV)</string>
+    <string-array name="display_win_ui_scale">
+        <item>70 %</item>
+        <item>80 %</item>
+        <item>90 %</item>
+        <item>@string/win_ui_scale_tv</item>
+    </string-array>
+    <string-array name="value_win_ui_scale" translatable="false">
+        <item>70</item>
+        <item>80</item>
+        <item>90</item>
+        <item>100</item>
+    </string-array>
+    <!-- Windows app: the "Buffer the neighbour" switch on the device page (pref_win_zap_warm):
+         the second player buffers the channel the next zap goes to, muted and unseen -->
+    <string name="win_zap_warm">Buffer the neighbour</string>
+    <string name="win_zap_warm_summary">A zap shows the next channel at once. Costs about one more stream.</string>
 </resources>

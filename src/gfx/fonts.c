@@ -691,18 +691,28 @@ static const Glyph *glyph_get(TxFace *fc, uint32_t cp)
 
 /* ---------------------------------------------------------------- composing */
 
-SDL_Texture *fonts_compose(const TxLayout *L, int *ox, int *oy, int *tw, int *th, size_t *bytes)
+/* The face that rasterises fc's glyphs at `scale` (the same file and synthetic style at px * scale). */
+static TxFace *scaled_face(TxFace *fc, float scale)
+{
+    if (scale == 1.0f) return fc;
+    int px = (int)lroundf((float)fc->px * scale);
+    TxFace *r = face_get(fc->file, px < 1 ? 1 : px, fc->style);
+    return r ? r : fc;
+}
+
+SDL_Texture *fonts_compose(const TxLayout *L, float scale, int *ox, int *oy, int *tw, int *th, size_t *bytes)
 {
     *ox = *oy = *tw = *th = 0;
     *bytes = 0;
     const TxFont *f = L->font;
+    const float k = scale > 0 ? scale : 1.0f;
     int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
     for (int i = 0; i < L->n; i++) {
         const TxGlyph *gl = &L->g[i];
         if (!gl->face) continue;
-        const Glyph *g = glyph_get(gl->face, gl->cp);
+        const Glyph *g = glyph_get(scaled_face(gl->face, k), gl->cp);
         if (!g->s) continue;
-        int gx = (int)lroundf(gl->x) + g->xoff, gy = (int)lroundf(gl->y) + g->yoff;
+        int gx = (int)lroundf(gl->x * k) + g->xoff, gy = (int)lroundf(gl->y * k) + g->yoff;
         x0 = SHRUG_MIN(x0, gx);
         y0 = SHRUG_MIN(y0, gy);
         x1 = SHRUG_MAX(x1, gx + g->s->w);
@@ -714,13 +724,13 @@ SDL_Texture *fonts_compose(const TxLayout *L, int *ox, int *oy, int *tw, int *th
         const TxLine *ln = &L->ln[l];
         if (ln->w <= 0) continue;
         if (L->underline) {
-            SDL_Rect r = { (int)lroundf(ln->x), (int)lroundf(ln->baseline + f->ul_pos),
-                           (int)lroundf(ln->w), (int)lroundf(f->ul_th) };
+            SDL_Rect r = { (int)lroundf(ln->x * k), (int)lroundf((ln->baseline + f->ul_pos) * k),
+                           (int)lroundf(ln->w * k), (int)lroundf(f->ul_th * k) };
             deco[n_deco++] = r;
         }
         if (L->strike) {
-            SDL_Rect r = { (int)lroundf(ln->x), (int)lroundf(ln->baseline - f->st_pos - f->st_th * 0.5f),
-                           (int)lroundf(ln->w), (int)lroundf(f->st_th) };
+            SDL_Rect r = { (int)lroundf(ln->x * k), (int)lroundf((ln->baseline - f->st_pos - f->st_th * 0.5f) * k),
+                           (int)lroundf(ln->w * k), (int)lroundf(f->st_th * k) };
             deco[n_deco++] = r;
         }
     }
@@ -739,9 +749,10 @@ SDL_Texture *fonts_compose(const TxLayout *L, int *ox, int *oy, int *tw, int *th
     for (int i = 0; i < L->n; i++) {
         const TxGlyph *gl = &L->g[i];
         if (!gl->face) continue;
-        const Glyph *g = glyph_get(gl->face, gl->cp);
+        const Glyph *g = glyph_get(scaled_face(gl->face, k), gl->cp);
         if (!g->s) continue;
-        SDL_Rect d = { (int)lroundf(gl->x) + g->xoff - x0, (int)lroundf(gl->y) + g->yoff - y0, g->s->w, g->s->h };
+        SDL_Rect d = { (int)lroundf(gl->x * k) + g->xoff - x0, (int)lroundf(gl->y * k) + g->yoff - y0, g->s->w,
+                       g->s->h };
         SDL_SetSurfaceBlendMode(g->s, SDL_BLENDMODE_BLEND);
         SDL_BlitSurface(g->s, NULL, all, &d);
     }
@@ -772,9 +783,9 @@ SDL_Texture *fonts_compose(const TxLayout *L, int *ox, int *oy, int *tw, int *th
     return tex;
 }
 
-void fonts_trim(void)
+void fonts_trim_to(size_t glyph_budget)
 {
-    while (glyph_bytes > BUDGET_GLYPH && n_glyphs) glyph_evict_lru();
+    while (glyph_bytes > glyph_budget && n_glyphs) glyph_evict_lru();
     app_perf_mut()->glyph_bytes = glyph_bytes;
     /* open faces: keep the 48 most recently used sizes */
     while (n_faces > 48) {

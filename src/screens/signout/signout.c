@@ -30,7 +30,7 @@ void signout_route(const struct NavArg *a)
 {
     (void)a;
     dialog_confirm(tr(S_dialog_logout_question), tr(S_dialog_logout_text), tr(S_dialog_logout_confirm),
-                   tr(S_dialog_cancel), 0, on_answer, NULL);
+                   tr(S_dialog_cancel), 1, on_answer, NULL);   /* destructive: red */
 }
 
 #ifdef SHRUG_DESKTOP

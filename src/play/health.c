@@ -103,3 +103,49 @@ long retry_next(Retry *r)
     r->attempts++;
     return r->attempts == 1 ? 2000 : 4000;
 }
+
+void edge_keep_reset(EdgeKeep *k) { k->base = k->last = -1; }
+
+void edge_keep_note(EdgeKeep *k, long off)
+{
+    if (off < 0) return;
+    k->last = off;
+    if (k->base < 0 || off < k->base) k->base = off;
+}
+
+int edge_keep_after_stall(const EdgeKeep *k, long off, long behind_ms)
+{
+    if (off < 0 || k->base < 0 || k->last < 0) return 0;
+    return k->last - k->base < behind_ms && off - k->base >= behind_ms;
+}
+
+void qwatch_reset(QualityWatch *q)
+{
+    q->last_stall = -1;
+    q->calm_since = -1;
+    q->steps = 0;
+}
+
+int qwatch_stall(QualityWatch *q, long long now)
+{
+    q->calm_since = now;
+    if (q->last_stall >= 0 && now - q->last_stall <= QWATCH_WINDOW_MS) {
+        q->last_stall = -1;         /* used up: the next step needs two new stalls */
+        return 1;
+    }
+    q->last_stall = now;
+    return 0;
+}
+
+void qwatch_stepped(QualityWatch *q, long long now, int dir)
+{
+    q->calm_since = now;
+    q->last_stall = -1;
+    q->steps += dir < 0 ? 1 : -1;
+    if (q->steps < 0) q->steps = 0;
+}
+
+int qwatch_raise_due(const QualityWatch *q, long long now, long long calm_ms)
+{
+    return q->steps > 0 && q->calm_since >= 0 && now - q->calm_since >= calm_ms;
+}

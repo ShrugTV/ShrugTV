@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_screens.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="browse_title">Explorar</string>
+    <string name="browse_categories">Categorias</string>
+    <string name="browse_live">Canais ao vivo</string>
+    <string name="category_sort">Ordenar:</string>
+    <string name="category_sort_viewers">Espectadores (maior para menor)</string>
+    <string name="category_sort_viewers_asc">Espectadores (menor para maior)</string>
+    <string name="category_sort_recent">Iniciados recentemente</string>
+    <string name="category_sort_relevance">Recomendados</string>
+</resources>

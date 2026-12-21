@@ -308,6 +308,9 @@ int tw_followed_live(const TapiOpts *o, ItemList *out)
 {
     Account a;
     acc_copy(&a);
+    /* signed out: no request, the same answer the 401 gave; the end-of-stream suggestion,
+     * the companion's live list and the notification poll call this without a check of their own */
+    if (!a.signed_in) { out->failed = 1; return -1; }
     char path[160];
     snprintf(path, sizeof path, "streams/followed?user_id=%s&first=100", a.user_id);
     Sj *root = NULL;

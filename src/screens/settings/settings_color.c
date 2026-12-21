@@ -119,7 +119,7 @@ static void tile_draw(int i, float x, float y, int focused, int selected)
     gfx_rrect(rectf(px, py, dp(34), dp(22)), br, sk->c.surface);
     px += dp(34) + dp(5);
     gfx_rrect(rectf(px, py, dp(14), dp(22)), br, sk->c.accent);
-    if (selected && !(focused && f.border_w > 0)) gfx_rrect_stroke(r, rad(10), dp(2), T.c.accent);
+    /* the chosen skin is told by its accent name with the dot below, never a ring (buttons B) */
     focus_ring(r, rad(10), &f);
     gfx_pop_scale();
     TextStyle l = ts_label();
@@ -158,6 +158,21 @@ void sc_skin_row_draw(int node, Rectf box, int tile, Scroller *sc)
     }
     if (tile >= 0 && tile < sc_skin_count())
         tile_draw(tile, x + sc_tile_x(tile) - off, y + TILES_PAD, 1, !strcmp(sc_skin_id(tile), cur));
+    /* soft edges where more tiles hide: a tile cut hard at the clip read as a broken name
+     * ("Twitc"); a baked 24 dp fade into the panel colour says "more this way". One cached shade each. */
+    float fw = dp(24);
+    Shade sh;
+    memset(&sh, 0, sizeof sh);
+    sh.horizontal = 1; sh.from = 0; sh.to = 1; sh.n = 2;
+    sh.s[0].pos = 0; sh.s[1].pos = 1;
+    if (off + view < sc->content - 0.5f) {
+        sh.s[0].c = T.c.surface & 0x00FFFFFFu; sh.s[1].c = T.c.surface;
+        gfx_shade(rectf(x + view - fw, y, fw, th), &sh);
+    }
+    if (off > 0.5f) {
+        sh.s[0].c = T.c.surface; sh.s[1].c = T.c.surface & 0x00FFFFFFu;
+        gfx_shade(rectf(x, y, fw, th), &sh);
+    }
     gfx_pop_clip();
 }
 
@@ -459,7 +474,9 @@ static TextStyle ts_head(void) { return st_font(16, FW_BOLD, 0.5f); }
 static TextStyle ts_btn(void) { return st_font(12, FW_SEMIBOLD, 0.1f); }
 static TextStyle ts_small(float sp) { return st_font(sp, FW_REGULAR, 0.5f); }
 
-/* the tv-material Button of the dialog: pill, padding 16 x 10 dp, library focus scale 1.1, no frame */
+/* the tv-material Button of the dialog: pill, padding 16 x 10 dp, library focus scale 1.1, no frame. Buttons B
+ *: lit (focused, or hovered in mouse mode) a white pill with dark text and the soft shadow;
+ * otherwise dark glass, the selected one (the active mode) with accent text - never a full accent fill. */
 static float pill_w(const char *label, const TextStyle *ts)
 {
     float w = ceilf(text_measure(label, ts, NULL).w) + 2 * dp(16);
@@ -472,14 +489,24 @@ static float pill_h(const TextStyle *ts)
     return h < dp(40) ? dp(40) : h;
 }
 
-static float pill(FocusId id, const char *label, const TextStyle *ts, float x, float y, int focused, Argb fill, Argb fg,
+static float pill(FocusId id, const char *label, const TextStyle *ts, float x, float y, int focused, int selected,
                   int disabled)
 {
     float w = pill_w(label, ts), h = pill_h(ts);
+    Rectf r = rectf(x, y, w, h);
     FocusLook f = focus_fx(id, FX_LIB_BUTTON, focused, 0);
+    int lit = focus_lit(id, focused);
     gfx_push_scale(x + w / 2, y + h / 2, f.scale);
     if (disabled) gfx_push_alpha(0.4f);
-    gfx_rrect(rectf(x, y, w, h), h / 2, fill);
+    focus_glow(r, h / 2, &f);                 /* the lit pill's shadow; reports the pointer hit */
+    Argb fg;
+    if (lit) {
+        gfx_rrect(r, h / 2, T.c.ink);
+        fg = T.c.background;
+    } else {
+        w_glass(r, h / 2, 0);
+        fg = selected ? T.c.accentLight : T.c.text;
+    }
     float tw = text_measure(label, ts, NULL).w;
     text_draw(label, ts, NULL, x + (w - tw) / 2, y + (h - text_line_height(ts)) / 2, fg);
     if (disabled) gfx_pop_alpha();
@@ -564,15 +591,14 @@ static void slider(Screen *s, int i, const char *label, const char *value, float
     TextStyle ls = st_font(12, FW_REGULAR, 0.5f);
     float lh = text_line_height(&ls), rowh = fmaxf(lh, dp(14)) + 2 * dp(8);
     Rectf row = rectf(x, y, w, rowh);
-    if (focused) {
-        gfx_rrect(row, rad(8), glass(0.10f));
-        FocusLook f = focus_fx(fid(s->st, 20, i), FX_LIST, 1, 0);
-        if (T.s.focusStyle != FOCUS_SCALE && T.s.borderWidth > 0)
-            gfx_rrect_stroke(row, rad(8), dp(T.s.borderWidth), T.c.focus);
-        (void)f;
-    }
+    /* buttons B: the focused slider is a white row with dark text, no frame */
+    FocusId id = fid(s->st, 20, i);
+    focus_fx(id, FX_LIST, focused, 0);
+    focus_hit_rect(id, row, focused);
+    int lit = focus_lit(id, focused);
+    if (lit) gfx_rrect(row, rad(8), T.c.ink);
     float cy = y + rowh / 2, tx = x + dp(10);
-    text_draw(label, &ls, NULL, tx, cy - lh / 2, T.c.textMedium);
+    text_draw(label, &ls, NULL, tx, cy - lh / 2, lit ? T.c.background : T.c.textMedium);
     float trx = tx + dp(96) + dp(12), trw = w - dp(10) * 2 - dp(96) - dp(52) - 2 * dp(12);
     Rectf tr_ = rectf(trx, cy - dp(7), trw, dp(14));
     track(tr_, a, b, hue);
@@ -581,7 +607,7 @@ static void slider(Screen *s, int i, const char *label, const char *value, float
     float kx = trx + box_w - kw;
     gfx_rrect(rectf(kx, cy - dp(7), kw, dp(14)), fminf(kw, dp(14)) / 2, 0xFFFFFFFFu);
     gfx_rrect_stroke(rectf(kx, cy - dp(7), kw, dp(14)), fminf(kw, dp(14)) / 2, dp(2), 0xFF000000u);
-    text_draw(value, &ls, NULL, trx + trw + dp(12), cy - lh / 2, T.c.text);
+    text_draw(value, &ls, NULL, trx + trw + dp(12), cy - lh / 2, lit ? T.c.background : T.c.text);
 }
 
 static void cd_draw(Screen *s)
@@ -632,8 +658,7 @@ static void cd_draw(Screen *s)
         slider(s, 2, tr(S_theme_picker_brightness), v, d->v, 0xFF000000u, from_hsv(d->h, d->s, 1), 0, x, y, iw,
                d->area == 0 && d->idx == 2);
         y += rowh + dp(6);
-        pill(fid(s->st, 22, 0), tr(S_settings_save), &sb, x, y, d->area == 0 && d->idx == 3, T.c.ink,
-             T.c.background, 0);
+        pill(fid(s->st, 22, 0), tr(S_settings_save), &sb, x, y, d->area == 0 && d->idx == 3, 0, 0);
         break;
     }
     default: {
@@ -658,7 +683,7 @@ static void cd_draw(Screen *s)
         (void)tw;
         gfx_pop_clip();
         pill(fid(s->st, 22, 1), tr(S_settings_save), &sb, fb.x + fb.w + dp(12), y + (row - pill_h(&sb)) / 2,
-             d->area == 0 && d->idx == 1, T.c.ink, T.c.background, !ok);
+             d->area == 0 && d->idx == 1, 0, !ok);
         y += row + dp(12);
         text_draw(tr(S_theme_picker_code_hint), &hint, NULL, x, y, T.c.textMuted);
         break;
@@ -667,10 +692,8 @@ static void cd_draw(Screen *s)
     y = c.y + c.h - c.pad - pill_h(&bt);
     float bx = x;
     for (int i = 0; i < cd_buttons(d); i++) {
-        int focused = d->area == 1 && d->idx == i, active = i == d->mode;
-        Argb fill = focused ? T.c.ink : active ? T.c.accent : glass(0.14f);
-        Argb fg = focused ? T.c.background : active ? T.c.onAccent : T.c.text;
-        bx += pill(fid(s->st, 23, i), mode_label(i), &bt, bx, y, focused, fill, fg, 0) + dp(8);
+        int focused = d->area == 1 && d->idx == i;
+        bx += pill(fid(s->st, 23, i), mode_label(i), &bt, bx, y, focused, i == d->mode, 0) + dp(8);
     }
     if (d->mode == 2 && d->kb) osk_draw(&d->osk, (SCREEN_W - 840) / 2, SCREEN_H - osk_height(&d->osk), 1);
 }

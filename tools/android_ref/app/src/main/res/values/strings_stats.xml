@@ -164,7 +164,10 @@
     <string name="stats_grid_less">less</string>
     <string name="stats_grid_more">more</string>
     <string name="stats_mag_time">Time in front of the TV</string>
-    <string name="stats_mag_films">About %1$d films\' worth</string>
+    <plurals name="stats_mag_films">
+        <item quantity="one">About %1$d film\'s worth</item>
+        <item quantity="other">About %1$d films\' worth</item>
+    </plurals>
     <string name="stats_mag_channel">Your channel</string>
     <string name="stats_mag_share">%1$d %% of your time</string>
     <string name="stats_mag_hour">Your hour</string>

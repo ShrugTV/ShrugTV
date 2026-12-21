@@ -25,10 +25,14 @@
  * skipped); the focus starts on the first button, Left/Right move along the buttons, OK opens that list, Down goes to
  * the cards and Up back to the button nearest above (Compose's 2D focus search). No count and no key hint on the right.
  *
+ * Signed out the followed and recently watched lists are left out (they need the user token); all
+ * lists off then keeps top streams instead of followed. The other lists come from GQL then (tw_player.c).
+ *
  * Menu or a long OK on a card starts multiview with it (pl_multi.c).
  */
 #include "player_int.h"
 
+#include "account.h"
 #include "cards.h"
 #include "gfx.h"
 #include "media.h"
@@ -117,10 +121,37 @@ static ButtonSpec tab_button(int i)
     memset(&b, 0, sizeof b);
     b.label = tr(list_title(i));
     b.icon = IC_NONE;
-    b.kind = i == sw.cur ? BTN_SELECTED : BTN_PLAIN;
+    b.kind = BTN_PLAIN;           /* the selected list shows in accent text, not in a frame (tab_draw) */
     b.sp = 13;
     b.bold = i == sw.cur;
     return b;
+}
+
+/* One header button in the app's focus language: focused = the plain button's white fill with
+ * dark text; the selected list while not focused = its label in accentLight on the plain glass, never a ring (before,
+ * BTN_SELECTED drew a 2 dp accent frame, a third focus look next to the bar's pill and the cards' frame). The selected
+ * label is drawn here over an empty button of the same size, scaled with the button's own focus animation, so the
+ * fade-out after the focus left it lines up. */
+static void tab_draw(int i, float x, float y, float w, float h, int focused)
+{
+    ButtonSpec b = tab_button(i);
+    FocusId id = fid(&sw, 100, i);
+    if (i != sw.cur || focus_lit(id, focused)) {
+        w_button(id, &b, x, y, focused, 0);
+        return;
+    }
+    const char *label = b.label;
+    b.label = NULL;
+    b.min_w_dp = w / dp(1);
+    b.min_h_dp = h / dp(1);
+    w_button(id, &b, x, y, focused, 0);
+    FocusLook f = focus_fx(id, FX_BUTTON, focused, 0);   /* the same entry: reads the scale, starts nothing new */
+    TextStyle ts = text_style(13, FW_BOLD);
+    ts.tracking = 0.1f * 2.0f * T.s.textScale;          /* widgets.c btn_geo: labelLarge, 0.1 sp */
+    TextMetrics m = text_measure(label, &ts, NULL);
+    gfx_push_scale(x + w / 2, y + h / 2, f.scale);
+    text_draw(label, &ts, NULL, x + (w - ceilf(m.w)) / 2, y + (h - text_line_height(&ts)) / 2, T.c.accentLight);
+    gfx_pop_scale();
 }
 
 /* buttons style: the x and width of each list's button (not shown: width 0); returns the button height */
@@ -194,6 +225,9 @@ static void focus_start(void)
     /* the start card in the middle, as far as the row reaches */
     int n = sw.l[sw.cur].items.n;
     float off = ROW_LEFT + sw.focus * CARD_PITCH + CARD_W / 2 - SCREEN_W / 2;
+    /* in whole cards: the first card shown starts at the row's left edge instead of being cut at x = 0 (the middle
+     * would put it anywhere); the focused card still lies in the left two thirds */
+    off = floorf(off / CARD_PITCH) * CARD_PITCH;
     float max = ROW_LEFT + n * CARD_PITCH - dp(16) + ROW_LEFT - SCREEN_W;
     if (off > max) off = max;
     sw.offset_target = off > 0 ? off : 0;
@@ -261,14 +295,16 @@ static void sw_done(void *ud, int dropped)
 void pl_switcher_open(void)
 {
     sw.gen++;
-    int any = 0;
+    int any = 0, signed_in = acc_signed_in();
     for (int i = 0; i < TWP_LISTS; i++) {
         items_free(&sw.l[i].items);
         memset(&sw.l[i], 0, sizeof sw.l[i]);
-        sw.l[i].on = pref_bool(LIST_PREFS[i]);
+        /* signed out the followed and recently watched lists are left out: Helix answers them 401 and the app has no
+         * GQL way for them; the others ask GQL then (tw_player.c) */
+        sw.l[i].on = pref_bool(LIST_PREFS[i]) && (signed_in || (i != 0 && i != 3));
         any |= sw.l[i].on;
     }
-    if (!any) sw.l[0].on = 1;   /* all off: followed stays */
+    if (!any) sw.l[signed_in ? 0 : 4].on = 1;   /* all off: followed stays (signed out: top streams) */
     TwpCtx ctx;
     twp_ctx(&ctx, ROW_NONE, pl.has_item ? &pl.cur : NULL);
     Uint32 now = app_now();
@@ -530,6 +566,9 @@ void pl_switcher_draw(void)
     if (a > 1) a = 1;
     float slide = (1.0f - a) * (SCREEN_H / 2.0f);
     gfx_push_alpha(a);
+    /* the chat panel lies under the cards' right end and its lines showed through the shade:
+     * darkened to 85 % black while the switcher is open, one fill, fading with it */
+    if (pl.chat_area.w > 0 && pl.chat_area.h > 0) gfx_fill(pl.chat_area, 0xD9000000u);
     Shade sh;
     memset(&sh, 0, sizeof sh);
     sh.to = 1;
@@ -572,11 +611,8 @@ void pl_switcher_draw(void)
         float bh = tab_layout(xs, ws), by = row_top - dp(8) - dp(12) - bh;
         TextStyle ts = text_style(20, FW_BOLD);
         text_draw(tr(S_channel_switcher_title), &ts, NULL, ROW_LEFT, by + (bh - text_line_height(&ts)) / 2, TV.c.text);
-        for (int i = 0; i < TWP_LISTS; i++) {
-            if (ws[i] <= 0) continue;
-            ButtonSpec b = tab_button(i);
-            w_button(fid(&sw, 100, i), &b, xs[i], by, pl.ov == OV_SWITCHER && sw.header && i == sw.tab, 0);
-        }
+        for (int i = 0; i < TWP_LISTS; i++)
+            if (ws[i] > 0) tab_draw(i, xs[i], by, ws[i], bh, pl.ov == OV_SWITCHER && sw.header && i == sw.tab);
         gfx_pop_translate();
         gfx_pop_alpha();
         return;

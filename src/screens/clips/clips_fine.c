@@ -18,32 +18,29 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PAD_L 128.0f
+#define PAD_L 160.0f                  /* Android 64 dp; 160 px make room for home's icon rail */
 #define PAD_T 52.0f
-#define RIGHT 1840.0f                 /* 1920 - 40 dp */
-#define CONTENT_W (RIGHT - PAD_L)     /* 1712 */
-#define COLS 4
+#define RIGHT (SCREEN_W - 80.0f)      /* 1840 on the TV */
+#define CONTENT_W (RIGHT - PAD_L)     /* 1680 on the TV */
+#define COLS fine_cols                /* 4 on the TV; set with the rows in fine_list_changed */
 #define GAP 36.0f                     /* 18 dp */
 #define GRID_PAD_T 20.0f
 #define GRID_PAD_B 96.0f
 #define GRID_PAD_S 8.0f
 
-static float col_w(void) { return (CONTENT_W - 2 * GRID_PAD_S - (COLS - 1) * GAP) / COLS; }   /* 397 */
+/* a wider frame (Windows app) gets more columns of the TV's 389 px, not wider cards; changes only
+ * with the rows (fine_list_changed), so row_y/row_h always match it */
+static int fine_cols = 4;
+static int cols_for_width(void) { return (int)((CONTENT_W - 2 * GRID_PAD_S + GAP) / (389.0f + GAP) + 0.5f); }
+
+static float col_w(void) { return (CONTENT_W - 2 * GRID_PAD_S - (COLS - 1) * GAP) / COLS; }   /* 389 on the TV */
 static float pic_h(void) { return floorf(col_w() * 9.0f / 16.0f + 0.5f); }
 
-/* the title block: "Clips" and, when there are clips, the count */
-static float title_w(const ClipsPage *P, float *count_x)
+/* the title block: "Clips" and, when there are clips, the count (cu_title_draw, the same in every layout) */
+static void count_text(const ClipsPage *P, char *c, size_t n)
 {
-    TextStyle t = text_style(26, FW_EXTRABOLD);
-    float w = ceilf(text_measure(tr(S_clips_title_short), &t, NULL).w);
-    *count_x = PAD_L + w + dp(10);
-    if (P->n_shown > 0) {
-        char c[64];
-        TRF(c, sizeof c, S_clips_count, TA_D(P->n_shown));
-        TextStyle cs = text_style(12, FW_REGULAR);
-        w += dp(10) + ceilf(text_measure(c, &cs, NULL).w);
-    }
-    return w;
+    if (P->n_shown > 0) TRF(c, n, S_clips_count, TA_D(P->n_shown));
+    else c[0] = 0;
 }
 
 static float head_h(void)
@@ -62,8 +59,9 @@ static int head_items(const ClipsPage *P, HItem *h)
     kinds[nk++] = MK_SOURCE;
     if (P->n_cats > 0) kinds[nk++] = MK_CATEGORY;
     kinds[nk++] = MK_SORT;
-    float cx;
-    float tw = title_w(P, &cx);
+    char c[64];
+    count_text(P, c, sizeof c);
+    float tw = cu_title_width(tr(S_clips_title_short), c);
     float room = CONTENT_W - tw - dp(16);
     float w[4], total = 0;
     for (int i = 0; i < nk; i++) {
@@ -98,6 +96,8 @@ static float card_h(const ClipsPage *P, const Item *it)
 
 static void fine_list_changed(ClipsPage *P)
 {
+    fine_cols = cols_for_width();
+    if (fine_cols < 1) fine_cols = 1;
     int vis = cp_visible(P);
     int rows = (vis + COLS - 1) / COLS;
     float *ny = realloc(P->fine.row_y, sizeof *ny * (size_t)(rows ? rows : 1));
@@ -240,17 +240,9 @@ static void fine_draw(ClipsPage *P)
 {
     gfx_page_background(rectf(0, 0, SCREEN_W, SCREEN_H));
     /* header */
-    float cx;
-    title_w(P, &cx);
-    TextStyle t = text_style(26, FW_EXTRABOLD);
-    float hh = head_h(), th = text_line_height(&t), ty = PAD_T + (hh - th) / 2;
-    text_draw(tr(S_clips_title_short), &t, NULL, PAD_L, ty, T.c.text);
-    if (P->n_shown > 0) {
-        char c[64];
-        TRF(c, sizeof c, S_clips_count, TA_D(P->n_shown));
-        TextStyle cs = text_style(12, FW_REGULAR);
-        text_draw(c, &cs, NULL, cx, ty + th - dp(4) - text_line_height(&cs), T.c.textMuted);   /* bottom-aligned */
-    }
+    char c[64];
+    count_text(P, c, sizeof c);
+    cu_title_draw(tr(S_clips_title_short), c, PAD_L, PAD_T, head_h(), 0);
     HItem h[HEAD_MAX];
     int nh = head_items(P, h);
 

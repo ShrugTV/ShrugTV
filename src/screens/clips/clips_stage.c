@@ -21,8 +21,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define X0 112.0f                     /* 56 dp */
-#define RIGHT 1840.0f
+#define X0 160.0f                     /* Android 56 dp; 160 px make room for home's icon rail */
+#define RIGHT (SCREEN_W - 80.0f)      /* 1840 on the TV */
 #define HEAD_Y 44.0f
 #define INFO_W 800.0f
 #define INFO_H 300.0f
@@ -36,12 +36,23 @@ static float tile_h(void) { return floorf(TILE_W * 9.0f / 16.0f + 0.5f); }
 static float info_y(void) { return HEAD_Y + CU_BTN_H + 44.0f; }
 static float rows_y(void) { return info_y() + INFO_H; }
 
+/* the title block of every layout (cu_title_draw); the count only when the chips still end before the menus */
+static void title_sub(const ClipsPage *P, char *c, size_t n)
+{
+    c[0] = 0;
+    if (P->n_shown <= 0) return;
+    TRF(c, n, S_clips_count, TA_D(P->n_shown));
+    float chips = 0;
+    for (int p = 0; p < CP__N; p++) chips += cu_chip_width(P, p) + dp(4);
+    float menus = cu_menu_width(P, MK_SOURCE, 0, 0) + dp(8) + cu_menu_width(P, MK_SORT, 0, 0);
+    if (X0 + cu_title_width(tr(S_clips_title_short), c) + dp(16) + chips + dp(12) > RIGHT - menus) c[0] = 0;
+}
+
 static int head_items(const ClipsPage *P, HItem *h)
 {
-    TextStyle t = text_style(11, FW_EXTRABOLD);
-    char up[64];
-    cu_upper(tr(S_clips_title_short), up, sizeof up);
-    float x = X0 + ceilf(text_measure(up, &t, NULL).w) + dp(12) + dp(4);
+    char c[64];
+    title_sub(P, c, sizeof c);
+    float x = X0 + cu_title_width(tr(S_clips_title_short), c) + dp(16);
     int n = 0;
     for (int p = 0; p < CP__N; p++) {
         h[n].type = H_CHIP;
@@ -426,10 +437,11 @@ static void stage_draw(ClipsPage *P)
     /* header */
     HItem h[HEAD_MAX];
     int nh = head_items(P, h);
-    TextStyle t = text_style(11, FW_EXTRABOLD);
-    char up[64];
-    cu_upper(tr(S_clips_title_short), up, sizeof up);
-    text_draw(up, &t, NULL, X0, HEAD_Y + (CU_BTN_H - text_line_height(&t)) / 2, T.c.accentLight);
+    {
+        char c[64];
+        title_sub(P, c, sizeof c);
+        cu_title_draw(tr(S_clips_title_short), c, X0, HEAD_Y, CU_BTN_H, 0);
+    }
     if (hero) draw_info(P, hero);
 
     float top = rows_y();
@@ -437,7 +449,10 @@ static void stage_draw(ClipsPage *P)
         cu_note(P, X0, top, INFO_W);
     } else {
         float voff = scroller_offset(&P->stage.vert);
-        gfx_push_clip(rectf(0, top, SCREEN_W, SCREEN_H - top));
+        /* the lanes end 12 dp left of the first tile (room for its focus growth) instead of running under the icon
+         * rail, and a scrolled lane fades out there like home's rows (cardrow.c H4, H2) */
+        float left = X0 - dp(12);
+        gfx_push_clip(rectf(left, top, SCREEN_W - left, SCREEN_H - top));
         int fr = -1, fc = -1;
         float fy = 0, flh = 0, fx = 0;
         TextStyle rt = text_style(13, FW_EXTRABOLD);
@@ -457,6 +472,19 @@ static void stage_draw(ClipsPage *P)
                 if (lane_x + tx + TILE_W < 0) continue;
                 if (c == focus_c) { fr = r; fc = c; fy = lane_y; flh = lh; fx = lane_x; continue; }
                 draw_item(P, r, c, lane_x, lane_y, lh, 0);
+            }
+            float off = scroller_offset(&P->stage.nav.horiz[r]);
+            if (off > 0.5f) {                     /* one baked, cached shade per row (gfx_shade) */
+                float fw = off < dp(120) ? off : dp(120);
+                Shade sh;
+                memset(&sh, 0, sizeof sh);
+                sh.horizontal = 1;
+                sh.to = 1;
+                sh.n = 3;
+                sh.s[0].pos = 0;    sh.s[0].c = T.c.background | 0xFF000000u;
+                sh.s[1].pos = 0.4f; sh.s[1].c = argb_fade(T.c.background | 0xFF000000u, 0.75f);
+                sh.s[2].pos = 1;    sh.s[2].c = argb_fade(T.c.background | 0xFF000000u, 0.0f);
+                gfx_shade(rectf(left, lane_y - dp(12), fw, lh + dp(24)), &sh);
             }
         }
         if (fr >= 0) draw_item(P, fr, fc, fx, fy, flh, 1);

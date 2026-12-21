@@ -44,6 +44,8 @@
 #include <time.h>
 #include <unistd.h>
 #endif
+unsigned netstat_gen(void);
+unsigned netstat_gen(void) { return 0; }   /* the network status service (netstat.c): never back */
 
 /* ---- ha.c and mqtt.c (no header; cr_P33.md 1) ---- */
 enum { HA_INFO = 1, HA_AVATAR = 2, HA_PREVIEW = 4, HA_EVENTS = 8, HA_FOLLOWED = 16, HA_CONTROLS = 32, HA_ALL = 63 };

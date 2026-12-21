@@ -442,7 +442,7 @@ static void hl_draw(void)
     if (hl.state != HLS_LIST) {
         NoteKind k = hl.state == HLS_LOADING ? NOTE_LOADING : hl.state == HLS_EMPTY ? NOTE_EMPTY : NOTE_ERROR;
         w_status_note_ex(fid(&hl, 1, 0), k, tr(S_player_highlights_empty), tr(S_player_highlights_error),
-                         hl.state == HLS_ERROR, rectf(PAD_X, y, 0, 0), hl.state == HLS_ERROR, hl.retry_pressed);
+                         hl.state == HLS_ERROR, rectf(PAD_X, y, 0, 0), hl.state == HLS_ERROR, hl.retry_pressed && keys_ok_down());
     } else {
         gfx_push_clip(rectf(0, y - dp(24), SCREEN_W, row_h + dp(48)));
         /* the focused card last, so its scale and glow lie above its neighbours */

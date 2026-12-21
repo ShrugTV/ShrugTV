@@ -50,4 +50,29 @@
     <string name="webos_whatsnew_title">New in version %1$s</string>
     <string name="webos_whatsnew_close">Close</string>
     <string name="webos_whatsnew_all">All changes</string>
+    <!-- the tour with the keyboard profile (Windows app, tour.c PC_TEXT) -->
+    <string name="webos_tour_skip_hint_pc">Esc: skip the tour</string>
+    <string name="webos_tour_remote_intro_pc">A few short cards on how the keyboard and the mouse work here.</string>
+    <string name="webos_tour_key_arrows_pc">Move between the cards, the rows and the side bar, or point with the mouse</string>
+    <string name="webos_tour_key_ok_pc">Enter or a click: open the focused card or button</string>
+    <string name="webos_tour_key_ok_hold_pc">F1 or M: more on the focused card: channel page, history, hiding it</string>
+    <string name="webos_tour_key_back_pc">Esc, Backspace or a right click on empty space: one step back</string>
+    <string name="webos_tour_key_bar_pc">Down or Enter: the control bar</string>
+    <string name="webos_tour_key_chat_pc">F5: chat on or off</string>
+    <string name="webos_tour_colours_title_pc">Shortcut keys</string>
+    <string name="webos_tour_colours_intro_pc">F2 to F5 do what the colour keys do on the TV remote.</string>
+    <string name="webos_tour_key_space_pc">Pause and play on</string>
+    <string name="webos_tour_key_mini_back_pc">Esc in a live stream asks whether to keep watching in the corner; Enter says yes</string>
+    <string name="webos_tour_key_mini_play_pc">Space, F3 or the channel\'s card: back to full screen</string>
+    <string name="webos_tour_key_mini_close_pc">F2, or Esc on Home: close the window</string>
+    <string name="webos_tour_phone_intro_pc">No app needed: the phone opens a page this PC serves in the same network.</string>
+    <string name="webos_tour_phone_step3_pc">Now the phone shows what plays, steers ShrugTV and types search words and chat messages</string>
+    <!-- the settings page of the running device (pref_device_screen): its rail title is the
+         device name below (settings_model.c sm_device); settings_device_title is the name where no device is known -->
+    <string name="settings_device_title">This device</string>
+    <string name="settings_device_tip">Options that only this device has.</string>
+    <string name="settings_device_windows" translatable="false">Windows</string>
+    <string name="settings_device_webos" translatable="false">LG webOS</string>
+    <string name="settings_device_firetv" translatable="false">Fire TV</string>
+    <string name="settings_device_androidtv" translatable="false">Android TV</string>
 </resources>

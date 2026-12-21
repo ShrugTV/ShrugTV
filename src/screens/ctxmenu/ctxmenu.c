@@ -7,8 +7,10 @@
  * keeps running: here an SCR_OVERLAY | SCR_MODAL screen that draws its own black 50 % scrim and the 800 px panel on
  * the right (surface, padding top 80 / sides 48): title (Inter ExtraBold 20 sp), subtitle (stream title and the
  * GQL info line "n followers · description", 11 sp, max 4 lines), the message line after a history action (11 sp
- * accentLight), then the list (tv-material3 ListItem: 48/64 dp, 16 dp radius focus fill in the focus colour, black
- * content, scale 1.05; headline titleMedium 13 sp, supporting bodySmall 10 sp, a trailing Switch).
+ * accentLight; both 17 sp line height instead of 24), then the list (tv-material3 ListItem:
+ * 48/64 dp, 16 dp radius focus fill in the focus colour, black content, no scale - Android's 1.05 moved the text;
+ * headline titleMedium 13 sp, supporting bodySmall 10 sp, a trailing Switch). "Remove from live history" is red
+ * (W_DANGER text, focused a red fill with white content).
  *
  * Entries: first, only on a recording with a saved position, "Play from the beginning" (webOS only,:
  * opens the player with start_ms 0 instead of the resume rule); then in Android's order: Follow (loading / Follow / Unfollow; opens NAV_FOLLOW_QR, whose Back result 36797
@@ -24,6 +26,7 @@
 #include "app.h"
 #include "events.h"
 #include "filter.h"
+#include "category.h"
 #include "channel.h"
 #include "focus.h"
 #include "gfx.h"
@@ -357,6 +360,7 @@ static void cm_enter(Screen *s, const void *arg)
     /* "Channel profile" is one press away: its page loads while the menu stays open, at once:
      * opening the menu is the decision, there is nothing to scroll past (it waited 400 ms) */
     if (!c->game) channel_prefetch_now(&c->it);
+    else category_prefetch_now(&c->it);   /* "open category" is one press away */
 }
 
 static void run_entry(Screen *s, EntryKind k)
@@ -487,6 +491,10 @@ static float item_h(const Ctx *c, int i)
     return hh < min ? min : hh;
 }
 
+/* The header's info lines (11 sp) at 17 sp apart instead of bodyLarge's 24 sp: with 24 sp every
+ * line stood as far from the next as the entries below and read like one of them */
+#define HEAD_LINE_SP 17
+
 /* header height (title, subtitle, message) = the list's top */
 static float header(const Ctx *c, int draw, const char *subtitle)
 {
@@ -500,11 +508,11 @@ static float header(const Ctx *c, int draw, const char *subtitle)
     y += text_line_height(&ts);
     if (*subtitle) {
         y += dp(6);
-        y += block(subtitle, &ss, 24, w, 4, x, y, T.c.textMuted, draw);
+        y += block(subtitle, &ss, HEAD_LINE_SP, w, 4, x, y, T.c.textMuted, draw);
     }
     if (c->message) {
         y += dp(6);
-        y += block(tr(c->message), &ss, 24, w, 0, x, y, T.c.accentLight, draw);
+        y += block(tr(c->message), &ss, HEAD_LINE_SP, w, 0, x, y, T.c.accentLight, draw);
     }
     return y;
 }
@@ -570,15 +578,19 @@ static void draw_item(const Ctx *c, int i, float x, float y, float w, int focuse
 {
     EntryKind k = c->e[i];
     float h = item_h(c, i);
-    FocusLook f = focus_fx(fid(c, 22, i), FX_LIST, focused, 0);
-    float scale = 1.0f + 0.05f * f.t;
+    (void)focus_fx(fid(c, 22, i), FX_LIST, focused, 0);
     Rectf r = rectf(x, y, w, h);
     focus_hit_rect(fid(c, 22, i), r, focused);   /* no ring: pointer hits (#476) */
-    gfx_push_scale(x + w / 2, y + h / 2, scale);
-    if (focused) gfx_rrect(r, dp(8), T.c.focus);
+    focused = focus_lit(fid(c, 22, i), focused);  /* mouse mode: the entry under the pointer */
+    /* no scale: ListItem's 1.05 moved the text 16 px sideways and the fill past the panel's
+     * padding; the fill alone shows the focus */
+    /* an entry that removes something is red (like BTN_DANGER): red text, focused a red fill
+     * with white content */
+    int danger = k == E_HIST_REMOVE;
+    if (focused) gfx_rrect(r, dp(8), danger ? W_DANGER : T.c.focus);
     /* black content on the focus fill (ListItem); the light skin's focus fill is dark, so its content takes the
      * background colour there, or the focused entry is black on near-black (P40 parity sweep, contrast 1.14) */
-    Argb fg = focused ? (T.light ? T.c.background : 0xFF000000u) : T.c.text;
+    Argb fg = danger ? (focused ? 0xFFFFFFFFu : W_DANGER) : focused ? (T.light ? T.c.background : 0xFF000000u) : T.c.text;
     Argb sub_c = argb_fade(fg, 0.8f);       /* measured in ref 14: #C3C3C7 = text at 0.8 on the surface */
     TextStyle hs = st_head(), ss = st_supp();
     int sw = entry_switch(c, k);
@@ -591,7 +603,6 @@ static void draw_item(const Ctx *c, int i, float x, float y, float w, int focuse
     text_draw(entry_title(c, k), &hs, &one, tx, ty, fg);
     if (has_sub) text_draw(sub, &ss, &one, tx, ty + text_line_height(&hs), sub_c);
     if (sw >= 0) w_switch(x + w - ITEM_PAD_H - SWITCH_W, y + (h - SWITCH_H) / 2, sw, focused, 0);
-    gfx_pop_scale();
 }
 
 static void cm_draw(Screen *s)

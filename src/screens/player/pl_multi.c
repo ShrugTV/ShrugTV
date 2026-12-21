@@ -18,6 +18,7 @@
 #include "text.h"
 #include "theme.h"
 #include "tr.h"
+#include "volume.h"
 
 #include <string.h>
 
@@ -28,11 +29,16 @@ static struct {
 
 int pl_multi_on(void) { return mv.on; }
 
+/* The edge of the pictures: the control bar's one left and right edge (pl_bar.c BAR_MARGIN), and
+ * a gap between them; before, the first picture touched the screen edge. */
+#define MV_EDGE dp(48)
+#define MV_GAP dp(16)
+
 /* the 16:9 picture of one half of the video area (w, x: the area beside the chat) */
 static Rectf half(float x, float w, int second)
 {
-    float pw = w / 2, ph = pw * 9 / 16;
-    return rectf(x + (second ? pw : 0), (SCREEN_H - ph) / 2, pw, ph);
+    float pw = (w - 2 * MV_EDGE - MV_GAP) / 2, ph = pw * 9 / 16;
+    return rectf(x + MV_EDGE + (second ? pw + MV_GAP : 0), (SCREEN_H - ph) / 2, pw, ph);
 }
 
 static int heard(int second) { return mv.second_heard == second; }
@@ -47,7 +53,7 @@ void pl_multi_place(float x, float w)
 
 void pl_set_volume(int pct)
 {
-    media_set_volume(mv.on && !heard(0) ? 0 : pct);
+    vol_main(mv.on && !heard(0) ? 0 : pct);
     if (mv.on) ps_second_volume(heard(1) ? pct : 0);
 }
 
@@ -76,7 +82,7 @@ void pl_multi_stop(void)
     ps_second_stop();
     Rectf va = pl_video_target();
     pl_multi_place(va.x, va.w);
-    media_set_volume(100);
+    vol_main(100);
     pl_publish();
     app_dirty();
 }
@@ -123,7 +129,7 @@ static int mv_tick(Uint32 now)
     return 1;
 }
 
-#ifdef SHRUG_DESKTOP
+#if defined(SHRUG_DESKTOP) && !defined(SHRUG_WINDOWS)   /* the Windows app shows the real videos (#620) */
 static void pc_picture(const Item *it, Rectf r)      /* no video here: the stream's preview picture */
 {
     char url[400];
@@ -139,13 +145,29 @@ static void pc_picture(const Item *it, Rectf r)      /* no video here: the strea
 }
 #endif
 
+/* The picture's rounded corners: the video plane is square and shows through a punched screen, so the corners are
+ * covered in black instead. A ring around the picture, as wide as the radius and clipped to the picture, leaves
+ * exactly the four corner pieces outside the rounded inner edge; the ring is baked once per radius (gfx), so this is
+ * 8 corner copies and no fill per frame. */
+static void round_corners(Rectf r, float radius)
+{
+    if (radius < 1) return;
+    gfx_push_clip(r);
+    gfx_rrect_stroke(rectf(r.x - radius, r.y - radius, r.w + 2 * radius, r.h + 2 * radius), 2 * radius, radius,
+                     0xFF000000u);
+    gfx_pop_clip();
+}
+
 /* under the cards, the chat and the bar: player.c calls it instead of the single picture */
 void pl_multi_draw(Rectf va)
 {
     Rectf a = half(va.x, va.w, 0), b = half(va.x, va.w, 1);
     gfx_fill(rectf(va.x, 0, va.w, a.y), 0xFF000000u);
     gfx_fill(rectf(va.x, a.y + a.h, va.w, SCREEN_H - a.y - a.h), 0xFF000000u);
-#ifdef SHRUG_DESKTOP
+    gfx_fill(rectf(va.x, a.y, a.x - va.x, a.h), 0xFF000000u);                    /* the edges and the gap */
+    gfx_fill(rectf(a.x + a.w, a.y, b.x - a.x - a.w, a.h), 0xFF000000u);
+    gfx_fill(rectf(b.x + b.w, a.y, va.x + va.w - b.x - b.w, a.h), 0xFF000000u);
+#if defined(SHRUG_DESKTOP) && !defined(SHRUG_WINDOWS)
     pc_picture(&pl.cur, a);
     if (mv.state == MEDIA_PLAYING) pc_picture(&mv.item, b);
 #endif
@@ -157,7 +179,16 @@ void pl_multi_draw(Rectf va)
         TextBox box = { b.w - dp(40), 2, TXT_CENTER };
         text_draw(t, &ts, &box, b.x + dp(20), b.y + (b.h - text_line_height(&ts)) / 2, T.c.textMuted);
     }
-    gfx_rrect_stroke(heard(0) ? a : b, 0, dp(3), T.c.focus);
+    /* the pictures with the radius of a card; which one is heard is a state, not a focus: a
+     * narrow accent bar under it ("selected" of buttons B), no white ring */
+    float radius = rad(10);
+    round_corners(a, radius);
+    round_corners(b, radius);
+    Rectf h = heard(0) ? a : b;
+    float bw = h.w / 4, bh = dp(4);
+    gfx_tag("mv_heard");
+    gfx_rrect(rectf(h.x + (h.w - bw) / 2, h.y + h.h + dp(12), bw, bh), bh / 2, T.c.accent);
+    gfx_tag(NULL);
 }
 
 static void mv_event(int pev, const Item *it)

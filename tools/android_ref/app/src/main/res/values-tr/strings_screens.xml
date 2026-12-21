@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_screens.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="browse_title">Göz at</string>
+    <string name="browse_categories">Kategoriler</string>
+    <string name="browse_live">Canlı kanallar</string>
+    <string name="category_sort">Sırala:</string>
+    <string name="category_sort_viewers">İzleyici (çoktan aza)</string>
+    <string name="category_sort_viewers_asc">İzleyici (azdan çoğa)</string>
+    <string name="category_sort_recent">Yeni başlayanlar</string>
+    <string name="category_sort_relevance">Önerilen</string>
+</resources>

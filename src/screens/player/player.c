@@ -35,7 +35,9 @@
 #include "text.h"
 #include "theme.h"
 #include "toast.h"
+#include "pl_notes.h"
 #include "tr.h"
+#include "volume.h"
 #ifdef SHRUG_DESKTOP
 #include "testdrive.h"
 #endif
@@ -136,9 +138,16 @@ static PlStatus status_of(int st)
     }
 }
 
+/* A seek target and the channel's name (pl_zap_info_draw with the info corner off) stay in the centre; every other text
+ * is a note for the stack top right */
+static int hud_note;
+int pl_hud_is_note(void) { return hud_note; }
+
 void pl_hud(const char *text, int ms)
 {
     snprintf(pl.hud, sizeof pl.hud, "%s", text ? text : "");
+    const char *name = pl.cur.name[0] ? pl.cur.name : pl.cur.login;
+    hud_note = ms != PL_HUD_SEEK_MS && strcmp(pl.hud, name);
     pl.hud_until = app_now() + (Uint32)ms;
     tween_to(&pl.hud_fade, 1.0f, 150, EASE_FAST_OUT_SLOW_IN);
     app_dirty_at(pl.hud_until);
@@ -349,6 +358,9 @@ static void start_builtin(long start_ms)
     }
 }
 
+/* NAVF_ROW_FIXED of the opening that hands play() its queue (pl_enter, player_route); every other queue fetches */
+static int fixed_next;
+
 /* play() (PlayerViewModel.kt:789): the item inside the open player; queue NULL keeps the current row */
 static void play(const Item *it, const ItemList *queue, int index, long start_ms, int emit_change)
 {
@@ -358,6 +370,8 @@ static void play(const Item *it, const ItemList *queue, int index, long start_ms
     pl.mode = m;
     pl.builtin = m ? 0 : is_live_item(it) ? 1 : 2;
     if (queue) {
+        pl.row_fixed = fixed_next;
+        pl_zap_new_row();
         items_free(&pl.queue);
         memset(&pl.queue, 0, sizeof pl.queue);
         if (queue->n > 0) items_copy(&pl.queue, queue);
@@ -469,12 +483,59 @@ void pl_jump_live(void)
     app_dirty();
 }
 
-void pl_toggle_pause(void)
+/* Pause on live only where it can go on from the paused point: the live rewind (P34) offers it
+ * once the stream's recording is found; a live playlist holds some 30 s, so after a longer pause the pipeline alone
+ * would jump to live or fail. Recordings and clips (P27's mode, the basic mode) pause as before. */
+static const PlayerExt *live_pause_ext(void)
+{
+    for (int i = 0; i < n_exts; i++)
+        if (exts[i]->pause_offered) return exts[i];
+    return NULL;
+}
+
+int pl_pause_offered(void)
+{
+    if (!pl.has_item) return 0;
+    if (!pl_is_live()) return 1;
+    const PlayerExt *e = live_pause_ext();
+    return e && e->pause_offered();
+}
+
+/* K_PAUSE, K_STOP, the hub's "pause", the pause half of Play/Pause */
+void pl_pause(void)
 {
     int st = media_state();
-    if (st == MEDIA_PAUSED) media_resume();
-    else if (st == MEDIA_PLAYING || st == MEDIA_LOADING) media_pause();
+    if (st != MEDIA_PLAYING && st != MEDIA_LOADING) return;
+    if (pl_is_live()) {
+        if (!pl_pause_offered()) {
+            toast_hint(tr(S_player_pause_no_recording), 2000);
+            app_dirty();
+            return;
+        }
+        media_pause();
+        ps_note_pause();
+        const PlayerExt *e = live_pause_ext();
+        if (e && e->paused) e->paused();
+    } else {
+        media_pause();
+    }
     app_dirty();
+}
+
+/* K_PLAY, the hub's "play", the play half of Play/Pause: a live stream goes on at the paused point; without it (the
+ * recording did not take the resume) after a long pause at the live edge */
+void pl_resume(void)
+{
+    if (media_state() != MEDIA_PAUSED) return;
+    const PlayerExt *e = pl_is_live() ? live_pause_ext() : NULL;
+    if (!(e && e->resume && e->resume()) && !(pl_is_live() && ps_resume_live())) media_resume();
+    app_dirty();
+}
+
+void pl_toggle_pause(void)
+{
+    if (media_state() == MEDIA_PAUSED) pl_resume();
+    else pl_pause();
 }
 
 void pl_toggle_chat(void)
@@ -507,7 +568,7 @@ void pl_leave(void)
     pl.leaving = 1;
     pl.leave_frames = 0;
     pl_multi_stop();
-    media_set_volume(0);
+    vol_main(0);
     media_pause();
     app_dirty();
 }
@@ -600,8 +661,10 @@ static void pl_enter(Screen *s, const void *arg)
     pl.glide_us = 0;
     keys_allow_repeat(K_LEFT, 1);
     keys_allow_repeat(K_RIGHT, 1);
+    fixed_next = (open_arg.flags & NAVF_ROW_FIXED) != 0;
     if (open_arg.have) play(&open_arg.item, open_arg.queue.n ? &open_arg.queue : NULL, open_arg.index,
                             open_arg.start_ms, 0);
+    fixed_next = 0;
     start_partner();
     /* the bar shows once per opening, not per play() (PlayerScreen.kt:137-139) */
     pl_show_overlay(OV_CONTROLS);
@@ -620,7 +683,7 @@ static void pl_leave_scr(Screen *s)
     pl.to_mini = 0;
     pl.mini_ask_at = 0;
     if (!to_mini) ps_stop();
-    media_set_volume(100);
+    vol_main(100);
     chat_due = 0;
     if (pl_chat_interim()) pl_chat_close();
     else if (pl.interim == 0) chat_panel_close();
@@ -744,6 +807,8 @@ static void back_key(const KeyEv *k)
     }
     if (pl.raid_until) { pl.raid_until = 0; app_dirty(); return; }
     if (pl.sugg_state == 2) { pl_suggest_cancel(); return; }
+    /* the second Back: its hint would otherwise stay on the page the player returns to for the rest of its 2 s */
+    if (pl.last_back) { pl.last_back = 0; toast_clear(); }
     pl_leave();
 }
 
@@ -757,20 +822,9 @@ static void seek_step(int dir)
 
 static void ok_in_picture(void)
 {
-    if (pl.raid_until && pl.raid_target_id[0]) {
-        Item it;
-        memset(&it, 0, sizeof it);
-        it.kind = IT_STREAM;
-        it.live = 1;
-        it.offset_s = it.progress_pct = -1;
-        snprintf(it.user_id, sizeof it.user_id, "%s", pl.raid_target_id);
-        snprintf(it.name, sizeof it.name, "%s", pl.raid_target);
-        pl.raid_until = 0;
-        pl_play_item(&it, NULL, 0);   /* the login is looked up by the info corner's lookup job */
-        return;
-    }
-    if (pl.sugg_state == 2) { Item s = pl.sugg; pl_play_item(&s, NULL, 0); return; }
-    if (pl_status_card_shown()) { pl_card_ok(); return; }
+    /* the raid card's and the status card's focused button: Join, the suggestion or the cause's action by default */
+    if (pl.raid_until && pl.raid_target_id[0]) { pl_raid_ok(); return; }
+    if (pl.sugg_state == 2 || pl_status_card_shown()) { pl_card_ok(); return; }
     if (pl.q_cur >= 0 && pl.q_cur < pl.nq && pl.q[pl.q_cur].height == -1) { pl_toggle_audio_only(); return; }
     pl_bar_open(1, 0);
 }
@@ -782,9 +836,9 @@ static int keys_everywhere(const KeyEv *k)
     case K_INFO: pl_set_overlay(OV_STATS); return 1;
     case K_CAPTIONS: case K_BLUE: pl_toggle_chat(); return 1;   /* blue: */
     case K_PLAYPAUSE: pl_toggle_pause(); return 1;
-    case K_PLAY: if (media_state() == MEDIA_PAUSED) media_resume(); return 1;
-    case K_PAUSE: if (media_state() == MEDIA_PLAYING) media_pause(); return 1;
-    case K_STOP: if (media_state() == MEDIA_PLAYING) media_pause(); return 1;   /* onStop = pause */
+    case K_PLAY: pl_resume(); return 1;
+    case K_PAUSE: pl_pause(); return 1;
+    case K_STOP: pl_pause(); return 1;   /* onStop = pause */
     case K_FF: if (pl.builtin == 1) pl_jump_live(); else if (pl.builtin == 2) seek_step(1); return 1;
     case K_RW: if (pl.builtin == 2) seek_step(-1); return 1;
     default: return 0;
@@ -831,6 +885,7 @@ static int pl_key(Screen *s, const KeyEv *k)
         if (k->act == KA_DOWN && k->code == K_YELLOW) { pl_toggle_audio_only(); return 1; }
     }
     if (pl.ov != OV_NONE) return 1;
+    if (pl_cards_key(k)) return 1;   /* Left/Right between the card's buttons */
     switch (k->code) {
     case K_OK: case K_ENTER: if (k->act == KA_DOWN) ok_in_picture(); break;
     case K_UP: if (k->act == KA_DOWN) pl_set_overlay(OV_SWITCHER); break;
@@ -1018,10 +1073,14 @@ static int pl_tick(Screen *s, Uint32 now)
     return redraw;
 }
 
+static int placeholder_drawn;   /* this frame: the still picture stood in for the video (log) */
+
 static void video_placeholder(Rectf va)
 {
-#ifdef SHRUG_DESKTOP
-    /* PC: no picture plane; the stream's preview stands in for the picture (shots compare with the reference). Fitted
+#if defined(SHRUG_DESKTOP) && !defined(SHRUG_WINDOWS)
+    /* PC test build: no picture plane; the stream's preview stands in for the picture (shots compare with the
+     * reference). Never in the Windows app: there the video lies under the page and this still picture covered it,
+     * so the sound ran under a "frozen" picture whenever the item had a thumbnail. Fitted
      * 16:9 like the video (letterboxed), decoded at the size it is drawn so the software renderer copies it unscaled */
     if (pl.has_item && (pl.status == PS_PLAYING || pl.status == PS_PAUSED) && pl.cur.thumb[0]) {
         float l, r;
@@ -1037,10 +1096,30 @@ static void video_placeholder(Rectf va)
         rq.group = pl.gen;
         rq.visible = 1;
         img_draw(url, &rq, rectf(va.x + (va.w - w) / 2, va.y + (va.h - h) / 2, (float)w, (float)h), 0xFF000000, 1.0f);
+        placeholder_drawn = 1;
     }
 #else
     (void)va;
 #endif
+}
+
+/* What lies over the video area, logged when it changes (area draw, debug): the still picture of
+ * the PC build covered the Windows video unnoticed, this line would have named it */
+static void log_layers(Rectf va, int audio_only)
+{
+    static const char *const OV[] = { "none", "controls", "switcher", "quality", "stats", "chat" };
+    static const char *const ST[] = { "idle", "buffering", "playing", "paused", "ended", "error" };
+    static char last[300];
+    char line[300];
+    /* the video area is named but not compared: it moves every frame while the chat panel slides in */
+    snprintf(line, sizeof line, "player draws over the video: mode %s, status %s, overlay %s%s%s%s%s%s",
+             pl.mode && pl.mode->name ? pl.mode->name : "-", pl.status >= 0 && pl.status <= PS_ERROR ? ST[pl.status] : "?",
+             pl.ov >= 0 && pl.ov <= OV_CHAT ? OV[pl.ov] : "?", pl_multi_on() ? ", multiview" : "",
+             placeholder_drawn ? ", STILL PICTURE (covers the video)" : "", audio_only ? ", audio-only card" : "",
+             pl_chat_interim() ? ", interim chat" : "", pl.rest ? ", rest screen" : "");
+    if (!strcmp(line, last)) return;
+    snprintf(last, sizeof last, "%s", line);
+    log_area(LA_DRAW, LOG_DEBUG, "%s; video area %.0f,%.0f %.0fx%.0f", line, va.x, va.y, va.w, va.h);
 }
 
 static void pl_draw(Screen *s)
@@ -1051,18 +1130,35 @@ static void pl_draw(Screen *s)
     /* the player box is black; the video plane shows through the punched area only where the picture is */
     if (va.x > 0) gfx_fill(rectf(0, 0, va.x, SCREEN_H), 0xFF000000);
     if (va.x + va.w < SCREEN_W) gfx_fill(rectf(va.x + va.w, 0, SCREEN_W - va.x - va.w, SCREEN_H), 0xFF000000);
+    placeholder_drawn = 0;
     if (pl_multi_on()) pl_multi_draw(va);
     else video_placeholder(va);
-    if (!pl_multi_on() && pl.q_cur >= 0 && pl.q_cur < pl.nq && pl.q[pl.q_cur].height == -1) pl_audio_only_draw(va);
-    pl_cards_draw(va);
+    int audio_only = !pl_multi_on() && pl.q_cur >= 0 && pl.q_cur < pl.nq && pl.q[pl.q_cur].height == -1;
+    if (audio_only) pl_audio_only_draw(va);
+    if (LOG_ON(LA_DRAW, LOG_DEBUG)) log_layers(va, audio_only);
+    pl_cards_draw(va);               /* the status card's dimming: under the chat */
+    pl_cards_stack_open();           /* before the extensions: the live card is a note of the stack */
     if (pl_chat_interim()) pl_chat_draw();
     else chat_panel_draw();
-    if (pl.mode && pl.mode->draw) pl.mode->draw();
     for (int i = 0; i < n_exts; i++)
         if (exts[i]->draw) exts[i]->draw();
+    /* Cards, notes and the mode's own (the recording's status card, the resume note) come after the control bar: its
+     * gradient greyed their white texts. Under the channel switcher while it is open. */
+    int under_switcher = pl.ov == OV_SWITCHER;
+    /* The chat's own dialogs (Adjust chat, the send line with its keyboard) are drawn inside chat_panel_draw: the
+     * status card and the notes would lie over them, so they wait until the dialog closes (the card's dimming stays) */
+    int chat_dialog = pl.ov == OV_CHAT;
+    if (under_switcher) {
+        if (pl.mode && pl.mode->draw) pl.mode->draw();
+        pl_cards_draw_top(va);
+    }
     pl_switcher_draw();
     pl_zap_info_draw();
     pl_bar_draw();
+    if (!under_switcher && !chat_dialog) {
+        if (pl.mode && pl.mode->draw) pl.mode->draw();
+        pl_cards_draw_top(va);
+    }
     if (pl.ov == OV_QUALITY) pl_quality_draw();
     if (pl.ov == OV_STATS) pl_stats_draw();
     if (pl.rest) pl_rest_draw();
@@ -1110,8 +1206,10 @@ void player_route(const struct NavArg *nav_arg_)
     if (pl.open && pl.scr && nav_alive(pl.gen)) {
         /* the player is open (maybe under the channel page): back to it, then play the new item */
         while (nav_top() && nav_top() != pl.scr) nav_pop();
+        fixed_next = (open_arg.flags & NAVF_ROW_FIXED) != 0;
         if (open_arg.have) play(&open_arg.item, open_arg.queue.n ? &open_arg.queue : NULL, open_arg.index,
                                 open_arg.start_ms, 1);
+        fixed_next = 0;
         start_partner();
         return;
     }
@@ -1206,7 +1304,7 @@ void pl_publish(void)
         snprintf(h.chat_layout, sizeof h.chat_layout, "%s", pref_str(PREF_pref_chat_layout));
         h.followed = pl.followed == 1;
         h.multiview = pl_multi_on();
-        h.volume = h.multiview ? 100 : media_volume();
+        h.volume = h.multiview ? 100 : vol_logical();
         if (pl.mode && pl.mode->fill_hub) pl.mode->fill_hub(&h);
     }
     hub_publish(&h);
@@ -1240,9 +1338,9 @@ static Item watch_item(const struct HubCmd *c)
 REGISTER_HUB("play_pause", hub_play_pause);
 int hub_play_pause(const struct HubCmd *hcmd_) { (void)hcmd_; pl_toggle_pause(); return 1; }
 REGISTER_HUB("play", hub_play);
-int hub_play(const struct HubCmd *hcmd_) { (void)hcmd_; if (media_state() == MEDIA_PAUSED) media_resume(); return 1; }
+int hub_play(const struct HubCmd *hcmd_) { (void)hcmd_; pl_resume(); return 1; }
 REGISTER_HUB("pause", hub_pause);
-int hub_pause(const struct HubCmd *hcmd_) { (void)hcmd_; if (media_state() == MEDIA_PLAYING) media_pause(); return 1; }
+int hub_pause(const struct HubCmd *hcmd_) { (void)hcmd_; pl_pause(); return 1; }
 REGISTER_HUB("live", hub_live);
 int hub_live(const struct HubCmd *hcmd_) { (void)hcmd_; pl_jump_live(); return 1; }
 REGISTER_HUB("next", hub_next);

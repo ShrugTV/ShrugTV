@@ -1,9 +1,11 @@
 /*
  * Basic widgets (widgets.h) with the Android geometry. Sources, read in the Android app and in tv-material 1.1.0
  * (javap of the Gradle cache jar, 2026-12-01):
- *  - ShrugButton / ShrugChip (components/ShrugButton.kt): pill, container glass(0.12) / accent (primary), content
- *    textMedium / text (selected) / onAccent; focused and pressed ink + background; selected: 2 dp accent border
- *    (stroke centred on the outline); focus: min(focusScale, 1.06), theme frame with a 2 dp outward gap, glow 10 dp.
+ *  - ShrugButton / ShrugChip (components/ShrugButton.kt) for the geometry; the look is the author's "buttons B"
+ * instead of Android's: unfocused dark glass with a 1.5 dp edge and text-coloured content
+ *    for every kind (primary too: it stands out by its icon, bold label and 150 dp minimum width), selected =
+ *    accentLight text, focused and pressed ink + background at 1.10 with a soft baked shadow, no frame and no
+ *    accent ring; BTN_DANGER has a red edge and a red focused fill.
  *    tv-material Button: BaseButtonDefaults.MinWidth 58 dp, MinHeight 40 dp (bipush 58/40), ContentPadding 16 x 10 dp,
  *    content Row centred, label style labelLarge (14 sp, letter spacing 0.1 sp, Medium -> Regular with Inter).
  *    ShrugChip: padding 12 x 5 dp, 12 sp, Bold when selected.
@@ -14,18 +16,21 @@
  *  - LiveBadge (Widgets.kt L67-L72): 8 sp Bold white on live, r 4 dp, padding 6 x 2 dp; the player's grey one uses
  *    #5C5C66 (PlayerStreamInfo.kt L133). Card pills (Widgets.kt L165-L172): 8 sp SemiBold white on #A6000000, r 3 dp,
  *    padding 5 x 2 dp.
- *  - Settings rows (settings/SettingsScreen.kt EntryRow): tv-material ListItem: ContentPadding 16 x 12 dp, leading slot
- *    at least IconSize 32 dp wide + LeadingContentEndPadding 8 dp, TrailingContentStartPadding 8 dp, min height 48 dp,
+ *  - Settings rows (settings/SettingsScreen.kt EntryRow): tv-material ListItem: ContentPadding 16 x 12 dp, no leading
+ *    slot (the icon is left out so mixed lists share one text start), TrailingContentStartPadding
+ *    8 dp, min height 48 dp,
  *    56 dp with a leading icon, 64 dp with supporting text (ListItemDefaults <clinit>, listItemMinHeight); headline
  *    titleMedium, supporting bodySmall, trailing labelLarge (tv-material TypeScaleTokens: letter spacing 0.2, 0.2 and
- *    0.1 sp, not Material 3's 0.15 / 0.4); fill shape 8 dp fixed,
- *    border r(10 dp) x cornerScale (theme.md 4.7); no scale. Disabled: content textMuted alpha 0.5.
+ *    0.1 sp, not Material 3's 0.15 / 0.4); fill shape 8 dp fixed; no scale. Disabled: content textMuted alpha 0.5.
+ *    Focus (buttons B): an ink fill with background-coloured content instead of Android's
+ *    surfaceHigh fill and theme frame; a disabled row shows ink at 0.3 (w_row_dim_fill) and keeps its grey content.
  *  - tv Switch (settings.md 0.4): track 40 x 24 dp, 1.5 dp outline, handle 12 dp off / 18 dp on, centred 12 dp from
  *    its end of the track.
- *  - Colour swatch of the picker (DesignSettings.kt L167-L189): 62 x 38 dp, r 8 dp, current: 2 dp ink alpha 0.6 and
- *    a 16 sp check in onColor; Swatch dot (L120-L123): circle with a 1 dp glass(0.35) ring inside.
- *  - Player bar round buttons (player/PlayerControlsOverlay.kt L560-L611): circle glass(0.12) / white, 2 dp focus
- *    border inside, icon text / background, disabled alpha 0.35, no scale.
+ *  - Colour swatch of the picker (DesignSettings.kt L167-L189): 62 x 38 dp, r 8 dp, current: a 16 sp check in onColor
+ *    (Android's 2 dp ink ring left out: a ring is no longer a state); Swatch dot (L120-L123): circle with a 1 dp glass(0.35) ring inside.
+ *  - Player bar round buttons (player/PlayerControlsOverlay.kt L560-L611): circle dark glass with a 1.5 dp edge /
+ *    white at 1.08 with a soft shadow (buttons B: no focus ring, like the bar's pills), icon text / background,
+ *    disabled alpha 0.35.
  *  - QR (util/QrCode.kt): ZXing renderResult (integer module size, centred, MARGIN quiet modules) into a bitmap of
  *    bitmap_px, shown scaled with FilterQuality.None (nearest).
  * Fonts: every text here is the theme's family (TvHomeTheme.kt L62: `Inter` is LocalShrugTheme's font, not the Inter file).
@@ -33,9 +38,15 @@
  * lineHeight apart, the outer extra space trimmed (block()).
  */
 #include "widgets.h"
+#include "accent.h"
 #include "app.h"
+#include "events.h"
 #include "gfx.h"
 #include "icons_ids.h"
+#include "keys.h"
+#include "log.h"
+#include "netstat.h"
+#include "scr.h"
 #include "qr.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -62,14 +73,6 @@ static TextStyle style(float sp, int weight, int family, float tracking_sp)
 /* a single-line Text's layout width: Compose rounds it up to whole px (ceil of the paragraph width) */
 static float tw1(const char *s, const TextStyle *st) { return s && *s ? ceilf(text_measure(s, st, NULL).w) : 0; }
 
-/* glass of the video theme (player widgets sit on video: theme.md 1.8) */
-static Argb vglass(float a)
-{
-    float v = a * TV.s.glass;
-    v = v < 0 ? 0 : v > 1 ? 1 : v;
-    return ARGB((Uint32)lroundf(v * 255.0f), TV.c.ink);
-}
-
 /* A Compose text block: max_lines 0 = any (wrapping at max_w), 1 = one line with an ellipsis. One line is the
  * natural line box; n lines are n * line_h_sp apart with the extra space above the first and below the last line
  * trimmed (LineHeightStyle.Trim.Both), so the block is (n - 1) * lh + natural. Returns the block height. */
@@ -92,15 +95,6 @@ static float block(const char *s, const TextStyle *st0, float line_h_sp, float m
     return (m.lines - 1) * lh + nat;
 }
 
-/* stroke of width w centred on the outline of r (tv-material Border with inset 0; theme.md 4.3, P08) */
-static void centred_ring(Rectf r, float radius, float w, Argb c)
-{
-    float h = w / 2;
-    Rectf o = rectf(r.x - h, r.y - h, r.w + w, r.h + w);
-    int pill = radius * 2 >= (r.w < r.h ? r.w : r.h) - 0.01f;
-    gfx_rrect_stroke(o, pill ? (o.w < o.h ? o.w : o.h) / 2 : radius + h, w, c);
-}
-
 /* ---- ShrugButton / ShrugChip ---- */
 
 typedef struct {
@@ -109,6 +103,17 @@ typedef struct {
 } BtnGeo;
 
 static int lib_kind(BtnKind k) { return k == BTN_GLASS || k == BTN_WHITE || k == BTN_DIALOG; }
+
+/* ---- buttons B surfaces ---- */
+
+Argb w_glass_fill(int video) { return !video && T.light ? 0x99FFFFFFu : 0x73000000u; }
+Argb w_glass_edge(int video) { return !video && T.light ? 0x1F000000u : 0x2EFFFFFFu; }
+
+void w_glass(Rectf r, float radius_px, int video)
+{
+    gfx_rrect(r, radius_px, w_glass_fill(video));
+    gfx_rrect_stroke(r, radius_px, dp(1.5f), w_glass_edge(video));
+}
 
 static void btn_geo(const ButtonSpec *b, BtnGeo *g)
 {
@@ -122,7 +127,8 @@ static void btn_geo(const ButtonSpec *b, BtnGeo *g)
     g->content_w = g->icon_px + g->gap + tw;
     float lh = b->label && *b->label ? text_line_height(&g->ts) : 0;
     float ch = lh > g->icon_px ? lh : g->icon_px;
-    float min_w = dp(b->min_w_dp > 0 ? b->min_w_dp : 58), min_h = dp(b->min_h_dp > 0 ? b->min_h_dp : 40);
+    float min_w = dp(b->min_w_dp > 0 ? b->min_w_dp : b->kind == BTN_PRIMARY ? 150 : 58);
+    float min_h = dp(b->min_h_dp > 0 ? b->min_h_dp : 40);
     g->w = g->content_w + 2 * g->pad_h;
     if (g->w < min_w) g->w = min_w;
     g->h = ch + 2 * pad_v;
@@ -142,24 +148,27 @@ float w_button(FocusId id, const ButtonSpec *b, float x, float y, int focused, i
     btn_geo(b, &g);
     Rectf r = rectf(x, y, g.w, g.h);
     float radius = g.h / 2;                                     /* CircleShape: not scaled by cornerScale */
-    int hot = focused || pressed;
-    Argb fill, fg;
-    switch (b->kind) {
-    case BTN_PRIMARY: fill = hot ? T.c.ink : T.c.accent; fg = hot ? T.c.background : T.c.onAccent; break;
-    case BTN_SELECTED: fill = hot ? T.c.ink : glass(0.12f); fg = hot ? T.c.background : T.c.text; break;
-    case BTN_GLASS: fill = hot ? TV.c.ink : vglass(0.14f); fg = hot ? TV.c.background : TV.c.text; break;
-    case BTN_WHITE: fill = TV.c.ink; fg = TV.c.background; break;
-    case BTN_DIALOG: fill = hot ? T.c.ink : glass(0.14f); fg = hot ? T.c.background : T.c.text; break;
-    default: fill = hot ? T.c.ink : glass(0.12f); fg = hot ? T.c.background : T.c.textMedium; break;
-    }
     FocusLook f = focus_fx(id, lib_kind(b->kind) ? FX_LIB_BUTTON : FX_BUTTON, focused, pressed);
+    int hot = focus_lit(id, focused) || (pressed && !focus_covered());   /* mouse mode: the hovered one (#630) */
+    int video = b->kind == BTN_GLASS;
+    Argb fill = 0, edge = 0, fg;
+    if (b->kind == BTN_WHITE) {
+        fill = TV.c.ink;
+        fg = TV.c.background;
+    } else if (hot) {
+        fill = b->kind == BTN_DANGER ? W_DANGER : video ? TV.c.ink : T.c.ink;
+        fg = b->kind == BTN_DANGER ? 0xFFFFFFFFu : video ? TV.c.background : T.c.background;
+    } else {
+        fill = w_glass_fill(video);
+        edge = b->kind == BTN_DANGER ? W_DANGER : w_glass_edge(video);
+        fg = video ? TV.c.text : b->kind == BTN_SELECTED ? T.c.accentLight : T.c.text;
+    }
     gfx_tag("w_button");
     if (b->disabled) gfx_push_alpha(0.4f);
     gfx_push_scale(x + g.w / 2, y + g.h / 2, f.scale);
-    focus_glow(r, radius, &f);
+    focus_glow(r, radius, &f);                                  /* the lit pill's shadow */
     gfx_rrect(r, radius, fill);
-    /* the selected frame shows only while the focus frame does not (focusedBorder replaces border) */
-    if (b->kind == BTN_SELECTED && !focused) centred_ring(r, radius, dp(2), T.c.accent);
+    if (edge) gfx_rrect_stroke(r, radius, dp(1.5f), edge);
     float cx = b->start ? x + g.pad_h : x + (g.w - g.content_w) / 2;   /* centred, or at the start (ref 39) */
     if (b->icon != IC_NONE) {
         icon_draw(b->icon, cx, y + (g.h - g.icon_px) / 2, g.icon_px, fg);
@@ -194,12 +203,22 @@ float w_round_button(FocusId id, IconId icon, float x, float y, float diameter_p
     (void)active;                 /* the Android bar has no toggled look: a toggle changes the icon or the label */
     float rr = diameter_px / 2, icon_px = diameter_px / 2;   /* 40 dp circle / 20 dp icon, 44 dp / 22 dp */
     focus_hit_rect(id, rectf(x, y, diameter_px, diameter_px), focused);   /* pointer hit list */
+    focused = focus_lit(id, focused);                           /* mouse mode: the hovered one is white (#630) */
     gfx_tag("w_round_button");
     if (disabled) gfx_push_alpha(0.35f);
-    gfx_circle(x + rr, y + rr, rr, focused ? 0xFFFFFFFF : vglass(0.12f));
-    if (focused) gfx_circle_stroke(x + rr, y + rr, rr, dp(2), TV.c.focus);
+    /* buttons B: dark glass with the 1.5 dp edge; focused white at 1.08 with the soft shadow
+     * of the bar's pills (pl_bar.c pill_draw), no ring */
+    if (focused) {
+        gfx_push_scale(x + rr, y + rr, 1.08f);
+        gfx_glow(rectf(x, y + dp(2), diameter_px, diameter_px), rr, dp(8), 0x8C000000);
+        gfx_circle(x + rr, y + rr, rr, 0xFFFFFFFF);
+    } else {
+        gfx_circle(x + rr, y + rr, rr, w_glass_fill(1));
+        gfx_circle_stroke(x + rr, y + rr, rr, dp(1.5f), w_glass_edge(1));
+    }
     if (icon != IC_NONE)
         icon_draw(icon, x + rr - icon_px / 2, y + rr - icon_px / 2, icon_px, focused ? TV.c.background : TV.c.text);
+    if (focused) gfx_pop_scale();
     if (disabled) gfx_pop_alpha();
     gfx_tag(NULL);
     return diameter_px;
@@ -283,10 +302,7 @@ float w_status_note(FocusId retry_id, NoteKind kind, const char *empty_text, flo
 
 #define ROW_PAD_H dp(16)
 #define ROW_PAD_V dp(12)
-#define LEAD_W dp(32)             /* ListItemDefaults.IconSize: the leading slot's minimum width */
-#define LEAD_GAP dp(8)
 #define TRAIL_GAP dp(8)
-#define ICON_PX dp(18)            /* Icon(..., Modifier.size(18.dp)) */
 #define VALUE_MAX dp(170)         /* TrailingValue widthIn(max = 170.dp) */
 #define SWITCH_W dp(40)
 #define SWITCH_H dp(24)
@@ -326,8 +342,11 @@ static void row_geo(const ListRow *r, float w, int focused, int desc_lines, cons
 #undef ADD
     g->trail_w = n > 0 ? tw + TRAIL_GAP : 0;
 
+    /* the leading icon is not drawn: a list mixes rows with and without one, and their texts
+     * started 40 dp apart; every title now starts at the padding, the chevron still marks a page. The 56 dp minimum
+     * height stays, so no list moves. */
     int lead = r->icon != IC_NONE;
-    g->text_x = ROW_PAD_H + (lead ? LEAD_W + LEAD_GAP : 0);
+    g->text_x = ROW_PAD_H;
     g->text_w = w - g->text_x - ROW_PAD_H - g->trail_w;
     if (g->text_w < dp(20)) g->text_w = dp(20);
     g->title_h = block(r->title ? r->title : "", &g->title, 24, g->text_w, 0, TXT_LEFT, 0, 0, 0, 0);
@@ -344,7 +363,11 @@ static void row_geo(const ListRow *r, float w, int focused, int desc_lines, cons
 /* tv Switch (settings.md 0.4) */
 void w_switch(float x, float y, int on, int focused, int disabled)
 {
-    (void)focused;                /* the switch inside a ListItem has no focus look of its own */
+    /* off: a glass edge (ink at 0.18) and a textMuted handle instead of the strong focus-coloured outline
+     *; focused = the row around it is lit (white): outline and handle take the background
+     * colour, which the white fill would otherwise swallow (buttons B) */
+    Argb line = focused ? T.c.background : argb_fade(T.c.ink, 0.18f);
+    Argb knob = focused ? T.c.background : T.c.textMuted;
     gfx_tag("w_switch");
     if (disabled) gfx_push_alpha(0.38f);   /* [assumption] Material 3 disabled alpha; no Android row shows it */
     Rectf t = rectf(x, y, SWITCH_W, SWITCH_H);
@@ -353,9 +376,9 @@ void w_switch(float x, float y, int on, int focused, int disabled)
         gfx_rrect(t, SWITCH_H / 2, T.c.accent);
         gfx_circle(x + SWITCH_W - SWITCH_H / 2, cy, dp(9), T.c.onAccent);
     } else {
-        gfx_rrect(t, SWITCH_H / 2, T.c.surfaceHigh);
-        gfx_rrect_stroke(t, SWITCH_H / 2, dp(1.5f), T.c.focus);
-        gfx_circle(x + SWITCH_H / 2, cy, dp(6), T.c.focus);
+        gfx_rrect(t, SWITCH_H / 2, focused ? argb_fade(T.c.background, 0.12f) : T.c.surfaceHigh);
+        gfx_rrect_stroke(t, SWITCH_H / 2, dp(1.5f), line);
+        gfx_circle(x + SWITCH_H / 2, cy, dp(6), knob);
     }
     if (disabled) gfx_pop_alpha();
     gfx_tag(NULL);
@@ -369,13 +392,15 @@ static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int 
     row_geo(r, box.w, focused, desc_lines, value2, dot, &g);
     Rectf rr = rectf(box.x, box.y, box.w, g.h);
     FocusLook f = focus_fx(id, FX_LIST, focused, 0);
+    int lit = focus_lit(id, focused), inv = lit && !r->disabled;   /* inv: white row, dark content (#644) */
     gfx_tag("w_list_row");
-    if (focused && !r->disabled) gfx_rrect(rr, dp(8), T.c.surfaceHigh);   /* ListItem shape: 8 dp, fixed */
-    Argb content = r->disabled ? argb_fade(T.c.textMuted, 0.5f) : T.c.text;
+    int red = r->danger && !r->disabled;
+    if (lit) gfx_rrect(rr, dp(8), r->disabled ? w_row_dim_fill() : red ? W_DANGER : T.c.ink);   /* ListItem shape: 8 dp */
+    Argb inv_c = red ? 0xFFFFFFFFu : T.c.background;   /* white on the red fill */
+    Argb content = r->disabled ? argb_fade(T.c.textMuted, 0.5f) : inv ? inv_c : red ? W_DANGER : T.c.text;
+    Argb muted = inv ? argb_fade(inv_c, 0.7f) : T.c.textMuted;
+    Argb medium = inv ? argb_fade(inv_c, 0.8f) : T.c.textMedium;
     float cy = box.y + g.h / 2;
-    if (r->icon != IC_NONE)
-        icon_draw(r->icon, box.x + ROW_PAD_H + (LEAD_W - ICON_PX) / 2, cy - ICON_PX / 2, ICON_PX,
-                  argb_fade(content, 0.8f));   /* measured in ref shot 59: #C4C4C6 = text at 0.8 on the panel */
     float ty = cy - (g.title_h + g.desc_h) / 2, tx = box.x + g.text_x;
     block(r->title ? r->title : "", &g.title, 24, g.text_w, 0, TXT_LEFT, tx, ty, content, 1);
     if (g.desc_h > 0 && dot && !focused) {
@@ -386,9 +411,9 @@ static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int 
         while (n > 0 && r->desc[n - 1] == ' ') n--;
         memcpy(first, r->desc, (size_t)n);
         first[n] = 0;
-        text_draw(first, &g.desc, NULL, tx, ty + g.title_h, T.c.textMuted);
+        text_draw(first, &g.desc, NULL, tx, ty + g.title_h, muted);
     } else if (g.desc_h > 0) {
-        block(r->desc, &g.desc, 16, g.text_w, focused ? desc_lines : 1, TXT_LEFT, tx, ty + g.title_h, T.c.textMuted, 1);
+        block(r->desc, &g.desc, 16, g.text_w, focused ? desc_lines : 1, TXT_LEFT, tx, ty + g.title_h, muted, 1);
     }
 
     float right = box.x + box.w - ROW_PAD_H;
@@ -396,16 +421,17 @@ static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int 
 #define NEXT() (right -= TRAIL_GAP)
     if (r->chevron) {
         float w = tw1("\xE2\x80\xBA", &g.chevron);
-        text_draw("\xE2\x80\xBA", &g.chevron, NULL, PLACE(w), cy - text_line_height(&g.chevron) / 2, T.c.textMuted);
+        text_draw("\xE2\x80\xBA", &g.chevron, NULL, PLACE(w), cy - text_line_height(&g.chevron) / 2, muted);
         NEXT();
     }
     if (g.changed_s[0]) {
         float w = tw1(g.changed_s, &g.changed);
-        text_draw(g.changed_s, &g.changed, NULL, PLACE(w), cy - text_line_height(&g.changed) / 2, T.c.accentLight);
+        text_draw(g.changed_s, &g.changed, NULL, PLACE(w), cy - text_line_height(&g.changed) / 2,
+                  inv ? T.c.accent : T.c.accentLight);
         NEXT();
     }
     if (r->toggle >= 0) {
-        w_switch(PLACE(SWITCH_W), cy - SWITCH_H / 2, r->toggle, focused, 0);
+        w_switch(PLACE(SWITCH_W), cy - SWITCH_H / 2, r->toggle, inv, 0);
         gfx_tag("w_list_row");
         NEXT();
     }
@@ -416,13 +442,14 @@ static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int 
             NEXT();
         }
         float w = tw1(value2, &g.value);
-        text_draw(value2, &g.value, NULL, PLACE(w), cy - text_line_height(&g.value) / 2, value2_c);
+        text_draw(value2, &g.value, NULL, PLACE(w), cy - text_line_height(&g.value) / 2,
+                  inv ? (value2_c == T.c.accentLight ? T.c.accent : medium) : value2_c);
         NEXT();
     } else if (r->value && *r->value) {
         float w = tw1(r->value, &g.value);
         if (w > VALUE_MAX) w = VALUE_MAX;
         TextBox vb = { VALUE_MAX, 1, TXT_LEFT };
-        text_draw(r->value, &g.value, &vb, PLACE(w), cy - text_line_height(&g.value) / 2, T.c.textMedium);
+        text_draw(r->value, &g.value, &vb, PLACE(w), cy - text_line_height(&g.value) / 2, medium);
         NEXT();
     }
     if (r->selected) {
@@ -432,17 +459,7 @@ static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int 
     }
 #undef PLACE
 #undef NEXT
-    if (focused && r->disabled) {
-        /* tv-material keeps a disabled item focusable: its focusedDisabledBorder, 2 dp in colorScheme.border (= focus)
-         * on the default 8 dp shape [assumption: library default, settings.md 3.1] */
-        FocusLook d = f;
-        d.border_w = dp(2);
-        d.border = T.c.focus;
-        d.border_inset = 0;
-        focus_ring(rr, dp(8), &d);
-    } else {
-        focus_ring(rr, rad(10), &f);
-    }
+    focus_ring(rr, rad(10), &f);  /* no frame (FX_LIST, buttons B); reports the row to the pointer hit list */
     gfx_tag(NULL);
     return g.h;
 }
@@ -451,6 +468,9 @@ float w_list_row(FocusId id, const ListRow *r, Rectf box, int focused)
 {
     return draw_row(id, r, box, focused, 8, NULL, 0, 0, 0);
 }
+
+/* the fill of a focused disabled row: ink at 0.3 (tv-material's focusedDisabledBorder gave way to buttons B) */
+Argb w_row_dim_fill(void) { return argb_fade(T.c.ink, 0.3f); }
 
 /* v1 append request (cr_P10.md 2): the height w_list_row will use, for list layout before drawing */
 float w_list_row_height(const ListRow *r, float w, int focused)
@@ -473,11 +493,11 @@ float w_color_row(FocusId id, const ListRow *r, const char *own_hex, Argb curren
 }
 
 /* v1 append request (cr_P10.md 2): an entry of a choice dialog (SettingsScreen.kt ChoiceDialog): transparent / text,
- * selected accent / onAccent with a check, focused (and focused + selected) ink / background; 8 dp shape, no frame,
- * no scale; headline 13 sp, min height 48 dp. */
+ * selected accentLight text with a check (buttons B: "selected" is accent text, not Android's accent fill,
+ *), focused (and focused + selected) ink / background; 8 dp shape, no frame, no scale; headline
+ * 13 sp, min height 48 dp. */
 float w_choice_row(FocusId id, const char *label, int selected, Rectf box, int focused)
 {
-    (void)id;
     TextStyle hs = style(13, FW_MEDIUM, FAMILY_THEME, 0.2f), cs = style(14, FW_MEDIUM, FAMILY_THEME, 0.1f);
     const char *check = "\xE2\x9C\x93";
     float cw = selected ? tw1(check, &cs) + TRAIL_GAP : 0;
@@ -485,8 +505,9 @@ float w_choice_row(FocusId id, const char *label, int selected, Rectf box, int f
     float th = block(label ? label : "", &hs, 24, tw, 0, TXT_LEFT, 0, 0, 0, 0);
     float h = th + 2 * ROW_PAD_V;
     if (h < dp(48)) h = dp(48);
-    Argb fill = focused ? T.c.ink : selected ? T.c.accent : 0;
-    Argb fg = focused ? T.c.background : selected ? T.c.onAccent : T.c.text;
+    (void)id;                     /* the dialog's own rows: they light by the key focus, also in mouse mode */
+    Argb fill = focused ? T.c.ink : 0;
+    Argb fg = focused ? T.c.background : selected ? T.c.accentLight : T.c.text;
     gfx_tag("w_choice_row");
     if (fill) gfx_rrect(rectf(box.x, box.y, box.w, h), dp(8), fill);
     float cy = box.y + h / 2;
@@ -513,7 +534,6 @@ float w_swatch(FocusId id, Argb c, float x, float y, float size_px, int selected
     gfx_push_scale(x + w / 2, y + h / 2, f.scale);
     gfx_rrect(r, radius, c);
     if (selected) {
-        if (!focused) centred_ring(r, radius, dp(2), argb_fade(T.c.ink, 0.6f));
         TextStyle ts = style(16, FW_REGULAR, FAMILY_THEME, 0.5f);
         const char *check = "\xE2\x9C\x93";
         float tw = tw1(check, &ts);
@@ -605,4 +625,23 @@ void w_qr_ex(const char *text, float x, float y, float size_px, int bitmap_px, i
 void w_qr(const char *text, float x, float y, float size_px)
 {
     w_qr_ex(text, x, y, size_px, 512, 1);
+}
+
+/* ---- a page's error state and the network ---- */
+
+void w_net_mark(NetMark *m)
+{
+    m->epoch = netstat_epoch();
+    m->offline = netstat_state() == NS_OFFLINE;
+    m->set = 1;
+}
+
+int w_net_retry(NetMark *m, const void *screen, int ev, int a, int in_error)
+{
+    if (ev != EV_NET || a != 1 || !in_error || !m->set) return 0;
+    if ((const void *)nav_top() != screen || !app_foreground()) return 0;
+    if (!m->offline && netstat_epoch() == m->epoch) return 0;   /* the network stayed while it loaded */
+    LOGAI(LA_NAV, "%s: network back, the failed load runs again", ((const Screen *)screen)->def->name);
+    w_net_mark(m);
+    return 1;
 }

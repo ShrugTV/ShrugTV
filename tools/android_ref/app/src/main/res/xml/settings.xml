@@ -157,6 +157,8 @@
             <com.shrug.shrugtv.ui.tv.settings.ColorPreference android:title="@string/theme_text_muted" android:key="pref_theme_text_muted" android:summary="@string/theme_text_muted_summary" android:defaultValue="skin" />
             <com.shrug.shrugtv.ui.tv.settings.ColorPreference android:title="@string/theme_live" android:key="pref_theme_live" android:summary="@string/theme_live_summary" android:defaultValue="skin" />
             <com.shrug.shrugtv.ui.tv.settings.ColorPreference android:title="@string/theme_focus" android:key="pref_theme_focus" android:summary="@string/theme_focus_summary" android:defaultValue="skin" />
+            <ListPreference android:entries="@array/display_accent_source" android:title="@string/design_accent_source" android:key="pref_accent_source" android:summary="@string/design_accent_source_summary" android:defaultValue="skin" android:entryValues="@array/value_accent_source" />
+            <SwitchPreference android:title="@string/design_tint" android:key="pref_tint_neutrals" android:summary="@string/design_tint_summary" android:defaultValue="true" />
         </PreferenceCategory>
         <PreferenceCategory android:title="@string/theme_group_shapes">
             <ListPreference android:entries="@array/display_theme_corners" android:title="@string/theme_corners" android:key="pref_theme_corners" android:summary="@string/theme_corners_summary" android:defaultValue="skin" android:entryValues="@array/value_theme_corners" />
@@ -168,6 +170,7 @@
             <ListPreference android:entries="@array/display_theme_glass" android:title="@string/theme_glass" android:key="pref_theme_glass" android:summary="@string/theme_glass_summary" android:defaultValue="skin" android:entryValues="@array/value_theme_glass" />
             <ListPreference android:entries="@array/display_theme_hero_dim" android:title="@string/theme_hero_dim" android:key="pref_theme_hero_dim" android:summary="@string/theme_hero_dim_summary" android:defaultValue="skin" android:entryValues="@array/value_theme_hero_dim" />
             <ListPreference android:entries="@array/display_theme_background_style" android:title="@string/theme_background_style" android:key="pref_theme_background_style" android:summary="@string/theme_background_style_summary" android:defaultValue="skin" android:entryValues="@array/value_theme_background_style" />
+            <SwitchPreference android:title="@string/design_placeholder_art" android:key="pref_placeholder_art" android:summary="@string/design_placeholder_art_summary" android:defaultValue="true" />
         </PreferenceCategory>
         <PreferenceCategory android:title="@string/theme_group_text">
             <ListPreference android:entries="@array/display_theme_font" android:title="@string/theme_font" android:key="pref_theme_font" android:summary="@string/theme_font_summary" android:defaultValue="skin" android:entryValues="@array/value_theme_font" />
@@ -199,7 +202,7 @@
             <Preference android:title="@string/pref_tip" android:selectable="false" android:summary="@string/settings_player_keys_tip" />
             <ListPreference android:entries="@array/display_player_controls_timeout" android:title="@string/settings_player_controls_timeout" android:key="pref_player_controls_timeout" android:summary="%s" android:defaultValue="8" android:entryValues="@array/value_player_controls_timeout" />
             <SwitchPreference android:title="@string/settings_player_info_corner" android:key="pref_player_info_corner" android:summary="@string/settings_player_info_corner_summary" android:defaultValue="true" />
-            <ListPreference android:entries="@array/display_player_bar_labels" android:title="@string/settings_player_bar_labels" android:key="pref_player_bar_labels" android:summary="%s" android:defaultValue="highlighted" android:entryValues="@array/value_player_bar_labels" />
+            <ListPreference android:entries="@array/display_player_bar_labels" android:title="@string/settings_player_bar_labels" android:key="pref_player_bar_labels" android:summary="%s" android:defaultValue="focus" android:entryValues="@array/value_player_bar_labels" />
             <SwitchPreference android:title="@string/settings_player_highlights" android:key="pref_player_highlights" android:summary="@string/settings_player_highlights_summary" android:defaultValue="true" />
             <SwitchPreference android:title="@string/pref_title_double_tap_back" android:key="pref_stream_double_tap_back" android:summary="@string/pref_summary_double_tap_back" android:defaultValue="false" />
             <PreferenceScreen android:icon="@drawable/ic_peekview" android:title="@string/settings_switcher_screen" android:key="pref_switcher_screen" android:summary="@string/settings_switcher_screen_summary">
@@ -384,6 +387,11 @@
             </PreferenceCategory>
         </PreferenceScreen>
     </PreferenceScreen>
+    <PreferenceScreen android:icon="@drawable/ic_remote" android:title="@string/settings_device_title" android:key="pref_device_screen">
+        <Preference android:title="@string/pref_tip" android:selectable="false" android:summary="@string/settings_device_tip" />
+        <ListPreference android:entries="@array/display_win_ui_scale" android:title="@string/win_ui_scale" android:key="pref_win_ui_scale" android:summary="@string/win_ui_scale_summary" android:defaultValue="80" android:entryValues="@array/value_win_ui_scale" />
+        <SwitchPreference android:title="@string/win_zap_warm" android:key="pref_win_zap_warm" android:summary="@string/win_zap_warm_summary" android:defaultValue="true" />
+    </PreferenceScreen>
     <PreferenceScreen android:icon="@drawable/ic_baseline_build_24px" android:title="@string/pref_title_advanced" android:key="pref_advanced">
         <PreferenceScreen android:icon="@drawable/bug" android:title="@string/settings_pref_developer" android:key="pref_developer">
             <PreferenceCategory android:title="@string/settings_pref_developer">
@@ -400,6 +408,7 @@
         <SwitchPreference android:title="@string/settings_update_install" android:key="pref_update_install" android:summary="@string/settings_update_install_summary" android:dependency="pref_update_check" android:defaultValue="false" />
         <Preference android:title="@string/settings_update_check_now" android:key="pref_update_check_now" android:summary="@string/settings_update_check_now_summary" android:dependency="pref_update_check" />
         <SwitchPreference android:title="@string/settings_show_advanced" android:key="pref_show_advanced" android:summary="@string/settings_show_advanced_summary" android:defaultValue="false" />
+        <SwitchPreference android:title="@string/settings_verbose_log" android:key="pref_verbose_log" android:summary="@string/settings_verbose_log_summary" android:defaultValue="false" />
         <Preference android:title="@string/settings_clear_caches" android:key="pref_clear_caches" android:summary="@string/settings_clear_caches_summary" />
         <Preference android:title="@string/settings_pref_version_name" android:key="pref_version_name" />
         <Preference android:title="@string/settings_pref_version_code" android:key="pref_version_code" />

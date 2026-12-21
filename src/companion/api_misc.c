@@ -117,6 +117,10 @@ static volatile int install_failed;   /* UpdateApi.fail("disabled") happened */
 
 static void os_line(char *out, size_t n)
 {
+#ifdef SHRUG_WINDOWS
+    snprintf(out, n, "Windows");     /* */
+    return;
+#endif
     if (!app_is_tv()) { snprintf(out, n, "PC"); return; }
     snprintf(out, n, "webOS");
     FILE *f = fopen("/var/run/nyx/os_info.json", "rb");
@@ -162,10 +166,15 @@ static void update_info(HttpResp *o)
     JsonW w;
     jw_init(&w, 0);
     /* Build.MODEL: the same device name as the log tab (log.c) */
+#ifdef SHRUG_WINDOWS
+    const char *device = "Windows";
+#else
+    const char *device = app_is_tv() ? "webOS" : "PC";
+#endif
     if (update_supported())
-        update_write_json(&w, install_failed, app_version(), app_is_tv() ? "webOS" : "PC", os);
+        update_write_json(&w, install_failed, app_version(), device, os);
     else
-        api_update_json(&w, install_failed, app_version(), app_is_tv() ? "webOS" : "PC", os);
+        api_update_json(&w, install_failed, app_version(), device, os);
     http_json(o, 200, &w);
 }
 

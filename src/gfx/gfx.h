@@ -24,6 +24,11 @@ void gfx_cache_clear(void);               /* corner radius / border width change
 /* ---- state stacks: every primitive below is transformed by them ---- */
 void gfx_push_clip(Rectf r);              /* intersects with the current clip (in transformed space) */
 void gfx_pop_clip(void);
+/* v1 append: the clip stack's depth now; for a level 1..depth the number of its push (0 = no
+ * such level); the pushes so far. The desktop wheel tells by them whether a scroller's clip is still open (focus.c) */
+int      gfx_clip_depth(void);
+unsigned gfx_clip_serial(int level);
+unsigned gfx_clip_pushes(void);
 void gfx_push_translate(float dx, float dy);
 void gfx_pop_translate(void);
 void gfx_push_scale(float cx, float cy, float s);   /* about a centre (tv-material graphicsLayer) */
@@ -85,6 +90,14 @@ void gfx_page_background(Rectf r);       /* T.s.background SOLID / GRADIENT / TI
 /* Textures (images, icons, QR, layers). tint 0xFFFFFFFF = none; alpha of tint and the alpha stack apply. */
 void gfx_tex(SDL_Texture *t, const SDL_Rect *src, Rectf dst, Argb tint);
 void gfx_tex_crop(SDL_Texture *t, int tw, int th, Rectf dst, Argb tint);   /* ContentScale.Crop, centred */
+/* v1 append: device px per frame px of the window. The Windows app's window is rarely 1920x1080
+ * and SDL scales the frame to it; text and icons rasterise at this scale so they stay sharp. Read from the renderer
+ * in every gfx_begin_frame (the window size and the letterbox can change any time); always 1 on the TV and Android. */
+float gfx_px_scale(void);
+/* A texture rasterised at gfx_px_scale(): dst is its size in frame px (texture px / scale). On the window and under a
+ * pure translation its top-left snaps to a whole device pixel, so every texel lands on one pixel; inside a layer or a
+ * focus scale it is drawn like gfx_tex. With scale 1 it is gfx_tex(t, NULL, dst, tint). */
+void gfx_tex_px(SDL_Texture *t, Rectf dst, Argb tint);
 
 /* Cached layers: an offscreen texture for a complex, rarely changing panel (settings preview, stats charts). */
 typedef struct Layer Layer;

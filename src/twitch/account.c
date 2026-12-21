@@ -6,8 +6,8 @@
  * webOS, so this only keeps the tokens out of plain sight). It holds what Android keeps in User.xml: both tokens,
  * TOKEN_EXPIRES_AT (0 = unknown), USER_ID, USER_NAME (login), USER_DISPLAY_NAME/USER_DISPLAY_LOGIN (the kept display
  * name, login_misc-7) and USER_LOGGED_OUT. The 0.6.x client kept a plain auth.json in the data folder: it is migrated
- * at the first start. The PC build also writes that plain file as a mirror, because tools/build.py hands a token a
- * drive walk refreshed in its copy back to the developer's folder only through auth.json (sync_auth; cr_P13.md 3).
+ * at the first start. The PC build also writes that plain file as a mirror; tools/build.py's sync_auth used it until
+ * 2026-12-21 and now hands back only priv/auth.json, to the portable test app.
  *
  * Threads: the token state sits behind a spin lock (any thread); refreshes are single flight behind one mutex
  * (refresh tokens are single-use); files are written on the main thread through priv_write (app_post) and the io lane.
@@ -418,6 +418,13 @@ static int is_refused(const char *refresh)
 static int do_refresh(const char *refresh)
 {
     if (is_refused(refresh)) return -1;
+    /* a test copy of someone's sign-in must never refresh: Twitch hands out a new refresh token and the old one, still
+     * in the original, is dead from then on */
+    const char *nr = getenv("SHRUG_NO_TOKEN_REFRESH");
+    if (nr && nr[0] && strcmp(nr, "0")) {
+        LOGW(TAG, "refresh skipped (SHRUG_NO_TOKEN_REFRESH)");
+        return -1;
+    }
     char cid[96], ref[768], body[1024];
     tw__form_enc(acc__client_id(), cid, sizeof cid);
     tw__form_enc(refresh, ref, sizeof ref);

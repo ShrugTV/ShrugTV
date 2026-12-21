@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_screens.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="browse_title">ブラウズ</string>
+    <string name="browse_categories">カテゴリー</string>
+    <string name="browse_live">ライブチャンネル</string>
+    <string name="category_sort">並べ替え:</string>
+    <string name="category_sort_viewers">視聴者数（多い順）</string>
+    <string name="category_sort_viewers_asc">視聴者数（少ない順）</string>
+    <string name="category_sort_recent">最近開始</string>
+    <string name="category_sort_relevance">おすすめ</string>
+</resources>

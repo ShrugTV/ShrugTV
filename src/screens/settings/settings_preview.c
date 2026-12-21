@@ -422,7 +422,8 @@ static void player_panel(Rectf r, int with_chat)
     Rectf video = r;
     if (chat_on && side) video.w -= dp(130);
     sp_sample_frame(video, 0);
-    /* info corner */
+    /* info corner. Everything over the picture takes the video theme TV (white on dark on every skin, theme.md 1.8):
+     * a light skin drew its dark text on the black bar */
     if (pref_bool(PREF_pref_player_info_corner)) {
         TextStyle a = st_font(8, FW_BOLD, 0.5f), b = st_font(6, FW_REGULAR, 0.5f);
         float colh = text_line_height(&a) + text_line_height(&b);
@@ -437,8 +438,8 @@ static void player_panel(Rectf r, int with_chat)
         float cy = box.y + ih / 2, x = box.x + dp(6);
         gfx_circle(x + dp(8), cy, dp(8), T.c.accent);
         x += dp(16) + dp(5);
-        text_draw(tr(S_preview_channel), &a, NULL, x, cy - colh / 2, T.c.text);
-        text_draw(tr(S_preview_viewers), &b, NULL, x, cy - colh / 2 + text_line_height(&a), T.c.textMedium);
+        text_draw(tr(S_preview_channel), &a, NULL, x, cy - colh / 2, TV.c.text);
+        text_draw(tr(S_preview_viewers), &b, NULL, x, cy - colh / 2 + text_line_height(&a), TV.c.textMedium);
         x += tw + dp(5);
         live_badge(x, cy - badge_h() / 2);
     }
@@ -464,11 +465,11 @@ static void player_panel(Rectf r, int with_chat)
         Rectf pill = rectf(x, cy - dp(7), dp(34), dp(14));
         gfx_rrect(pill, rad(10) < dp(7) ? rad(10) : dp(7), glass(0.14f));
         float tw = text_measure("720p60", &q, NULL).w;
-        text_draw("720p60", &q, NULL, pill.x + (pill.w - tw) / 2, cy - text_line_height(&q) / 2, T.c.text);
+        text_draw("720p60", &q, NULL, pill.x + (pill.w - tw) / 2, cy - text_line_height(&q) / 2, TV.c.text);
         float cx = x + dp(34) + dp(5) + dp(7);
-        gfx_circle(cx, cy, dp(7), T.c.ink);
+        gfx_circle(cx, cy, dp(7), TV.c.ink);
         float pw = text_measure("\xE2\x96\xB6", &q, NULL).w;
-        text_draw("\xE2\x96\xB6", &q, NULL, cx - pw / 2, cy - text_line_height(&q) / 2, T.c.background);
+        text_draw("\xE2\x96\xB6", &q, NULL, cx - pw / 2, cy - text_line_height(&q) / 2, TV.c.background);
         cx += dp(14) + dp(5);
         gfx_circle(cx, cy, dp(7), glass(0.14f));
         cx += dp(14) + dp(5);
@@ -476,7 +477,7 @@ static void player_panel(Rectf r, int with_chat)
         if (pref_bool(PREF_pref_clock_showclock)) {
             const char *t = strchr(pref_str(PREF_pref_clock_time_format), 'a') ? "8:15 PM" : "20:15";
             float cw = text_measure(t, &clock, NULL).w;
-            text_draw(t, &clock, NULL, x + w - cw, cy - text_line_height(&clock) / 2, T.c.text);
+            text_draw(t, &clock, NULL, x + w - cw, cy - text_line_height(&clock) / 2, TV.c.text);
         }
     }
     if (chat_on && side) chat_mock(rectf(r.x + r.w - dp(130), r.y, dp(130), r.h), 0);

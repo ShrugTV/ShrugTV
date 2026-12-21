@@ -14,11 +14,27 @@
  * next page loads when a card within the last 5 is on screen (composed) and a cursor exists, deduplicated by login
  * (streams) or slug (clips); a failed later page ends paging on this tab silently; Retry (only with an empty list)
  * reloads page 1. Initial focus: the first card of a tab once it exists. Grid: 2-D moves, Up from the first row to the
- * nearest button. OK on a card opens it (Destinations), long OK / Menu the context menu, Back closes the page. No auto
- * refresh, nothing persisted. Scrolling: TV bring-into-view, the focused card at 0.3 of the grid's viewport.
+ * nearest button. OK on a card opens it (Destinations; a stream takes the loaded list along as its zapping row,
+ *), long OK / Menu the context menu, Back closes the page. No auto
+ * refresh, nothing persisted on disk. Scrolling: TV bring-into-view, the focused card at 0.3 of the grid's viewport.
+ * Home's icon rail stays on the page (siderail.h,; Browse marked): Left from the first button,
+ * the first grid column or "Try again" enters it, Right comes back.
+ *
+ * Prefetch and a short cache of first pages (the pattern of channel.c, #478): category_prefetch
+ * (focus resting 400 ms on a category card of home, search or the browse grid, on the rail's "Browse" item or on a tab
+ * button) loads page 1 of that list at JP_BACKGROUND and keeps it PF_MS in a ring of PF_N entries; the page's own
+ * page-1 answers land there too. A list opened (or a tab switched to) with a cached page 1 draws it at once; when the
+ * answer is older than PF_FRESH_MS, a fresh page 1 replaces it in place (the focused card keeps the focus, by login or
+ * id) and only then sets the cursor for page 2. Single flight: a page 1 whose prefetch is on its way is never asked a
+ * second time; the page raises that job to JP_VISIBLE and takes its answer (pf_done), and no prefetch starts for the
+ * list the open page shows or loads.
  */
+#include "emptystate.h"
+#include "icons_ids.h"
+#include "account.h"
 #include "app.h"
 #include "cards.h"
+#include "category.h"
 #include "focus.h"
 #include "events.h"
 #include "gfx.h"
@@ -31,6 +47,7 @@
 #include "reg.h"
 #include "scr.h"
 #include "scroll.h"
+#include "siderail.h"
 #include "strings_ids.h"
 #include "text.h"
 #include "theme.h"
@@ -51,7 +68,7 @@ enum { TAB_ALL, TAB_LANGUAGE, TAB_CLIPS, TAB_GAMES, TAB_TOP };
 enum { FA_NONE, FA_BUTTONS, FA_GRID, FA_RETRY };
 /* in display order; which are shown depends on the mode (button_shown) */
 enum { BTN_FOLLOW, BTN_ALL, BTN_LANGUAGE, BTN_CLIPS, BTN_GAMES, BTN_TOP, BTN_SORT, BTN__N };
-#define COLS 5
+#define COLS 5                    /* in 1664 px; a wider frame (Windows app) gets more columns of the same width */
 #define COLS_GAMES 8
 
 typedef struct {
@@ -70,13 +87,18 @@ typedef struct {
     ItemList list;
     int has_cursor;               /* Android cursor != null */
     int loading, failed;
+    NetMark net;                  /* the network when the last page started (EV_NET 1 retries) */
     unsigned seq;                 /* bumps on a tab switch / retry: late pages of the old one are ignored */
     int focus_first;              /* focus card 0 when it arrives (LaunchedEffect(tab) on item 0) */
+    int pf_wait;                  /* page 1 comes from a prefetch job on its way (pf_done applies it) */
+    int refreshing;               /* a cached page 1 is shown, the fresh one replaces it */
+    Uint32 opened_ms;             /* SDL_GetTicks() of the tab's start: testdrive category_first_cards_ms */
     /* focus */
     int area, btn;
     GridNav grid;
     CardOpts card_stream, card_clip, card_game;
     float body_y;                 /* top of the grid's viewport (header height dependent) */
+    SideRail rail;                /* home's icon rail: marks "Browse" on both modes */
 } Cat;
 
 typedef struct {
@@ -90,11 +112,18 @@ typedef struct {
 
 extern const ScreenDef category_def;
 
+typedef struct {                  /* a cached page 1: only what the request depends on */
+    int tab, sort;
+    char game_id[24], lang[16];
+} PfKey;
+
 /* ---- layout ---- */
 
 #define PAD_L 160.0f
 #define PAD_T 72.0f
-#define CONTENT_W 1664.0f
+#define CONTENT_W (SCREEN_W - 256.0f)        /* 1664 on the TV */
+/* the columns for this frame: base columns per 1664 px, so the cards keep their width */
+static int cols_for(int tab) { int b = tab == TAB_GAMES ? COLS_GAMES : COLS; return (int)(CONTENT_W * b / 1664.0f + 0.5f); }
 
 static TextStyle st_title(void) { return text_style(24, FW_EXTRABOLD); }
 static TextStyle st_viewers(void) { return text_style(11, FW_REGULAR); }
@@ -242,7 +271,12 @@ static void focus_card(Cat *c, int i, int animate)
     /* prefetch on a 700 ms dwell like the home rows: Android starts nothing here, the start just gets faster */
     if (c->list.v[i].kind == IT_STREAM) ps_dwell(&c->list.v[i]);
     else ps_dwell_clear();
+    /* a category card of the browse grid: its page 1 on the same kind of dwell */
+    if (c->list.v[i].kind == IT_GAME) category_prefetch(&c->list.v[i]);
 }
+
+static void pf_cancel(void);
+static void pf_want_key(const PfKey *k, int now);
 
 /* ---- loading ---- */
 
@@ -255,78 +289,419 @@ static void job_run(void *ud)
     else j->rc = twb_streams_sorted(j->game_id, j->tab == TAB_LANGUAGE ? j->lang : "", j->sort, j->cursor, &j->got);
 }
 
+/* ---- prefetch and a short cache of first pages (see the head of the file) ---- */
+enum { PF_N = 4, PF_MS = 120000, PF_FRESH_MS = 15000, PF_DWELL_MS = 400 };
+#define PF_GROUP 0xCA700000u      /* + entry index; far above Screen.gen and channel.c's 0xC4F00000 groups */
+typedef struct {
+    PfKey k;
+    int used;
+    int asked;                    /* a prefetch job is queued or running */
+    Uint32 at;                    /* app_now() of the answer, 0 = none */
+    ItemList list;
+    Screen *waiter;               /* the page that waits for the job (pf_wait), checked by its gen */
+    unsigned waiter_gen;
+} PfEnt;
+static PfEnt pf[PF_N];
+static struct { PfKey k; int on; AppTimer t; } pf_want;
+#ifdef SHRUG_DESKTOP
+static int n_pf_requests, n_page1_requests;   /* testdrive metrics category_pf_requests, category_page1_requests */
+#endif
+
+/* only what the request depends on: the language on its tab, the order on the stream tabs, the game off browse */
+static PfKey pf_key(int tab, int sort, const char *game_id, const char *lang)
+{
+    PfKey k;
+    memset(&k, 0, sizeof k);
+    k.tab = tab;
+    k.sort = tab == TAB_CLIPS || tab == TAB_GAMES ? 0 : sort;
+    if (tab != TAB_GAMES && tab != TAB_TOP) snprintf(k.game_id, sizeof k.game_id, "%s", game_id ? game_id : "");
+    if (tab == TAB_LANGUAGE) snprintf(k.lang, sizeof k.lang, "%s", lang ? lang : "");
+    return k;
+}
+
+static PfKey page_key(const Cat *c) { return pf_key(c->tab, c->sort, c->game.game_id, c->lang_code); }
+
+static int key_eq(const PfKey *a, const PfKey *b)
+{
+    return a->tab == b->tab && a->sort == b->sort && !strcmp(a->game_id, b->game_id) && !strcmp(a->lang, b->lang);
+}
+
+/* The entry of k; with make, else a new one: a free entry first, then the oldest answer among those without a job on
+ * its way. NULL when all are on their way. */
+static PfEnt *pf_find(const PfKey *k, int make)
+{
+    for (int i = 0; i < PF_N; i++)
+        if (pf[i].used && key_eq(&pf[i].k, k)) return &pf[i];
+    if (!make) return NULL;
+    PfEnt *old = NULL;
+    for (int i = 0; i < PF_N; i++) {
+        if (!pf[i].used) { old = &pf[i]; break; }
+        if (pf[i].asked) continue;
+        if (!old || pf[i].at < old->at) old = &pf[i];
+    }
+    if (!old) return NULL;
+    items_free(&old->list);
+    memset(old, 0, sizeof *old);
+    old->k = *k;
+    old->used = 1;
+    return old;
+}
+
+static int pf_fresh(const PfEnt *e) { return e && e->at && (Uint32)(app_now() - e->at) < PF_MS; }
+static unsigned pf_group(const PfEnt *e) { return PF_GROUP + (unsigned)(e - pf); }
+
+/* a page-1 answer into the cache (failures keep what is there) */
+static void pf_store(const PfKey *k, const ItemList *got, int rc)
+{
+    if (rc != 0) return;
+    PfEnt *e = pf_find(k, 1);
+    if (!e) return;
+    items_free(&e->list);
+    items_copy(&e->list, got);
+    e->at = app_now() ? app_now() : 1;
+}
+
+/* The pictures of the first row of a prefetched list, in exactly the size and mask the page's cards ask for
+ * (cards.c wide_card / game_card), so the image cache's key matches and the page shows them at once. Group 0: they
+ * are not a page's yet; no visible flag, so pictures on screen go first. */
+static void pf_pictures(int tab, const ItemList *l)
+{
+    CardOpts o;
+    memset(&o, 0, sizeof o);
+    o.w_dp = tab == TAB_GAMES ? 96 : 150;      /* cat_enter's card_game / card_stream */
+    o.show_info = 1;
+    o.game_info = tab == TAB_GAMES;
+    char url[400];
+    int n = cols_for(tab);
+    for (int i = 0; i < l->n && i < n; i++) {
+        const Item *it = &l->v[i];
+        float hc, w = w_card_size(it, &o, &hc, NULL);
+        ImgReq rq;
+        memset(&rq, 0, sizeof rq);
+        rq.w = (int)lroundf(w);
+        rq.h = (int)lroundf(hc);
+        rq.radius = rad(10);
+        if (it->kind == IT_GAME) item_pic_url(it->box_art[0] ? it->box_art : it->thumb, 272, 380, url, sizeof url);
+        else if (it->thumb[0]) item_card_pic_url(it->thumb, rq.w, rq.h, url, sizeof url);
+        else continue;
+        img_preload(url, &rq);
+    }
+}
+
+/* a page or a cached / prefetched page 1 into an open page */
+static void apply(Screen *s, const CatJob *j)
+{
+    Cat *c = s->st;
+    if (j->seq != c->seq) return;
+    int first = !j->cursor[0];
+    if (first) c->pf_wait = 0;
+    if (first && c->refreshing) {
+        /* the fresh page 1 replaces the cached one in place; the focused card keeps the focus */
+        c->refreshing = 0;
+        c->loading = 0;
+        if (j->rc != 0) { c->has_cursor = c->list.cursor[0] != 0; app_dirty(); return; }   /* keep what is shown */
+        char fid_[64] = "";
+        int fi = c->area == FA_GRID && c->grid.idx < c->list.n ? c->grid.idx : -1;
+        if (fi >= 0) snprintf(fid_, sizeof fid_, "%s", j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? c->list.v[fi].id : c->list.v[fi].login);
+        items_free(&c->list);
+        memset(&c->list, 0, sizeof c->list);
+        int ni = -1;
+        for (int i = 0; i < j->got.n; i++) {
+            const Item *it = &j->got.v[i];
+            const char *key = j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? it->id : it->login;
+            int dup = 0;
+            for (int k = 0; k < c->list.n && !dup; k++)
+                dup = !strcmp(j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? c->list.v[k].id : c->list.v[k].login, key);
+            if (dup) continue;
+            Item *dst = items_add(&c->list);
+            if (!dst) break;
+            *dst = *it;
+            if (fi >= 0 && ni < 0 && !strcmp(key, fid_)) ni = c->list.n - 1;
+        }
+        c->has_cursor = j->got.cursor[0] != 0;
+        snprintf(c->list.cursor, sizeof c->list.cursor, "%s", j->got.cursor);
+        sync_scroller(c);
+        if (fi >= 0) {
+            if (c->list.n == 0) { c->area = FA_BUTTONS; ps_dwell_clear(); }
+            else if (ni < 0) focus_card(c, fi < c->list.n ? fi : c->list.n - 1, 1);   /* gone: the same place */
+            else if (ni != fi) focus_card(c, ni, 1);                                   /* moved: follow it */
+        }
+#ifdef SHRUG_DESKTOP
+        td_metric("category_cards", c->list.n);
+        td_metric("category_refreshed", 1);
+#endif
+        app_dirty();
+        return;
+    }
+    c->failed = j->rc != 0;
+    int before = c->list.n;
+    for (int i = 0; i < j->got.n; i++) {
+        const Item *it = &j->got.v[i];
+        int dup = 0;
+        for (int k = 0; k < c->list.n && !dup; k++)
+            dup = j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? !strcmp(c->list.v[k].id, it->id)
+                                                             : !strcmp(c->list.v[k].login, it->login);
+        if (dup) continue;
+        Item *dst = items_add(&c->list);
+        if (dst) *dst = *it;
+    }
+    c->has_cursor = j->got.cursor[0] != 0;
+    snprintf(c->list.cursor, sizeof c->list.cursor, "%s", j->got.cursor);
+    c->loading = 0;
+    sync_scroller(c);
+    if (c->focus_first && before == 0 && c->list.n > 0) {
+        c->focus_first = 0;
+        focus_card(c, 0, 0);
+    } else if (c->focus_first && before == 0 && c->list.n == 0 && !c->failed && !c->has_cursor && c->area == FA_NONE &&
+               !c->rail.on) {
+        /* an empty tab (a language without streams): its own chip takes the focus instead of nothing, so the page
+           shows where it stands and Left/Right lead straight to the other tabs (H10) */
+        c->focus_first = 0;
+        for (int b = 0; b < BTN__N; b++)
+            if (button_tab(b) == c->tab && button_shown(c, b)) { c->area = FA_BUTTONS; c->btn = b; break; }
+    }
+    if (c->area == FA_RETRY && !(c->list.n == 0 && c->failed)) c->area = c->list.n ? FA_GRID : FA_NONE;
+#ifdef SHRUG_DESKTOP
+    if (before == 0 && c->list.n > 0) td_metric("category_first_cards_ms", (double)(SDL_GetTicks() - c->opened_ms));
+    td_metric("category_cards", c->list.n);
+    td_metric("category_loads", 1 + (int)(j->cursor[0] != 0));
+#endif
+    app_dirty();
+}
+
 static void job_done(void *ud, int dropped)
 {
     CatJob *j = ud;
-    if (!dropped && nav_alive(j->gen)) {
-        Cat *c = j->s->st;
-        if (j->seq == c->seq) {
-            c->failed = j->rc != 0;
-            int before = c->list.n;
-            for (int i = 0; i < j->got.n; i++) {
-                const Item *it = &j->got.v[i];
-                int dup = 0;
-                for (int k = 0; k < c->list.n && !dup; k++)
-                    dup = j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? !strcmp(c->list.v[k].id, it->id)
-                                                                     : !strcmp(c->list.v[k].login, it->login);
-                if (dup) continue;
-                Item *dst = items_add(&c->list);
-                if (dst) *dst = *it;
+    if (!dropped && !j->cursor[0]) {
+        PfKey k = pf_key(j->tab, j->sort, j->game_id, j->lang);
+        pf_store(&k, &j->got, j->rc);
+    }
+    if (!dropped && nav_alive(j->gen)) apply(j->s, j);
+    items_free(&j->got);
+    free(j);
+}
+
+static void pf_done(void *ud, int dropped)
+{
+    CatJob *j = ud;
+    PfKey k = pf_key(j->tab, j->sort, j->game_id, j->lang);
+    PfEnt *e = pf_find(&k, 0);
+    Screen *w = NULL;
+    if (e) {
+        e->asked = 0;
+        if (e->waiter && nav_alive(e->waiter_gen)) w = e->waiter;
+        e->waiter = NULL;
+    }
+    if (!dropped) {
+        if (j->rc == 0 && !w) pf_pictures(j->tab, &j->got);
+        pf_store(&k, &j->got, j->rc);
+        if (w) {
+            Cat *c = w->st;
+            PfKey pk = page_key(c);
+            if (c->pf_wait && key_eq(&pk, &k)) {
+                j->seq = c->seq;
+                apply(w, j);
             }
-            c->has_cursor = j->got.cursor[0] != 0;
-            snprintf(c->list.cursor, sizeof c->list.cursor, "%s", j->got.cursor);
-            c->loading = 0;
-            sync_scroller(c);
-            if (c->focus_first && before == 0 && c->list.n > 0) {
-                c->focus_first = 0;
-                focus_card(c, 0, 0);
-            }
-            if (c->area == FA_RETRY && !(c->list.n == 0 && c->failed)) c->area = c->list.n ? FA_GRID : FA_NONE;
-#ifdef SHRUG_DESKTOP
-            td_metric("category_cards", c->list.n);
-            td_metric("category_loads", 1 + (int)(j->cursor[0] != 0));
-#endif
-            app_dirty();
         }
+    } else if (w) {
+        Cat *c = w->st;               /* the prefetch went away without an answer: the page asks itself */
+        c->pf_wait = 0;
+        c->loading = 0;
     }
     items_free(&j->got);
     free(j);
+}
+
+static CatJob *new_job(const PfKey *k)
+{
+    CatJob *j = calloc(1, sizeof *j);
+    if (!j) return NULL;
+    j->tab = k->tab;
+    j->sort = k->sort;
+    snprintf(j->game_id, sizeof j->game_id, "%s", k->game_id);
+    snprintf(j->lang, sizeof j->lang, "%s", k->lang);
+    return j;
+}
+
+/* the open page (topmost) shows or loads k: nothing to prefetch */
+static int page_has(const PfKey *k)
+{
+    Screen *s = nav_find(&category_def);
+    if (!s) return 0;
+    PfKey pk = page_key(s->st);
+    return key_eq(&pk, k);
+}
+
+static void pf_start(const PfKey *k)
+{
+    if (page_has(k)) return;
+    PfEnt *e = pf_find(k, 1);
+    if (!e || pf_fresh(e) || e->asked) return;
+    CatJob *j = new_job(k);
+    if (!j) return;
+    if (!jobs_submit(JP_BACKGROUND, pf_group(e), NULL, job_run, pf_done, j)) { free(j); return; }
+    e->asked = 1;
+#ifdef SHRUG_DESKTOP
+    td_metric("category_pf_requests", ++n_pf_requests);
+#endif
+}
+
+static void pf_fire(void *ud)
+{
+    (void)ud;
+    pf_want.t = 0;
+    if (pf_want.on) pf_start(&pf_want.k);
+}
+
+static void pf_cancel(void)
+{
+    if (pf_want.t) { app_timer_cancel(pf_want.t); pf_want.t = 0; }
+    pf_want.on = 0;
+}
+
+static void pf_want_key(const PfKey *k, int now)
+{
+    if (!now && pf_want.t && pf_want.on && key_eq(&pf_want.k, k)) return;   /* already waiting for this one */
+    pf_cancel();
+    pf_want.k = *k;
+    pf_want.on = 1;
+    if (now) pf_start(k);
+    else pf_want.t = app_timer(PF_DWELL_MS, pf_fire, NULL);
+}
+
+/* the list a category card opens: cat_enter's first tab */
+static int game_key(const Item *it, PfKey *k)
+{
+    if (!it) return 0;
+    const char *gid = it->kind == IT_GAME ? (it->game_id[0] ? it->game_id : it->id) : "";
+    if (!gid[0]) return 0;
+    char lang[16];
+    pref_str_copy(PREF_prefs_languagerow, lang, sizeof lang);
+    int lang_tab = pref_bool(PREF_pref_show_language_row_games) && lang[0] && pref_bool(PREF_pref_language_row_as_primary);
+    *k = pf_key(lang_tab ? TAB_LANGUAGE : TAB_ALL, TWB_SORT_VIEWERS, gid, lang);
+    return 1;
+}
+
+void category_prefetch(const Item *game)
+{
+    PfKey k;
+    if (game_key(game, &k)) pf_want_key(&k, 0);
+    else pf_cancel();
+}
+
+void category_prefetch_now(const Item *game)
+{
+    PfKey k;
+    if (game_key(game, &k)) pf_want_key(&k, 1);
+    else pf_cancel();
+}
+
+void category_prefetch_browse(int on)
+{
+    if (!on) { pf_cancel(); return; }
+    PfKey k = pf_key(TAB_GAMES, 0, "", "");
+    pf_want_key(&k, 0);
+}
+
+/* a page of the open tab; page 1 whose prefetch is on its way is not asked again: the page waits for that job */
+static void submit_page(Screen *s)
+{
+    Cat *c = s->st;
+    PfKey k = page_key(c);
+    if (!c->list.cursor[0] && !c->refreshing) {
+        PfEnt *e = pf_find(&k, 0);
+        if (e && e->asked) {
+            e->waiter = s;
+            e->waiter_gen = s->gen;
+            c->pf_wait = 1;
+            c->loading = 1;
+            w_net_mark(&c->net);
+            jobs_set_group_prio(pf_group(e), JP_VISIBLE);
+            return;
+        }
+    }
+    CatJob *j = new_job(&k);
+    if (!j) return;
+    j->s = s;
+    j->gen = s->gen;
+    j->seq = c->seq;
+    snprintf(j->cursor, sizeof j->cursor, "%s", c->refreshing ? "" : c->list.cursor);
+    w_net_mark(&c->net);
+    c->loading = 1;
+    if (!jobs_submit(JP_VISIBLE, s->gen, NULL, job_run, job_done, j)) { free(j); c->loading = 0; c->refreshing = 0; return; }
+#ifdef SHRUG_DESKTOP
+    if (!j->cursor[0]) td_metric("category_page1_requests", ++n_page1_requests);
+#endif
 }
 
 static void more(Screen *s)
 {
     Cat *c = s->st;
     if (!c->has_cursor || c->loading) return;
-    CatJob *j = calloc(1, sizeof *j);
-    if (!j) return;
-    j->s = s;
-    j->gen = s->gen;
-    j->seq = c->seq;
-    j->tab = c->tab;
-    j->sort = c->sort;
-    snprintf(j->game_id, sizeof j->game_id, "%s", c->game.game_id);
-    snprintf(j->lang, sizeof j->lang, "%s", c->lang_code);
-    snprintf(j->cursor, sizeof j->cursor, "%s", c->list.cursor);
-    c->loading = 1;
-    if (!jobs_submit(JP_VISIBLE, s->gen, NULL, job_run, job_done, j)) { free(j); c->loading = 0; }
+    submit_page(s);
 }
 
-static void reset_tab(Screen *s, int tab)
+/* the page no longer waits for a prefetch: back to JP_BACKGROUND, so it does not queue before the next page's jobs */
+static void pf_unwait(Screen *s)
 {
     Cat *c = s->st;
+    if (!c->pf_wait) return;
+    c->pf_wait = 0;
+    for (int i = 0; i < PF_N; i++)
+        if (pf[i].waiter == s) {
+            pf[i].waiter = NULL;
+            if (pf[i].asked) jobs_set_group_prio(pf_group(&pf[i]), JP_BACKGROUND);
+        }
+}
+
+/* page 1 of the tab: from the cache at once when it is there (fresh again behind it when older than PF_FRESH_MS) */
+static void load_first(Screen *s)
+{
+    Cat *c = s->st;
+    PfKey k = page_key(c);
+    PfEnt *e = pf_find(&k, 0);
+    if (!pf_fresh(e)) { more(s); return; }
+    CatJob j;
+    memset(&j, 0, sizeof j);
+    j.seq = c->seq;
+    j.tab = c->tab;
+    j.got = e->list;              /* read only: apply copies the items */
+    apply(s, &j);
+#ifdef SHRUG_DESKTOP
+    static int hits;
+    td_metric("category_pf_hits", ++hits);
+#endif
+    if ((Uint32)(app_now() - e->at) < PF_FRESH_MS) return;
+    c->refreshing = 1;
+    c->has_cursor = 0;            /* page 2 follows the fresh page 1 */
+    submit_page(s);
+}
+
+static void reset_tab(Screen *s, int tab, int focus_first)
+{
+    Cat *c = s->st;
+    pf_unwait(s);
     items_free(&c->list);
     memset(&c->list, 0, sizeof c->list);
     c->tab = tab;
-    c->cols = c->grid.cols = tab == TAB_GAMES ? COLS_GAMES : COLS;
+    c->cols = c->grid.cols = cols_for(tab);
     c->has_cursor = 1;            /* cursor = "" */
     c->loading = 0;
     c->failed = 0;
+    c->refreshing = 0;
     c->seq++;
-    c->focus_first = 1;
+    c->focus_first = focus_first;
     c->grid.idx = 0;
+    c->opened_ms = SDL_GetTicks();
+#ifdef SHRUG_DESKTOP
+    td_metric("category_cards", 0);              /* a fresh tab: waits on these see this tab's values */
+    td_metric("category_first_cards_ms", -1);
+    td_metric("category_pf_requests", n_pf_requests);
+    td_metric("category_page1_requests", n_page1_requests);
+#endif
     scroller_snap(&c->grid.vert, 0);
     if (c->area == FA_GRID || c->area == FA_RETRY) { c->area = FA_BUTTONS; ps_dwell_clear(); }
-    more(s);
+    load_first(s);
 }
 
 /* ---- screen ---- */
@@ -354,11 +729,12 @@ static void cat_enter(Screen *s, const void *arg)
         c->game.viewers = 0;
         c->viewers = 0;
     }
-    c->grid.cols = COLS;
+    c->grid.cols = cols_for(TAB_ALL);
     c->card_stream.w_dp = 150;
     c->card_stream.show_info = 1;
     c->card_stream.img_group = s->gen;
     c->card_clip = c->card_stream;
+    c->card_stream.hide_badge = 1;   /* the streams tab is all live: the badge says nothing here (H5) */
     c->card_clip.show_progress = 1;
     c->card_clip.dim = !strcmp(pref_str(PREF_pref_vods_seen), "dim");
     c->card_game = c->card_stream;
@@ -373,14 +749,17 @@ static void cat_enter(Screen *s, const void *arg)
     c->area = FA_NONE;
     c->btn = c->browse ? BTN_GAMES : BTN_ALL;
     if (c->browse) c->lang_possible = 0;
-    reset_tab(s, c->browse ? TAB_GAMES : c->lang_possible && pref_bool(PREF_pref_language_row_as_primary) ? TAB_LANGUAGE : TAB_ALL);
-    c->area = FA_NONE;
+    /* a dwell still counting (OK within PF_DWELL_MS) would ask page 1 a second time beside the page's own request */
+    pf_cancel();
+    reset_tab(s, c->browse ? TAB_GAMES : c->lang_possible && pref_bool(PREF_pref_language_row_as_primary) ? TAB_LANGUAGE : TAB_ALL, 1);
 }
 
 static void cat_leave(Screen *s)
 {
     Cat *c = s->st;
     ps_dwell_clear();
+    pf_cancel();
+    pf_unwait(s);
     items_free(&c->list);
 }
 
@@ -419,6 +798,20 @@ static int nearest_col(const Cat *c, float x0, float w0)
 
 static int retry_shown(const Cat *c) { return c->list.n == 0 && !c->loading && c->failed; }
 
+/* "Try again" (OK, or the network's return): cursor = "", attempt++ (the list is not cleared) */
+static void retry(Screen *s)
+{
+    Cat *c = s->st;
+    pf_unwait(s);
+    c->refreshing = 0;
+    c->has_cursor = 1;
+    c->list.cursor[0] = 0;
+    c->seq++;
+    c->failed = 0;
+    more(s);
+    app_dirty();
+}
+
 static void press_button(Screen *s, int b)
 {
     Cat *c = s->st;
@@ -433,18 +826,45 @@ static void press_button(Screen *s, int b)
     }
     if (b == BTN_SORT) {          /* the next order; the list loads again in it, on the same tab */
         c->sort = (c->sort + 1) % TWB_SORT__N;
-        reset_tab(s, c->tab);
+        reset_tab(s, c->tab, 0);  /* the focus stays on the button: pressing again cycles on */
         c->area = FA_BUTTONS;
-        c->focus_first = 0;       /* the focus stays on the button: pressing again cycles on */
         return;
     }
     int t = button_tab(b);
-    if (t >= 0 && t != c->tab) reset_tab(s, t);
+    if (t >= 0 && t != c->tab) reset_tab(s, t, 1);
     /* the Sort button comes and goes with the tab: keep the focus on a shown button */
     if (!button_shown(c, c->btn)) c->btn = b;
 }
 
+static PfKey pf_key(int tab, int sort, const char *game_id, const char *lang);
+
+/* after a key: what the focus rests on may load in the background - a category card of the
+ * browse grid, a tab button of another tab, the rail's "Browse" (siderail.c) */
+static void cat_dwell(Cat *c)
+{
+    if (c->rail.on) return;
+    if (c->area == FA_GRID && c->grid.idx >= 0 && c->grid.idx < c->list.n && c->list.v[c->grid.idx].kind == IT_GAME) {
+        category_prefetch(&c->list.v[c->grid.idx]);
+    } else if (c->area == FA_BUTTONS && button_tab(c->btn) >= 0 && button_tab(c->btn) != c->tab) {
+        PfKey k = pf_key(button_tab(c->btn), c->sort, c->game.game_id, c->lang_code);
+        pf_want_key(&k, 0);
+    } else {
+        pf_cancel();
+    }
+}
+
+static int cat_key_in(Screen *s, const KeyEv *k);
 static int cat_key(Screen *s, const KeyEv *k)
+{
+    unsigned gen = s->gen;
+    int r = cat_key_in(s, k);
+    /* the key may have closed the page (Back, rail_go) or opened another on top */
+    if (nav_alive(gen) && nav_top() == s && (k->act == KA_DOWN || k->act == KA_REPEAT || k->act == KA_CLICK))
+        cat_dwell(s->st);
+    return r;
+}
+
+static int cat_key_in(Screen *s, const KeyEv *k)
 {
     Cat *c = s->st;
     if (k->code == K_BACK) {
@@ -452,6 +872,22 @@ static int cat_key(Screen *s, const KeyEv *k)
         return 1;
     }
     int ok_click = (k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK;
+    if (c->rail.on) {
+        int r = rail_key(&c->rail, k, RAIL_BROWSE);
+        if (r == RAIL_KEY_CLICK) { rail_go(c->rail.sel, c->browse ? NAV_BROWSE : NAV_CATEGORY, acc_signed_in()); return 1; }
+        if (r == RAIL_KEY_RIGHT) {
+            c->rail.on = 0;
+            if (c->area == FA_NONE) { c->area = FA_BUTTONS; c->btn = c->browse ? BTN_GAMES : BTN_FOLLOW; }
+            app_dirty();
+        }
+        return 1;
+    }
+    /* Left at the left edge: the rail */
+    if (arrow(k) && k->code == K_LEFT && (c->area == FA_NONE || c->area == FA_RETRY)) {
+        rail_focus(&c->rail, RAIL_BROWSE);
+        ps_dwell_clear();
+        return 1;
+    }
     if (c->area == FA_NONE) {
         /* nothing focused yet (no card arrived): the first move focuses the first focusable, "Follow" */
         if (arrow(k) && (k->code == K_UP || k->code == K_DOWN || k->code == K_LEFT || k->code == K_RIGHT)) {
@@ -463,7 +899,10 @@ static int cat_key(Screen *s, const KeyEv *k)
     }
     if (c->area == FA_BUTTONS) {
         if (arrow(k) && k->code == K_LEFT) {
-            for (int b = c->btn - 1; b >= 0; b--) if (button_shown(c, b)) { c->btn = b; app_dirty(); break; }
+            int b = c->btn - 1;
+            while (b >= 0 && !button_shown(c, b)) b--;
+            if (b >= 0) { c->btn = b; app_dirty(); }
+            else rail_focus(&c->rail, RAIL_BROWSE);
         } else if (arrow(k) && k->code == K_RIGHT) {
             for (int b = c->btn + 1; b < n_buttons(c); b++) if (button_shown(c, b)) { c->btn = b; app_dirty(); break; }
         } else if (arrow(k) && k->code == K_DOWN) {
@@ -478,22 +917,15 @@ static int cat_key(Screen *s, const KeyEv *k)
     }
     if (c->area == FA_RETRY) {
         if (arrow(k) && k->code == K_UP) { c->area = FA_BUTTONS; app_dirty(); }
-        else if (ok_click) {
-            /* retry: cursor = "", attempt++ (the list is not cleared) */
-            c->has_cursor = 1;
-            c->list.cursor[0] = 0;
-            c->seq++;
-            c->failed = 0;
-            more(s);
-            app_dirty();
-        }
+        else if (ok_click) retry(s);
         return 1;
     }
     /* grid */
     if (c->grid.idx >= c->list.n) c->grid.idx = c->list.n - 1;
     if (c->list.n <= 0) { c->area = FA_BUTTONS; app_dirty(); return 1; }
     const Item *it = &c->list.v[c->grid.idx];
-    if (ok_click) { browse_open(it); return 1; }
+    /* the loaded list is the zapping row; in another order than Helix' the player keeps it */
+    if (ok_click) { browse_open_in(&c->list, c->grid.idx, c->sort != TWB_SORT_VIEWERS); return 1; }
     if ((k->code == K_OK && k->act == KA_LONG) || (k->code == K_MENU && k->act == KA_CLICK)) {
         browse_context_menu(it);
         return 1;
@@ -505,6 +937,9 @@ static int cat_key(Screen *s, const KeyEv *k)
     if (r == NAVR_MOVED) {
         focus_card(c, c->grid.idx, 1);
         app_dirty();
+    } else if (r == NAVR_EDGE_LEFT) {
+        rail_focus(&c->rail, RAIL_BROWSE);
+        ps_dwell_clear();
     } else if (r == NAVR_EDGE_UP) {
         c->area = FA_BUTTONS;
         c->btn = nearest_button(c, card_x(c, before), card_w(c));
@@ -561,7 +996,7 @@ static void cat_draw(Screen *s)
         text_draw(v, &vs, &one, h.col_x, h.viewers_y, T.c.textMedium);
     }
     int pressed = keys_down(K_OK);
-    int fb = c->area == FA_BUTTONS ? c->btn : -1;
+    int fb = c->area == FA_BUTTONS && !c->rail.on ? c->btn : -1;
     for (int b = 0; b < n_buttons(c); b++) {
         if (!button_shown(c, b) || b == fb) continue;
         ButtonSpec bs = button_spec(c, b);
@@ -579,15 +1014,21 @@ static void cat_draw(Screen *s)
         if (c->loading) nk = NOTE_LOADING;
         else if (c->failed) nk = NOTE_ERROR;
         else nk = NOTE_EMPTY;
-        if (show)
-            w_status_note(fid(c, 2, 0), nk, tr(c->tab == TAB_CLIPS ? S_category_clips_empty : S_category_empty),
-                          PAD_L, h.body_y, c->area == FA_RETRY);
+        if (show) {
+            /* centred empty/error state with symbol, heading, line and button (H8) */
+            EmptyState e = { nk, c->tab == TAB_CLIPS ? IC_home_clips : IC_home_grid,
+                             tr(c->tab == TAB_CLIPS ? S_category_clips_empty : S_category_empty), NULL, NULL, 0 };
+            float bottom = SCREEN_H - dp(60);
+            w_empty_state(fid(c, 2, 0), &e, rectf(PAD_L, h.body_y, SCREEN_W - PAD_L - dp(48),
+                                                  bottom > h.body_y ? bottom - h.body_y : 0),
+                          c->area == FA_RETRY && !c->rail.on, 0, NULL);
+        }
     } else {
         const CardOpts *o = card_opts(c);
         float off = scroller_offset(&c->grid.vert), top = h.body_y;
         float pitch = row_pitch(c);
         gfx_push_clip(rectf(0, top, SCREEN_W, SCREEN_H - top));
-        int fi = c->area == FA_GRID ? c->grid.idx : -1;
+        int fi = c->area == FA_GRID && !c->rail.on ? c->grid.idx : -1;
         int first_row = (int)((off - dp(8)) / pitch) - 1, last_row = (int)((off + SCREEN_H - top) / pitch) + 1;
         if (first_row < 0) first_row = 0;
         for (int pass = 0; pass < 2; pass++) {
@@ -600,6 +1041,7 @@ static void cat_draw(Screen *s)
         }
         gfx_pop_clip();
     }
+    rail_draw_st(&c->rail, &c->rail, RAIL_BROWSE);
     gfx_tag(NULL);
 }
 
@@ -607,6 +1049,13 @@ static void cat_event(Screen *s, int ev, int a, void *data)
 {
     (void)data;
     if (ev == EV_IMAGE && (unsigned)a == s->gen) app_dirty();
+    if (w_net_retry(&((Cat *)s->st)->net, s, ev, a, retry_shown(s->st))) retry(s);
+    if (ev == EV_UI_RESIZE) {         /* the Windows app's frame changed: columns for the new width */
+        Cat *c = s->st;
+        c->cols = c->grid.cols = cols_for(c->tab);
+        sync_scroller(c);
+        app_dirty();
+    }
 }
 
 const ScreenDef category_def = {
@@ -638,6 +1087,28 @@ void category_route(const struct NavArg *a)
 }
 
 #ifdef SHRUG_DESKTOP
+/* testdrive: category_pf clear | age <ms> - empties the first-page cache, or makes every answer in it ms older (the
+ * fake clock of "clock" moves the wall clock, not app_now) */
+REGISTER_TD("category_pf", td_category_pf);
+int td_category_pf(const char *args)
+{
+    char *av[2], buf[64];
+    int n = td_args(args, av, 2, buf, sizeof buf);
+    if (n >= 1 && !strcmp(av[0], "clear")) {
+        for (int i = 0; i < PF_N; i++)
+            if (!pf[i].asked) { items_free(&pf[i].list); memset(&pf[i], 0, sizeof pf[i]); }
+        return 0;
+    }
+    if (n >= 2 && !strcmp(av[0], "age")) {
+        Uint32 ms = (Uint32)atoi(av[1]);
+        for (int i = 0; i < PF_N; i++)
+            if (pf[i].at) pf[i].at = pf[i].at - ms ? pf[i].at - ms : 1;
+        return 0;
+    }
+    td_fail("category_pf: usage category_pf clear | age <ms>");
+    return 1;
+}
+
 /* testdrive: category_is <what> <value> - tab (all|language|clips), cards, focus (none|button:<n>|card:<i>|retry),
  * loading, failed */
 REGISTER_TD("category_is", td_category_is);
@@ -656,7 +1127,8 @@ int td_category_is(const char *args)
     else if (!strcmp(av[0], "failed")) snprintf(got, sizeof got, "%d", c->failed);
     else if (!strcmp(av[0], "cursor")) snprintf(got, sizeof got, "%d", c->has_cursor);
     else if (!strcmp(av[0], "focus")) {
-        if (c->area == FA_NONE) snprintf(got, sizeof got, "none");
+        if (c->rail.on) snprintf(got, sizeof got, "rail:%d", c->rail.sel);
+        else if (c->area == FA_NONE) snprintf(got, sizeof got, "none");
         else if (c->area == FA_BUTTONS) snprintf(got, sizeof got, "button:%d", c->btn);
         else if (c->area == FA_RETRY) snprintf(got, sizeof got, "retry");
         else snprintf(got, sizeof got, "card:%d", c->grid.idx);

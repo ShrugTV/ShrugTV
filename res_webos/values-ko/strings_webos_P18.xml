@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the quality notes after repeated stalls. Translated by Claude, review. -->
+<resources>
+    <string name="webos_quality_auto_lowered">연결이 느려 화질을 %1$s(으)로 낮췄습니다</string>
+    <string name="webos_quality_auto_raised">연결이 다시 안정적입니다: 화질 %1$s</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_perr_network">인터넷 연결이 없습니다. 네트워크를 확인한 뒤 다시 시도하세요.</string>
+    <string name="webos_perr_refused">Twitch가 지금은 재생을 허용하지 않습니다.</string>
+    <string name="webos_perr_geo">이 지역에서는 이용할 수 없습니다.</string>
+    <string name="webos_perr_subs">이 채널의 구독자만 시청할 수 있습니다.</string>
+    <string name="webos_perr_restricted">이 녹화본에 대한 접근이 제한되어 있습니다.</string>
+    <string name="webos_perr_offline">채널이 오프라인입니다.</string>
+    <string name="webos_perr_gone">이 동영상은 더 이상 볼 수 없습니다.</string>
+    <string name="webos_perr_slow">이 화질에는 연결 속도가 너무 느립니다.</string>
+    <string name="webos_perr_decoder">이 기기는 이 동영상 형식을 재생할 수 없습니다.</string>
+    <string name="webos_perr_generic">동영상을 불러오지 못했습니다.</string>
+    <string name="webos_perr_hint_lower">OK: %1$s(으)로 재생 · 뒤로: 나가기</string>
+    <string name="webos_perr_hint_last_vod">OK: 마지막 녹화 보기 · 뒤로: 나가기</string>
+    <string name="webos_perr_hint_back">OK 또는 뒤로: 나가기</string>
+    <string name="webos_perr_lowered">화질: %1$s</string>
+</resources>

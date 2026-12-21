@@ -6,8 +6,12 @@
  *
  * Geometry in px at scale 1 (1 dp = 2 px, sp through text.h):
  *   WideCard   W x round(W * 9 / 16) picture (320 x 180), radius 10 dp, LIVE badge 6 dp in, pills bottom-left
- *              (6 dp in, 8 dp above a progress strip), strip 3 dp; info row 7 dp below: 20 dp avatar, 6 dp gap,
- *              name 10 sp Bold text / second line 8 sp textMuted, centred on the taller of the two.
+ *              (6 dp in, 8 dp above a progress strip), strip 3 dp; info row 9 dp below: 24 dp avatar, 7 dp gap,
+ *              name 12 sp Bold text / second line 10 sp textMuted, centred on the taller of the two. Badge and pills
+ *              10 sp. Larger than Android's 10/8 sp, readable from 3 m (H1).
+ *              Pills (H5): viewers and clip views compact ("27K"); a stream's uptime only from 5 minutes on, a
+ *              recording's length only when it has one. The LIVE badge only where the row mixes live and not live
+ *              (cardrow.c sets hide_badge for a row of streams only).
  *   ChannelCard 96 dp circle + name 10 sp textMedium centred, 6 dp below.
  *   GameCard   96 dp x round(96 dp * 380 / 272) = 192 x 268, radius 10 dp, no text.
  * Only the picture scales with focus (tv-material Card); the info row and the channel name do not.
@@ -15,6 +19,7 @@
  * on the whole column, Widgets.kt L212); without render targets every primitive gets 0.4 instead.
  */
 #include "cards.h"
+#include "accent.h"
 #include "app.h"
 #include "clock.h"
 #include "fmt.h"
@@ -67,16 +72,20 @@ static float wide_w(const CardOpts *o) { return dp(o && o->w_dp > 0 ? o->w_dp : 
 /* Modifier.aspectRatio: height = (width / ratio).roundToInt() */
 static float wide_h(float w) { return (float)lroundf(w * 9.0f / 16.0f); }
 
-static TextStyle st_name(void) { return text_style(10, FW_BOLD); }
-static TextStyle st_sub(void) { return text_style(8, FW_REGULAR); }
+#define AVATAR_DP 24.0f
+#define INFO_GAP_DP 9.0f          /* picture to info row */
+#define UPTIME_MIN_S 300          /* a younger stream shows no uptime pill (H5) */
+
+static TextStyle st_name(void) { return text_style(12, FW_BOLD); }
+static TextStyle st_sub(void) { return text_style(10, FW_REGULAR); }
 static TextStyle st_channel(void) { return text_style(10, FW_REGULAR); }
 
-/* Height of the info row's content: Row(CenterVertically) of the 20 dp avatar and the two text lines. */
+/* Height of the info row's content: Row(CenterVertically) of the avatar and the two text lines. */
 static float info_h(void)
 {
     TextStyle a = st_name(), b = st_sub();
     float col = text_line_height(&a) + text_line_height(&b);
-    return col > dp(20) ? col : dp(20);
+    return col > dp(AVATAR_DP) ? col : dp(AVATAR_DP);
 }
 
 float w_card_size(const Item *it, const CardOpts *o, float *h_card, float *h_total)
@@ -98,7 +107,7 @@ float w_card_size(const Item *it, const CardOpts *o, float *h_card, float *h_tot
     } else {
         w = wide_w(o);
         hc = wide_h(w);
-        ht = hc + (o && o->show_info ? dp(7) + info_h() : 0);
+        ht = hc + (o && o->show_info ? dp(INFO_GAP_DP) + info_h() : 0);
     }
     if (h_card) *h_card = hc;
     if (h_total) *h_total = ht;
@@ -122,10 +131,10 @@ Rectf card_bounds(const Item *it, const CardOpts *o, float x, float y, int focus
 
 /* ---- pieces ---- */
 
-/* LiveBadge (Widgets.kt L67-L72): 8 sp Bold white on `live`, radius 4 dp, padding 6 x 2 dp. */
+/* LiveBadge (Widgets.kt L67-L72): 10 sp Bold white on `live` (Android 8 sp, H1), radius 4 dp, padding 6 x 2 dp. */
 static void live_badge(float x, float y)
 {
-    TextStyle ts = text_style(8, FW_BOLD);
+    TextStyle ts = text_style(10, FW_BOLD);
     const char *s = tr(S_home_live_badge);
     float tw = ceilf(text_measure(s, &ts, NULL).w);
     gfx_rrect(rectf(x, y, tw + dp(12), text_line_height(&ts) + dp(4)), rad(4), T.c.live);
@@ -144,12 +153,12 @@ static void rank_badge(int rank, float x, float y, int big)
     text_draw(s, &ts, NULL, x + ph, y + dp(2), rank <= 3 ? T.c.onAccent : WHITE);
 }
 
-/* The bottom-left pills of WideCard (L169-L182): 8 sp SemiBold white on black 0.65, radius 3 dp, padding 5 x 2 dp,
- * 4 dp apart; empty texts are skipped. */
+/* The bottom-left pills of WideCard (L169-L182): 10 sp SemiBold (Android 8 sp, H1) white on black 0.65, radius 3 dp,
+ * padding 5 x 2 dp, 4 dp apart; empty texts are skipped. */
 static void pills(const char *a, const char *b, Rectf pic, int progress)
 {
     if (!a[0] && !b[0]) return;
-    TextStyle ts = text_style(8, FW_SEMIBOLD);
+    TextStyle ts = text_style(10, FW_SEMIBOLD);
     float h = text_line_height(&ts) + dp(4);
     float x = pic.x + dp(6), y = pic.y + pic.h - (progress > 0 ? dp(8) : dp(6)) - h;
     const char *t[2] = { a, b };
@@ -177,7 +186,10 @@ static void progress_strip(Rectf pic, int pct)
     gfx_pop_clip();
 }
 
-static void picture(const char *url, Rectf r, float radius, int circle, unsigned group)
+/* seed/label: the colourful placeholder of pref_placeholder_art - the name its colours come from
+ * and the small text in its middle (NULL = none); with the option off the flat placeholder colour as before */
+static void picture(const char *url, Rectf r, float radius, int circle, unsigned group, const char *seed,
+                    const char *label)
 {
     ImgReq rq;
     memset(&rq, 0, sizeof rq);
@@ -187,20 +199,43 @@ static void picture(const char *url, Rectf r, float radius, int circle, unsigned
     rq.circle = circle;
     rq.group = group;
     rq.visible = 1;
-    img_draw(url, &rq, r, T.c.placeholder, 1);
+    if (!accent_placeholder_art() || !seed) {
+        img_draw(url, &rq, r, T.c.placeholder, 1);
+        return;
+    }
+    ImgView v = img_get(url, &rq);   /* cards have no cross-fade: the picture as img_draw draws it, or the art */
+    if (v.tex) gfx_tex(v.tex, NULL, r, 0xFFFFFFFFu);
+    else placeholder_art(r, rq.radius, circle, seed, label);
 }
+
+static const char *display_name(const Item *it) { return it->name[0] ? it->name : it->login; }
 
 static void info_row(const Item *it, float x, float y, float w, unsigned group)
 {
     TextStyle a = st_name(), b = st_sub();
     float la = text_line_height(&a), lb = text_line_height(&b), h = info_h();
-    float ax = x + dp(2), ay = y + dp(7);
-    picture(it->avatar, rectf(ax, ay + (float)lroundf((h - dp(20)) / 2), dp(20), dp(20)), 0, 1, group);
-    float tx = ax + dp(20) + dp(6), tw = w - dp(2) - dp(20) - dp(6);
+    float av = dp(AVATAR_DP), ax = x + dp(2), ay = y + dp(INFO_GAP_DP);
+    picture(it->avatar, rectf(ax, ay + (float)lroundf((h - av) / 2), av, av), 0, 1, group, it->login, NULL);
+    float tx = ax + av + dp(7), tw = w - dp(2) - av - dp(7);
     float ty = ay + (float)lroundf((h - la - lb) / 2);
     TextBox box = { tw > 1 ? tw : 1, 1, TXT_LEFT };
     text_draw(it->name[0] ? it->name : it->login, &a, &box, tx, ty, T.c.text);
     text_draw(it->kind == IT_STREAM ? it->game : it->title, &b, &box, tx, ty + la, T.c.textMuted);
+}
+
+/* the channel page's info row (CardOpts.own_channel): title, and when it was published ("3 days ago"); no avatar and
+ * no name, which every card of the page would repeat (H21) */
+static void info_row_own(const Item *it, float x, float y, float w)
+{
+    TextStyle a = st_name(), b = st_sub();
+    float la = text_line_height(&a), lb = text_line_height(&b), h = info_h();
+    float tx = x + dp(2), tw = w - dp(4);
+    float ty = y + dp(INFO_GAP_DP) + (float)lroundf((h - la - lb) / 2);
+    TextBox box = { tw > 1 ? tw : 1, 1, TXT_LEFT };
+    char when[64] = "";
+    if (it->published_ms > 0) fmt_ago(it->published_ms, wall_ms(), when, sizeof when);
+    text_draw(it->title[0] ? it->title : display_name(it), &a, &box, tx, ty, T.c.text);
+    if (when[0]) text_draw(when, &b, &box, tx, ty + la, T.c.textMuted);
 }
 
 void card_info_row(const Item *it, float x, float y, float w)
@@ -209,15 +244,18 @@ void card_info_row(const Item *it, float x, float y, float w)
 }
 
 /* A stream's uptime pill changes every minute (StreamCard reads the minute tick, L202): one frame at the next
- * minute of its uptime. */
+ * minute of its uptime. Under 5 minutes ("0:03 h") it says nothing and is left out (H5); the frame at minute 5
+ * brings it. */
 static void uptime_text(const Item *it, char *out, size_t n)
 {
     int64_t now = wall_ms();
-    fmt_uptime_short(it->started_ms, now, out, n);
+    out[0] = 0;
     if (it->started_ms > 0 && now >= it->started_ms) {
         int64_t into = (now - it->started_ms) % 60000;
         app_dirty_at(app_now() + (Uint32)(60000 - into));
     }
+    if (it->started_ms <= 0 || now - it->started_ms < (int64_t)UPTIME_MIN_S * 1000) return;
+    fmt_uptime_short(it->started_ms, now, out, n);
 }
 
 static void wide_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int focused, int pressed)
@@ -230,18 +268,18 @@ static void wide_card(FocusId id, const Item *it, const CardOpts *o, float x, fl
     char a[40] = "", b[40] = "", url[400];
 
     if (stream) {
-        fmt_int_nf(it->viewers, a, sizeof a);
+        fmt_compact(it->viewers, a, sizeof a);                    /* "27K" instead of "27.020" (H5) */
         uptime_text(it, b, sizeof b);
     } else if (it->kind == IT_VOD || it->kind == IT_CLIP) {
-        fmt_hms(it->duration_s, a, sizeof a);                     /* Movie.durationText = TimeUtil.hms */
-        if (it->kind == IT_CLIP && it->views > 0) fmt_int_nf(it->views, b, sizeof b);
+        if (it->duration_s > 0) fmt_hms(it->duration_s, a, sizeof a);   /* Movie.durationText = TimeUtil.hms */
+        if (it->kind == IT_CLIP && it->views > 0) fmt_compact(it->views, b, sizeof b);
     }
 
     FocusLook f = focus_fx(id, FX_CARD, focused, pressed);
     gfx_push_scale(pic.x + pic.w / 2, pic.y + pic.h / 2, f.scale);
     focus_glow(pic, rad(10), &f);
     item_card_pic_url(it->thumb, (int)lroundf(pic.w), (int)lroundf(pic.h), url, sizeof url);   /* #493 */
-    picture(url, pic, rad(10), 0, group);
+    picture(url, pic, rad(10), 0, group, it->login, display_name(it));
     if (stream && !(o && o->hide_badge)) live_badge(pic.x + dp(6), pic.y + dp(6));
     else if (!stream && o && o->show_rank && it->rank > 0) rank_badge(it->rank, pic.x + dp(6), pic.y + dp(6), 0);
     pills(a, b, pic, pct);
@@ -249,7 +287,8 @@ static void wide_card(FocusId id, const Item *it, const CardOpts *o, float x, fl
     focus_ring(pic, rad(10), &f);
     gfx_pop_scale();
 
-    if (o && o->show_info) info_row(it, x, y + hc, w, group);
+    if (o && o->show_info && o->own_channel && !stream) info_row_own(it, x, y + hc, w);
+    else if (o && o->show_info) info_row(it, x, y + hc, w, group);
 }
 
 static void channel_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int focused, int pressed)
@@ -258,7 +297,7 @@ static void channel_card(FocusId id, const Item *it, const CardOpts *o, float x,
     FocusLook f = focus_fx(id, FX_CARD, focused, pressed);
     gfx_push_scale(cx, cy, f.scale);
     focus_glow(rectf(x, y, d, d), r, &f);
-    picture(it->avatar[0] ? it->avatar : it->thumb, rectf(x, y, d, d), 0, 1, o ? o->img_group : 0);
+    picture(it->avatar[0] ? it->avatar : it->thumb, rectf(x, y, d, d), 0, 1, o ? o->img_group : 0, it->login, NULL);
     focus_ring_circle(cx, cy, r, &f);
     gfx_pop_scale();
     if (!o || !o->show_info) return;
@@ -277,7 +316,8 @@ static void game_card(FocusId id, const Item *it, const CardOpts *o, float x, fl
     gfx_push_scale(pic.x + pic.w / 2, pic.y + pic.h / 2, f.scale);
     focus_glow(pic, rad(10), &f);
     item_pic_url(it->box_art[0] ? it->box_art : it->thumb, 272, 380, url, sizeof url);   /* Movie.setBoxArtUrl */
-    picture(url, pic, rad(10), 0, o ? o->img_group : 0);
+    const char *game = it->name[0] ? it->name : it->game;
+    picture(url, pic, rad(10), 0, o ? o->img_group : 0, game, o && o->game_info ? NULL : game);
     focus_ring(pic, rad(10), &f);
     gfx_pop_scale();
     if (o && o->game_info) {          /* the browse page: name and viewers like Twitch's directory */
@@ -341,15 +381,21 @@ void w_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int
 {
     if (focused && it) { focus_it = *it; focus_frame = app_perf()->frames; if (!focus_frame) focus_frame = 1; }
     if (!it) return;
-    if (!card_dimmed(it, o)) {
+    img_lead(focused);               /* its pictures load before the rest of the row */
+    /* a dimmed card lights up to full opacity with its focus (focus amount t, idempotent within the frame): the
+       focus look at 0.4 was hardly visible on a seen clip (H9) */
+    float alpha = card_dimmed(it, o) ? DIM_ALPHA + (1.0f - DIM_ALPHA) * focus_fx(id, FX_CARD, focused, pressed).t : 1.0f;
+    if (alpha >= 0.999f) {
         card_draw_body(id, it, o, x, y, focused, pressed);
+        img_lead(0);
         return;
     }
     int layered = gfx_layer_begin(card_bounds(it, o, x, y, card_grown(id, focused, pressed)));
-    if (!layered) gfx_push_alpha(DIM_ALPHA);
+    if (!layered) gfx_push_alpha(alpha);
     card_draw_body(id, it, o, x, y, focused, pressed);
     if (!layered) gfx_pop_alpha();
-    gfx_layer_end(DIM_ALPHA, 1.0f);
+    gfx_layer_end(alpha, 1.0f);
+    img_lead(0);
 }
 
 /* Rank numbers.

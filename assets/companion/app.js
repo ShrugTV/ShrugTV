@@ -1505,6 +1505,33 @@ const levelOf = l => (l === 'F' || l === 'A') ? 'E' : l === 'V' ? 'D' : l;
 
 function logStart() {
   logPoll();
+  crashLoad();
+}
+
+// Own text (the i18n files stay byte-identical to the Android app's, tests/test_httpd.c), like AGO above
+const CRASH_TITLE = {
+  en: 'Crash and freeze reports', de: 'Absturz- und Hänger-Berichte', es: 'Informes de cierres y bloqueos',
+  fr: 'Rapports de plantage et de blocage', pt: 'Relatórios de falhas e travamentos', it: 'Rapporti di arresti e blocchi',
+  pl: 'Raporty awarii i zawieszeń', tr: 'Çökme ve donma raporları', ru: 'Отчёты о сбоях и зависаниях',
+  ja: 'クラッシュとフリーズのレポート', ko: '충돌 및 멈춤 보고서', zh: '崩溃和卡死报告'
+};
+
+/** The crash and freeze records of the TV (GET /api/crash): shown above the log when there are
+ *  any, opened when the last run ended with one. */
+async function crashLoad() {
+  try {
+    const r = await fetch('/api/crash', { credentials: 'same-origin' });
+    if (!r.ok) return;
+    const d = await r.json();
+    const box = $('crash-box');
+    box.hidden = !d.text;
+    if (!d.text) return;
+    $('crash-title').textContent = CRASH_TITLE[LANG] || CRASH_TITLE.en;
+    $('crash-text').textContent = d.text.trim();
+    const times = [...d.text.matchAll(/^Time: (\S+)/gm)];
+    $('crash-when').textContent = times.length ? times[times.length - 1][1] : '';
+    if (d.last_run === 1 || d.last_run === 2) box.open = true;
+  } catch (e) { /* offline: the banner says so */ }
 }
 
 function logStop() {
@@ -1767,8 +1794,7 @@ function logText() {
   return [shown.length, scrub(head + '\n' + body + '\n')];
 }
 
-$('log-copy').addEventListener('click', async () => {
-  const [n, text] = logText();
+async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
   } catch (e) {
@@ -1780,7 +1806,18 @@ $('log-copy').addEventListener('click', async () => {
     document.execCommand('copy');
     ta.remove();
   }
+}
+
+$('log-copy').addEventListener('click', async () => {
+  const [n, text] = logText();
+  await copyText(text);
   $('log-status').textContent = L.logCopied(n);
+});
+
+$('crash-copy').addEventListener('click', async () => {
+  const text = $('crash-text').textContent;
+  await copyText(text);
+  $('log-status').textContent = L.logCopied(text.split('\n').length);
 });
 
 $('log-export').addEventListener('click', () => {

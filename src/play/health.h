@@ -48,4 +48,27 @@ long retry_next(Retry *r);
 /* Puts the pipeline into MEDIA_ERROR with that text (the watch gave up, the retries are used up). */
 void media_force_error(const char *why);
 
+/* ---- keeping the live edge after a stall ----
+ * The offset behind the live edge is noted once a second while the picture plays; its lowest value since the start
+ * is where this item normally plays. A stall that pushed it from near there to behind_ms or more past it brings the
+ * picture back to the edge. A picture that was already further behind before the stall (rewound, paused on purpose
+ * with the recording found) stays where it is: the user wanted it there. -1 = unknown. */
+typedef struct { long base, last; } EdgeKeep;
+void edge_keep_reset(EdgeKeep *k);
+void edge_keep_note(EdgeKeep *k, long off);             /* it plays, no stall: the offset now (-1 is ignored) */
+int  edge_keep_after_stall(const EdgeKeep *k, long off, long behind_ms);   /* 1 = back to the edge */
+
+/* ---- lowering the quality after repeated stalls ----
+ * A stall of at least QWATCH_MIN_STALL_MS counts (shorter ones are often a single buffering message of the TV that
+ * nobody saw); the second within QWATCH_WINDOW_MS asks for one step down. After QWATCH_CALM_MS without a counted stall
+ * since the last stall or step, one step back up is due while a step down is in effect. */
+#define QWATCH_MIN_STALL_MS 1500LL
+#define QWATCH_WINDOW_MS    60000LL
+#define QWATCH_CALM_MS      600000LL
+typedef struct { long long last_stall, calm_since; int steps; } QualityWatch;
+void qwatch_reset(QualityWatch *q);
+int  qwatch_stall(QualityWatch *q, long long now);       /* a counted stall ended or was reloaded; 1 = lower now */
+void qwatch_stepped(QualityWatch *q, long long now, int dir);   /* the step was made: -1 down, 1 up */
+int  qwatch_raise_due(const QualityWatch *q, long long now, long long calm_ms);   /* calm_ms: QWATCH_CALM_MS */
+
 #endif

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_player.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="player_mini_ask">¿Seguir viendo en el minirreproductor?</string>
+    <string name="player_mini_ask_keys">OK: minirreproductor · ATRÁS: salir</string>
+    <string name="player_mini_full">Pantalla completa</string>
+    <string name="player_mini_close">Cerrar</string>
+    <string name="colorkey_favorite_added">Añadido a favoritos</string>
+    <string name="colorkey_favorite_removed">Quitado de favoritos</string>
+</resources>

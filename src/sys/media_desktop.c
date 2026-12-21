@@ -12,6 +12,7 @@
  *   stops (the stall watch's FROZEN case; an addition to the four of media.h, cr_P18.md 1).
  */
 #include "media.h"
+#include "log.h"
 #include "app.h"
 #include "clock.h"
 #include "health.h"
@@ -173,6 +174,7 @@ static void reset_clock(void)
 
 void media_prepare(const char *master_url, char *out, int n, int ahead, int slot)
 {
+    LOG_MEDIA_CALL(ahead ? "prepare ahead" : "prepare", master_url, slot, -1);
     (void)ahead;
     (void)slot;
     snprintf(out, (size_t)n, "%s", master_url);
@@ -205,11 +207,12 @@ static void load(const char *url, int at, long start_ms)
     SDL_DetachThread(SDL_CreateThread(check, "hls-check", job));
 }
 
-void media_play(const char *hls_url) { load(hls_url, 0, 0); }
-void media_play_at(const char *hls_url, long start_ms) { load(hls_url, 1, start_ms); }
+void media_play(const char *hls_url) { LOG_MEDIA_CALL("play", hls_url, -1, -1); load(hls_url, 0, 0); }
+void media_play_at(const char *hls_url, long start_ms) { LOG_MEDIA_CALL("play at", hls_url, -1, start_ms); load(hls_url, 1, start_ms); }
 
 void media_stop(void)
 {
+    LOG_MEDIA_CALL("stop", NULL, -1, -1);
     SDL_AtomicIncRef(&generation);
     state = MEDIA_IDLE;
     user_paused = 0;
@@ -254,7 +257,7 @@ void media_pump(void)
     }
 }
 
-void media_release(int slot) { (void)slot; }
+void media_release(int slot) { LOG_MEDIA_CALL("release", NULL, slot, -1); (void)slot; }
 void media_set_quality(int max_height) { quality_set_current(max_height); }
 int media_state(void) { return state; }
 const char *media_error(void) { return info; }
@@ -278,6 +281,7 @@ void media_force_error(const char *why)
 
 void media_pause(void)
 {
+    LOG_MEDIA_CALL("pause", NULL, -1, -1);
     user_paused = 1;
     if (state == MEDIA_PLAYING) {
         rebase();
@@ -287,6 +291,7 @@ void media_pause(void)
 
 void media_resume(void)
 {
+    LOG_MEDIA_CALL("resume", NULL, -1, -1);
     user_paused = 0;
     if (state == MEDIA_PAUSED) {
         clock_base = now_ms();
@@ -296,6 +301,7 @@ void media_resume(void)
 
 void media_seek(long ms)
 {
+    LOG_MEDIA_CALL("seek", NULL, -1, ms);
     if (state == MEDIA_IDLE || state == MEDIA_ERROR) return;
     rebase();
     long lo = 0, hi = live ? live_edge() : duration > 0 ? duration : ms;
@@ -343,7 +349,7 @@ int media_stats(char *out, int n)
     return k < 0 ? 0 : k >= n ? n - 1 : k;
 }
 
-void media_set_window(Rectf r) { window = r; }
+void media_set_window(Rectf r) { LOG_MEDIA_WINDOW(r); window = r; }
 void media_set_volume(int pct) { volume = pct < 0 ? 0 : pct > 100 ? 100 : pct; }
 int  media_volume(void) { return volume; }
 void media_keep_last_frame(int on) { keep_last = on != 0; }
@@ -388,15 +394,16 @@ static Uint32 play2_at;
 
 void media_set_muted(int on) { (void)on; }
 int  media_has_picture(void) { return 0; }
-void media_stop_but(int slot) { (void)slot; media_stop(); }
+void media_stop_but(int slot) { LOG_MEDIA_CALL("stop but", NULL, slot, -1); (void)slot; media_stop(); }
 int  media2_supported(void) { return 1; }
 void media2_play(const char *hls_url, Rectf r, int volume_pct)
 {
+    LOG_MEDIA_CALL("second play", hls_url, -1, volume_pct);
     (void)hls_url; (void)r; (void)volume_pct;
     state2 = MEDIA_LOADING;
     play2_at = now_ms();
 }
-void media2_stop(void) { state2 = MEDIA_IDLE; }
+void media2_stop(void) { LOG_MEDIA_CALL("second stop", NULL, -1, -1); state2 = MEDIA_IDLE; }
 int  media2_state(void)
 {
     if (state2 == MEDIA_LOADING && now_ms() - play2_at > 300) state2 = MEDIA_PLAYING;

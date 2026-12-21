@@ -3,7 +3,8 @@
 step of tools/install.py (P00a), stdlib only, no TV:
 python tools/test_crash_resolve.py
 Synthetic ELF files stand in for the binary and a TV library; the crash texts follow src/services/crash.c (the
-2026-12-09 file of 0.6.0 without Build/Registers/Maps, and the current format)."""
+2026-12-09 file of 0.6.0 without Build/Registers/Maps, the format of and the records of
+: several per file, Scan lines, freezes, Android "?" frames, Windows modules)."""
 import os
 import struct
 import sys
@@ -258,6 +259,113 @@ class CrashFile(unittest.TestCase):
         shifted = cr.SymMap.parse('# x type=DYN loads=0:0:1000,15ee50:17ee50:1000\n0017ee50 40 f\n')
         c = cr.parse_crash(text.replace('55500000-55501000 r-xp 00000000', '55500000-55501000 r-xp 0015ee50'))
         self.assertEqual(cr.Resolver(c, shifted).binary_addr(None, 0x55500010), 0x17ee60)
+
+
+FREEZE = """Time: 2026-12-21T01:00:00Z
+Version: 0.6.0
+Build: 48177b816f
+Device: LG webOS TV
+Thread: main (shrugtv, tid 812)
+
+Freeze: main thread busy for 5012 ms
+Registers: r0=0x00000000 sp=0xbeff0000 lr=0x00010185 pc=0xf6e00160 cpsr=0x60000030
+Scan: 0x00010125 0x000101a1 0x00010001
+
+Maps:
+00010000-00011000 r-xp 00000000 b3:16 1234       /media/developer/apps/usr/palm/applications/x/shrugtv
+f6e00000-f6e01000 r-xp 00000000 b3:02 555        /usr/lib/libcurl.so.4.8.0
+Freeze ended after 7300 ms
+"""
+
+ANDROID = """Time: 2026-12-21T02:00:00Z
+Version: 0.6.0
+Build: abc
+Device: Android TV
+Thread: worker (img, tid 4711)
+
+Signal 11 (SIGSEGV)
+Fault address: 0x00000000
+Registers: r0=0x00000000 sp=0xbeff0000 lr=0xc0001131 pc=0xc0001100 cpsr=0x60000030
+?[0xc0001131]
+Scan: 0xc0001131
+
+Maps:
+c0000000-c0002000 r-xp 00000000 fd:00 99         /data/app/com.shrug.shrugtv.c/lib/arm/libmain.so
+"""
+
+WINDOWS = """Time: 2026-12-21T03:00:00Z
+Version: 1.0.0
+Build: w
+Device: Windows PC
+Thread: main (tid 9000)
+
+Exception 0xc0000005 (ACCESS_VIOLATION)
+Fault address: 0x00000000 (write)
+Registers: rax=0x00000000 rsp=0x0000ba39ffeeb8 rip=0x7ff636b631e5
+shrugtv.exe(+0x000b31e5) [0x7ff636b631e5]
+Scan: 0x7ff636b631e5
+
+Maps:
+7ff636ab0000-7ff6371d5000 r-xp 00000000 00:00 0 shrugtv.exe
+"""
+
+
+class Records(unittest.TestCase):
+    """: the file collects records; freezes, scans, Android and Windows."""
+
+    def test_split_and_newest(self):
+        text = '\n' + NEW + '\n' + FREEZE
+        recs = cr.split_records(text)
+        self.assertEqual(len(recs), 2)
+        self.assertTrue(recs[0].startswith('Time: 2026-12-10'))
+        c = cr.parse_crash(text)                    # the newest record
+        self.assertEqual(c['signal'], 'Freeze: main thread busy for 5012 ms')
+        self.assertEqual(c['scan'], [0x10125, 0x101a1, 0x10001])
+        self.assertEqual(c['ended'], 'Freeze ended after 7300 ms')
+        self.assertEqual(c['head']['Thread'], 'main (shrugtv, tid 812)')
+        self.assertEqual(len(cr.split_records(OLD)), 1)
+        self.assertEqual(cr.split_records(''), [])
+
+    def test_freeze_scan_names_candidates(self):
+        smap = cr.SymMap.parse(cr.map_text(cr.Elf(make_elf(BIN_FUNCS)), '0.6.0', '48177b816f', '-'))
+        out = cr.Resolver(cr.parse_crash(FREEZE), smap).report()
+        self.assertIn('Scan (stack words into the app\'s code: candidates', out)
+        self.assertIn('0x00010125 -> shrugtv on_signal+0x4', out)       # Thumb bit cleared, looked up at -1
+        self.assertIn('0x000101a1 -> shrugtv perform+0x20', out)
+        self.assertIn('Freeze ended after 7300 ms (the app came back)', out)
+
+    def test_android_bare_frame_through_maps(self):
+        with tempfile.TemporaryDirectory() as t:
+            with open(os.path.join(t, 'libmain.so'), 'wb') as f:
+                f.write(make_elf([('on_click', 0x1101, 0x40)], e_type=3, vaddr=0, dynamic=True))
+            out = cr.Resolver(cr.parse_crash(ANDROID), None, cr.dir_lib_loader(t)).report()
+        self.assertIn('-> libmain.so(+0x1130) on_click+0x30 (nearest export)', out)
+        self.assertIn('0xc0001131 -> libmain.so(+0x1130) on_click+0x30', out)
+
+    def test_windows_modules(self):
+        out = cr.Resolver(cr.parse_crash(WINDOWS)).report()
+        self.assertIn('Exception 0xc0000005 (ACCESS_VIOLATION)', out)
+        self.assertIn('Fault address 0x00000000 (NULL pointer + 0x0) (write)', out)
+        self.assertIn('-> shrugtv.exe(+0xb31e5) (PE module', out)
+        self.assertIn('rip 0x7ff636b631e5 -> shrugtv.exe(+0xb31e5) (PE module', out)
+        self.assertIn('0x7ff636b631e5 -> shrugtv.exe(+0xb31e5)', out)        # no Thumb bit on x86-64
+
+    def test_main_all(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, 'last_crash.txt')
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write(NEW + '\n' + WINDOWS)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                cr.main([p, '--all'])
+            self.assertIn('== record 2 of 2', buf.getvalue())
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                cr.main([p])
+            self.assertNotIn('== record', buf.getvalue())
+            self.assertIn('ACCESS_VIOLATION', buf.getvalue())
 
 
 def make_ipk(t, binary, app_id=cr.APP_ID):

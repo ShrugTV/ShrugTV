@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_player.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="player_mini_ask">Mini oynatıcıda izlemeye devam edilsin mi?</string>
+    <string name="player_mini_ask_keys">OK: mini oynatıcı · GERİ: çık</string>
+    <string name="player_mini_full">Tam ekran</string>
+    <string name="player_mini_close">Kapat</string>
+    <string name="colorkey_favorite_added">Favorilere eklendi</string>
+    <string name="colorkey_favorite_removed">Favorilerden kaldırıldı</string>
+</resources>

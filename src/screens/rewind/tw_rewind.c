@@ -4,6 +4,7 @@
  */
 #include "rw_int.h"
 
+#include "account.h"
 #include "sj.h"
 #include "tapi.h"
 
@@ -28,6 +29,9 @@ static int login_ok(const char *s)
 int twr_live_archive(const char *user_id, const char *login, RwArchive *out)
 {
     memset(out, 0, sizeof *out);
+    /* Helix streams and videos need the user token: signed out live rewind finds nothing, without asking
+     * (before, both answered 401 once a minute) */
+    if (!acc_signed_in()) return -1;
     TapiOpts o;
     memset(&o, 0, sizeof o);
     o.prio = NETP_BACKGROUND;

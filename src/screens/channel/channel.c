@@ -23,8 +23,11 @@
  * re-reads the follow state; a change invalidates the followed-channels cache and emits EV_FOLLOW. Favourite: toggles
  * at once (store.h). Cards: OK opens (VOD/clip player, the page stays), long OK / Menu the context menu. Back closes.
  * Scrolling: TV bring-into-view, the focused element at 0.3 of the screen.
+ * Home's icon rail stays on the page (siderail.h,; nothing marked): Left from the first button or
+ * the first card of a row enters it, Right comes back; the muted preview stops while it has the focus.
  */
 #include "account.h"
+#include "accent.h"
 #include "anim.h"
 #include "app.h"
 #include "backdrop.h"
@@ -44,6 +47,7 @@
 #include "reg.h"
 #include "scr.h"
 #include "scroll.h"
+#include "siderail.h"
 #include "store.h"
 #include "strings_ids.h"
 #include "tapi.h"
@@ -92,6 +96,8 @@ typedef struct {
     int col[ROWS];
     Scroller vert;
     CardOpts opts;
+    SideRail rail;                /* home's icon rail; no item of its own is marked */
+    NetMark net;                  /* the network when the last row load started (EV_NET 1 retries) */
 } Ch;
 
 typedef struct {
@@ -198,7 +204,7 @@ static ButtonSpec button_spec(const Ch *c, int b)
     switch (b) {
     case B_WATCH:
         bs.kind = BTN_PRIMARY;
-        bs.icon = IC_home_play;
+        bs.icon = c->live ? IC_home_play : IC_NONE;   /* "Open channel" plays nothing: no triangle (#644) */
         bs.bold = 1;
         bs.label = tr(c->live ? S_channel_watch_live : S_channel_open);
         break;
@@ -219,7 +225,7 @@ static float button_x(const Ch *c, int b)
     for (int i = 0; i < b; i++) {
         if (!button_shown(i)) continue;
         ButtonSpec bs = button_spec(c, i);
-        x += w_button_width(&bs) + dp(10);
+        x += w_button_width(&bs) + dp(14);   /* a lit button grows 5 % a side (buttons B) */
     }
     return x;
 }
@@ -306,7 +312,7 @@ static void scroll_to_focus(Ch *c, int animate)
 
 static void dwell(Ch *c)
 {
-    if (c->area == FA_BUTTONS && c->btn == B_WATCH && c->live) ps_dwell(&c->stream);
+    if (c->area == FA_BUTTONS && c->btn == B_WATCH && c->live && !c->rail.on) ps_dwell(&c->stream);
     else ps_dwell_clear();
 }
 
@@ -343,7 +349,7 @@ static const char *backdrop_thumb(const Ch *c, int *src)
 static void backdrop_req(const Screen *s, ImgReq *rq)
 {
     memset(rq, 0, sizeof *rq);
-    rq->w = (int)BACKDROP_W;          /* the hero's size and URL: the same cache entry as its picture */
+    rq->w = (int)SCREEN_W;            /* the hero's size and URL: the same cache entry as its picture */
     rq->h = (int)BACKDROP_H;
     rq->crossfade_ms = anim_enabled() ? 250 : 1;
     rq->group = s->gen;
@@ -353,7 +359,7 @@ static void backdrop_req(const Screen *s, ImgReq *rq)
 /* the muted live preview: the Watch row has the focus, the header is at the top, no mini player */
 static const Item *preview_item(const Ch *c)
 {
-    if (!c->live || c->area != FA_BUTTONS || ps_mini_on()) return NULL;
+    if (!c->live || c->area != FA_BUTTONS || c->rail.on || ps_mini_on()) return NULL;
     return &c->stream;
 }
 
@@ -611,7 +617,23 @@ static void more(Screen *s, int r)
     j->seq = z->seq;
     snprintf(j->cursor, sizeof j->cursor, "%s", z->videos.cursor);
     z->loading = 1;
+    w_net_mark(&c->net);
     submit(s, j);
+}
+
+/* "Try again" (OK, or the network's return): every row from its first page */
+static void retry_rows(Screen *s)
+{
+    Ch *c = s->st;
+    for (int r = 0; r < ROWS; r++) {
+        c->rows[r].has_cursor = 1;
+        c->rows[r].videos.cursor[0] = 0;
+        c->rows[r].done = 0;
+        c->rows[r].seq++;
+        c->rows[r].loading = 0;
+        more(s, r);
+    }
+    app_dirty();
 }
 
 static void load_follow(Screen *s, int before)
@@ -651,6 +673,7 @@ static void ch_enter(Screen *s, const void *arg)
     c->opts.w_dp = 160;
     c->opts.show_info = 1;
     c->opts.show_progress = 1;
+    c->opts.own_channel = 1;   /* title and age instead of this channel's avatar and name on every card (H21) */
     c->opts.dim = c->vod_mode == VS_DIM;
     c->opts.img_group = s->gen;
     c->area = FA_BUTTONS;
@@ -683,6 +706,7 @@ static void ch_enter(Screen *s, const void *arg)
         submit(s, lj);
     }
     load_follow(s, -2);               /* before the rows: the focused button row shows Follow/Unfollow, one short request */
+    w_net_mark(&c->net);              /* a prefetch on its way counts as this load */
     for (int r = 0; r < ROWS; r++) {
         if (c->rows[r].done) continue;
         if (e && (e->asked & (1u << r))) c->rows[r].loading = 1;   /* pf_done fills it */
@@ -799,10 +823,19 @@ static int ch_key(Screen *s, const KeyEv *k)
         return 1;
     }
     int ok_click = (k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK;
+    if (c->rail.on) {
+        int r = rail_key(&c->rail, k, -1);
+        if (r == RAIL_KEY_CLICK) { rail_go(c->rail.sel, NAV_CHANNEL, acc_signed_in()); return 1; }
+        if (r == RAIL_KEY_RIGHT) { c->rail.on = 0; dwell(c); app_dirty(); }
+        return 1;
+    }
     if (c->area == FA_BUTTONS) {
         if (!button_shown(c->btn)) c->btn = B_WATCH;
         if (arrow(k) && k->code == K_LEFT) {
-            for (int b = c->btn - 1; b >= 0; b--) if (button_shown(b)) { c->btn = b; break; }
+            int b = c->btn - 1;
+            while (b >= 0 && !button_shown(b)) b--;
+            if (b >= 0) c->btn = b;
+            else { rail_focus(&c->rail, -1); dwell(c); return 1; }   /* the left edge: the rail */
         } else if (arrow(k) && k->code == K_RIGHT) {
             for (int b = c->btn + 1; b < B__N; b++) if (button_shown(b)) { c->btn = b; break; }
         } else if (arrow(k) && k->code == K_DOWN) {
@@ -836,18 +869,9 @@ static int ch_key(Screen *s, const KeyEv *k)
         return 1;
     }
     if (c->area == FA_RETRY) {
+        if (arrow(k) && k->code == K_LEFT) { rail_focus(&c->rail, -1); return 1; }
         if (arrow(k) && k->code == K_UP) { c->area = FA_BUTTONS; scroll_to_focus(c, 1); dwell(c); app_dirty(); }
-        else if (ok_click) {
-            for (int r = 0; r < ROWS; r++) {
-                c->rows[r].has_cursor = 1;
-                c->rows[r].videos.cursor[0] = 0;
-                c->rows[r].done = 0;
-                c->rows[r].seq++;
-                c->rows[r].loading = 0;
-                more(s, r);
-            }
-            app_dirty();
-        }
+        else if (ok_click) retry_rows(s);
         return 1;
     }
     /* a row */
@@ -866,7 +890,7 @@ static int ch_key(Screen *s, const KeyEv *k)
     }
     if (!arrow(k)) return 1;
     int *col = &c->col[c->row];
-    if (k->code == K_LEFT) { if (*col > 0) (*col)--; else return 1; }
+    if (k->code == K_LEFT) { if (*col > 0) (*col)--; else { rail_focus(&c->rail, -1); return 1; } }
     else if (k->code == K_RIGHT) { if (*col < z->shown.n - 1) (*col)++; else return 1; }
     else if (k->code == K_DOWN) { int r = first_row(c, c->row + 1, 1); if (r < 0) return 1; c->row = r; }
     else if (k->code == K_UP) {
@@ -910,7 +934,8 @@ static int ch_tick(Screen *s, Uint32 now)
     int redraw = backdrop_bake();      /* once per skin, shared with the hero; draw() never rasterises */
     /* the whole 16:9 picture across the width, its middle 680 px show (the hero's window), moved with the header */
     preview_want(s->gen, preview_item(c),
-                 rectf(0, (BACKDROP_H - SCREEN_H) / 2 - scroller_offset(&c->vert), SCREEN_W, SCREEN_H), 1);
+                 rectf(0, (BACKDROP_H - SCREEN_W * 9 / 16) / 2 - scroller_offset(&c->vert), SCREEN_W,
+                       SCREEN_W * 9 / 16), 1);
     /* paging: a card within the last 4 of a row on screen (composed), the row has a cursor */
     float off = c->vert.s.x;
     for (int r = 0; r < ROWS; r++) {
@@ -938,6 +963,7 @@ static void ch_draw(Screen *s)
     head_geo(c, &g);
     float top = PAD_T - off;
     int pressed = keys_down(K_OK);
+    accent_follow(s->gen, c->ch.login);   /* stream accent: buttons and their focus frame */
 
     /* backdrop: nothing until the picture is there, then it fades in with its gradient (the gradient over the plain
      * page colour alone would show nothing on a solid background and darken a gradient one) */
@@ -946,7 +972,7 @@ static void ch_draw(Screen *s)
 #else
     if (BACKDROP_H - off > 0) {
 #endif
-        Rectf box = rectf(0, -off, BACKDROP_W, BACKDROP_H);
+        Rectf box = rectf(0, -off, SCREEN_W, BACKDROP_H);
         float live = preview_shown(s->gen);
         int src;
         const char *thumb = backdrop_thumb(c, &src);
@@ -961,6 +987,7 @@ static void ch_draw(Screen *s)
         int pic = url[0] && img_get(url, &rq).tex;
         if (live > 0) gfx_punch(box);
         if (pic && live < 1) img_draw(url, &rq, box, 0x00000000u, 1 - live);
+        if (pic) accent_learn(c->ch.login, url, &rq, 1);
         if (pic || live > 0) backdrop_gradient(0, -off);
 #ifdef SHRUG_DESKTOP
         td_metric("channel_backdrop", pic ? 1 : 0);
@@ -976,6 +1003,7 @@ static void ch_draw(Screen *s)
         rq.group = s->gen;
         rq.visible = 1;
         img_draw(c->ch.avatar, &rq, rectf(PAD_L, top + g.avatar_y, dp(96), dp(96)), T.c.placeholder, 1);
+        accent_learn(c->ch.login, c->ch.avatar, &rq, 0);
         float cx = PAD_L + dp(96) + dp(20);
         TextStyle ns = st_name(), ss = st_small();
         TextBox nb = { col_w(), 1, TXT_LEFT };
@@ -994,7 +1022,7 @@ static void ch_draw(Screen *s)
         TextBox three = { col_w(), 3, TXT_LEFT };
         if (t[0]) text_draw(t, &ss, &three, cx, top + g.text_y, T.c.textMuted);
 
-        int fb = c->area == FA_BUTTONS ? c->btn : -1;
+        int fb = c->area == FA_BUTTONS && !c->rail.on ? c->btn : -1;
         for (int pass = 0; pass < 2; pass++)
             for (int b = 0; b < B__N; b++) {
                 if (!button_shown(b) || (b == fb) != pass) continue;
@@ -1011,13 +1039,15 @@ static void ch_draw(Screen *s)
         if (y > SCREEN_H || y + dp(160) < 0) continue;
         CardRow cr;
         row_cardrow(c, r, &cr);
-        cr.pressed = c->area == FA_ROW && c->row == r && pressed;
-        w_cardrow(c, &cr, y, c->area == FA_ROW && c->row == r);
+        int on = c->area == FA_ROW && c->row == r && !c->rail.on;
+        cr.pressed = on && pressed;
+        w_cardrow(c, &cr, y, on);
     }
     int kind;
     if (note_kind(c, &kind))
         w_status_note(fid(c, 2, 0), (NoteKind)kind, tr(S_channel_no_videos), PAD_L, row_y(c, ROWS) - off,
-                      c->area == FA_RETRY);
+                      c->area == FA_RETRY && !c->rail.on);
+    rail_draw_st(&c->rail, &c->rail, -1);
     gfx_tag(NULL);
 }
 
@@ -1025,6 +1055,9 @@ static void ch_event(Screen *s, int ev, int a, void *data)
 {
     (void)data;
     if (ev == EV_IMAGE && (unsigned)a == s->gen) app_dirty();
+    int kind;
+    Ch *c = s->st;
+    if (w_net_retry(&c->net, s, ev, a, note_kind(c, &kind) && kind == NOTE_ERROR)) retry_rows(s);
 }
 
 static void ch_result(Screen *s, int code, const void *data)
@@ -1104,7 +1137,8 @@ int td_channel_is(const char *args)
     if (!s || td_args(args, av, 3, buf, sizeof buf) < 2) { td_fail("channel_is: no channel page / usage"); return 1; }
     Ch *c = s->st;
     if (!strcmp(av[0], "focus")) {
-        if (c->area == FA_BUTTONS) snprintf(got, sizeof got, "button:%d", c->btn);
+        if (c->rail.on) snprintf(got, sizeof got, "rail:%d", c->rail.sel);
+        else if (c->area == FA_BUTTONS) snprintf(got, sizeof got, "button:%d", c->btn);
         else if (c->area == FA_RETRY) snprintf(got, sizeof got, "retry");
         else snprintf(got, sizeof got, "row:%d:%d", c->row, c->col[c->row]);
     } else if (!strcmp(av[0], "live")) snprintf(got, sizeof got, "%d", c->live);

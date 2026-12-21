@@ -417,10 +417,12 @@
     <string-array name="display_player_bar_labels" translatable="false">
         <item>@string/settings_player_bar_labels_highlighted</item>
         <item>@string/settings_player_bar_labels_all</item>
+        <item>@string/settings_player_bar_labels_focus</item>
     </string-array>
     <string-array name="value_player_bar_labels" translatable="false">
         <item>highlighted</item>
         <item>all</item>
+        <item>focus</item>
     </string-array>
     <string-array name="display_player_end_of_stream" translatable="false">
         <item>@string/settings_player_end_countdown</item>

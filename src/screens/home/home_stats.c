@@ -15,6 +15,7 @@
 #include "text.h"
 #include "theme.h"
 #include "tr.h"
+#include "widgets.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -143,7 +144,7 @@ int home_stats_card_due(HomeStatsCard *c)
     return 1;
 }
 
-/* Column(padding top 28 dp / end 40 dp, clip r16, Panel, border 1 dp accent, padding 22 x 14 dp) */
+/* Column(padding top 28 dp / end 40 dp, clip r16, Panel, glass edge 1.5 dp, padding 22 x 14 dp) */
 void home_stats_card_draw(const HomeStatsCard *c)
 {
     if (!c->shown) return;
@@ -161,7 +162,8 @@ void home_stats_card_draw(const HomeStatsCard *c)
     float h = m1.h + (c->top[0] ? m2.h : 0) + dp(2) + m3.h;
     Rectf r = rectf(SCREEN_W - dp(40) - (w + dp(44)), dp(28), w + dp(44), h + dp(28));
     gfx_rrect(r, rad(16), ARGB(0xF0, T.c.surface));
-    gfx_rrect_stroke(r, rad(16), dp(1), T.c.accent);
+    /* the glass edge of buttons B instead of a 1 dp accent frame, which read as a focus ring (H18) */
+    gfx_rrect_stroke(r, rad(16), dp(1.5f), w_glass_edge(0));
     float x = r.x + dp(22), y = r.y + dp(14);
     text_draw(title, &t1, NULL, x, y, 0xFFFFFFFF);
     y += m1.h;

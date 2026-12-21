@@ -15,7 +15,9 @@
  *    back to live once that much played again (250 ms watch, paused and loading time not counted);
  *  - Live button (1) and Fast forward in the recording, chapter buttons (2, 3) and the Chapters overlay (4, P27's
  *    overlay through pv_ext.h) on live with a found recording and chapters;
- *  - the centre column: seek HUD and the archive switch note until the target's first picture.
+ *  - the centre column: seek HUD and the archive switch note until the target's first picture;
+ *  - pause on live: offered to the core only with a found recording; it goes on at the paused
+ *    point, inside the live window or in the recording (rw_plan_resume).
  * Keys come before P27's mode (order 30). In the recording P27 keeps its own keys (Left/Right seek, chapters, speed);
  * only Fast forward (back to live) and the focused timeline row are taken here. P27's seeks there ask our seek hook
  * first (pv_ext.h): forward into the recording's last 30 s goes back to live at once, as on Android
@@ -117,8 +119,8 @@ void rw_timeline(long *pos, long *dur)
     *dur = d > 0 ? d : 0;
 }
 
-/* the live window: what the pipeline reports, else Android's measured 30-odd seconds */
-static long window_position(void)
+/* the live window's length: what the pipeline reports, else Android's measured 30-odd seconds; 0 = none */
+static long window_length(void)
 {
     /* the TV's bridge stream has no window to seek in, though its position and offset are known (#475) */
     if (!media_live_seekable()) return 0;
@@ -126,7 +128,13 @@ static long window_position(void)
     long len = d > 0 && d < 600000 ? d : RW_LIVE_WINDOW_MS;
     /* no more than the pipeline holds behind its edge (a fresh start may have less than the full window) */
     if (p >= 0 && off >= 0 && p + off < len) len = p + off;
-    return rw_window_position(len, off);
+    return len;
+}
+
+static long window_position(void)
+{
+    long len = window_length();
+    return len > 0 ? rw_window_position(len, media_live_offset_ms()) : 0;
 }
 
 /* a seek inside the live window: relative to the pipeline's own position (seekTo(windowPosition + delta)) */
@@ -167,6 +175,7 @@ static int rewind_by(long delta_ms, long *target)
         long t = pos + p.delta_ms;
         *target = t < 0 ? 0 : t;
         rw.tl_pos = *target;
+        if (rw.pause_set) rw.pause_pos = *target;   /* a seek while paused: it goes on from there (#623) */
         return 1;
     }
     if (p.kind == RWP_INTO_ARCHIVE) {
@@ -357,6 +366,53 @@ static void on_ready(void)
         if (want >= 0 && p >= 0 && labs(p - want) > 2000) media_seek(want);
     }
     rw.tl_at = 0;   /* the timeline of the new item at once, not the one cached while switching */
+}
+
+/* ---- pause on live ----
+ * A live playlist holds some 30 s; after a longer pause the pipeline alone would jump to live or fail. So the core
+ * pauses a live stream only when this offers it (its recording found), notes the timeline point here, and asks here
+ * first when it goes on: inside the live window the pipeline plays on where it stands, further back the recording
+ * plays from the paused point (the same switch as a rewind). */
+
+int rw_pause_offered(void)
+{
+    return rw.open && rw.has_cur && rw.live && rw.found && !rw.in_archive && rw.sw == RWS_NONE;
+}
+
+static void live_paused(void)
+{
+    if (!rw_pause_offered()) { rw.pause_set = 0; return; }
+    long pos, dur;
+    rw_timeline(&pos, &dur);
+    rw.pause_set = 1;
+    rw.pause_pos = pos;
+    LOGI(TAG, "pause on live at %ld s of %ld s", pos / 1000, dur / 1000);
+}
+
+static int live_resume(void)
+{
+    if (!rw.pause_set) return 0;
+    rw.pause_set = 0;
+    if (!rw_pause_offered()) return 0;
+    long p, dur;
+    rw_live_timeline(wall_ms(), rw.arch.stream_start_ms, 0, &p, &dur);
+    long win = window_length();
+    RwPlan plan = rw_plan_resume(rw.pause_pos, dur, win);
+    LOGI(TAG, "resume: paused at %ld s, live edge %ld s, window %ld s: %s", rw.pause_pos / 1000, dur / 1000,
+         win / 1000, plan.kind == RWP_INTO_ARCHIVE ? "into the recording" : "in the live stream");
+    if (plan.kind == RWP_INTO_ARCHIVE) {
+        end_replay();
+        rw.n_resumes[1]++;
+        metric("rewind_resumes_archive", rw.n_resumes[1]);
+        rw_enter_archive(plan.target_ms);
+        return 1;
+    }
+    rw.n_resumes[0]++;
+    metric("rewind_resumes_live", rw.n_resumes[0]);
+    /* in the live stream: on the TV's bridge (no window, behind < 30 s) a pause longer than its ring lost the paused
+     * point, playstart goes on at the edge then; else it plays on where it stands */
+    if (!ps_resume_live()) media_resume();
+    return 1;
 }
 
 /* ---- instant replay (SeekController.replay) ---- */
@@ -557,13 +613,15 @@ static void reset_all(void)
     end_replay();
     if (rw.watcher) app_timer_cancel(rw.watcher);
     unsigned seq = rw.seq, ch_seq = rw.ch_seq;
-    int n = rw.n_lookups, ns = rw.n_switches;
+    int n = rw.n_lookups, ns = rw.n_switches, r0 = rw.n_resumes[0], r1 = rw.n_resumes[1];
     long a = rw.ms_to_archive, l = rw.ms_to_live;
     memset(&rw, 0, sizeof rw);
     rw.seq = seq + 1;
     rw.ch_seq = ch_seq + 1;
     rw.n_lookups = n;
     rw.n_switches = ns;
+    rw.n_resumes[0] = r0;
+    rw.n_resumes[1] = r1;
     rw.ms_to_archive = a;
     rw.ms_to_live = l;
     rw.seek_target = -1;
@@ -578,6 +636,7 @@ static void on_item(const Item *it)
     pv_chapters_hide();                            /* the live Chapters overlay belongs to the item it opened on */
     rw.cur = *it;
     rw.has_cur = 1;
+    rw.pause_set = 0;                              /* a paused point belongs to the item it was set on */
     rw.live = is_live_item(it);
     rw.in_archive = archive;
     rw.tl_at = 0;
@@ -722,7 +781,7 @@ static int bar_buttons(PlayerBarButton *out, int max, int *slot)
 {
     *slot = 3;
     if (!rw.open || max < 3) return 0;
-    if (rw.in_archive) { put(&out[0], IC_exo_icon_fastforward, S_player_btn_live, rw_jump_to_live); return 1; }
+    if (rw.in_archive) { put(&out[0], IC_ic_clip_live, S_player_btn_live, rw_jump_to_live); return 1; }
     if (!rw.live || !rw.found || !rw.nch) return 0;
     put(&out[0], IC_exo_icon_previous, S_player_btn_prev_category, b_prev_cat);
     put(&out[1], IC_exo_icon_next, S_player_btn_next_category, b_next_cat);
@@ -769,6 +828,9 @@ static const PlayerExt rewind_ext = {
     .bar_buttons = bar_buttons,
     .bar_row_height = row_height,
     .bar_row_draw = row_draw,
+    .pause_offered = rw_pause_offered,
+    .paused = live_paused,
+    .resume = live_resume,
 };
 static const PlayerExt replay_ext = { .name = "replay", .order = 55, .key = hl_back_key, .bar_buttons = bar_replay };
 

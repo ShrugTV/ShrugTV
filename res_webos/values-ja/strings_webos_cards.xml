@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_card_join">参加</string>
+    <string name="webos_card_stay">とどまる</string>
+    <string name="webos_card_lower">%1$sで再生</string>
+    <string name="webos_card_last_vod">最新の録画</string>
+    <string name="webos_card_leave">終了</string>
+    <string name="webos_card_switch">今すぐ切り替え</string>
+</resources>

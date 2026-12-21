@@ -5,6 +5,7 @@
  * before the app ends still reaches the disk.
  */
 #include "jobs.h"
+#include "crash.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -25,6 +26,7 @@ void io_quit(void);
 static void *io_thread(void *unused)
 {
     (void)unused;
+    crash_thread_enter();   /* */
     pthread_mutex_lock(&lock);
     for (;;) {
         while (!head && !stopping) pthread_cond_wait(&wake, &lock);

@@ -163,6 +163,9 @@ input:disabled,select:disabled,button:disabled{cursor:not-allowed}
 
 /* Log tab (like Glasshouse's Tools) */
 .log-about{margin:10px 0 6px}
+.crash-box{margin:6px 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px}
+.crash-box summary{cursor:pointer;font-weight:600}
+.crash-box pre{max-height:40vh;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all;margin:8px 0}
 .log-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,220px);gap:8px}
 .log-tools2{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px}
 .log-levels,.log-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}

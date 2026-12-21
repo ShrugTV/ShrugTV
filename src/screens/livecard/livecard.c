@@ -12,11 +12,11 @@
  * before the player's own keys (extensions come first), as PlayerScreen.kt checks the card before the overlay/Back
  * cascade. Android also checks a raid card and the end-of-stream suggestion before it; player.h exposes neither, so
  * those two do not block the gate here (cr_P31.md 1; the raid card has no source yet, cr_P26.md 7).
- * Look: top right, 24 dp from the top (CARD_TOP_DP) and 24 dp from the right edge of player_card_area() (left of the
- * chat when the chat is on the right); radius 16 dp, Panel #F017171C, 1 dp (2 px) border in the Live colour, padding
- * 18 x 12 dp; avatar 44 dp with corner 22 dp (only with an avatar URL) and a 12 dp gap; column at most 360 dp:
- * "%1$s is live" Bold 17 sp white, the game 14 sp glass(0.8) (only when set), the hint "OK: switch · Back: stay"
- * 13 sp glass(0.6) 2 dp below. Drawn after the chat (extensions draw after the mode).
+ * Look: a note of the player's stack (notestack.h, opened by pl_cards_stack_open before the
+ * extensions draw), the same glass box and padding (16 x 12 dp) as the raid card; avatar 44 dp round (only with an
+ * avatar URL) and a 12 dp gap; "%1$s is live" Bold 16 sp white, the game 13 sp at 0.8 (only when set); below them the
+ * raid card's glass pills "Switch now" (focused: OK) and "Stay" (Back). Left/Right move between the pills. The stack
+ * starts under the clock and the info corner, so the sign of P32 no longer moves the card down.
  */
 #include "livecard.h"
 
@@ -33,13 +33,15 @@
 #include "theme.h"
 #include "tr.h"
 #include "log.h"
+#include "notestack.h"
+#include "widgets.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define PANEL_FILL 0xF017171Cu        /* TvColors.Panel: the player keeps the dark default on light skins */
-#define CARD_TOP_DP 24
+#define PAD_H dp(16)                  /* the padding of every note of the stack (pl_cards.c NOTE_PAD_H/V) */
+#define PAD_V dp(12)
 
 static struct {
     int up;
@@ -47,9 +49,25 @@ static struct {
     Uint32 until;                     /* app_now() when it hides */
     long long last_ms;                /* liveCardShownAt (0 = none in this player) */
     int shown_total;                  /* testdrive */
+    int sel;                          /* the focused pill: 0 "Switch now" (OK by default), 1 "Stay" */
+    Uint32 shown_at;                  /* app_now() when it came: the stack's fade-in */
 } lc;
 
 static Argb white_a(float a) { return argb_fade(0xFFFFFFFF, a); }
+
+/* the shared glass pill of the raid card (pl_cards.c pill_spec, widgets.c BTN_GLASS) */
+static void pill(ButtonSpec *b, const char *label)
+{
+    memset(b, 0, sizeof *b);
+    b->label = label;
+    b->icon = IC_NONE;
+    b->kind = BTN_GLASS;
+    b->sp = 14;
+    b->bold = 1;
+    b->pad_h_dp = 18;
+    b->pad_v_dp = 6;
+    b->min_h_dp = 32;
+}
 
 static void dismiss(void)
 {
@@ -76,6 +94,8 @@ int livecard_offer(const Item *it)
     lc.it = *it;
     lc.up = 1;
     lc.until = app_now() + LIVECARD_SHOW_MS;
+    lc.sel = 0;
+    lc.shown_at = app_now();
     lc.shown_total++;
     app_dirty();
     app_dirty_at(lc.until);
@@ -88,8 +108,17 @@ static int lc_key(const KeyEv *k)
     if (k->code == K_OK || k->code == K_ENTER) {
         if (k->act != KA_DOWN) return 0;
         Item it = lc.it;
+        int stay = lc.sel == 1;
         dismiss();
-        player_switch(&it, NULL, 0, -1);
+        if (!stay) player_switch(&it, NULL, 0, -1);   /* OK on "Stay" (picked with Right or the pointer): as Back */
+        return 1;
+    }
+    /* Left/Right between the two pills; past the first or last one the key is the picture's (zap, seek) */
+    if ((k->code == K_LEFT || k->code == K_RIGHT) && (k->act == KA_DOWN || k->act == KA_REPEAT)) {
+        int to = lc.sel + (k->code == K_RIGHT ? 1 : -1);
+        if (to < 0 || to > 1) return 0;
+        lc.sel = to;
+        app_dirty();
         return 1;
     }
     if (k->code == K_BACK && k->act == KA_DOWN) {
@@ -121,44 +150,57 @@ static void lc_draw(void)
     const Item *m = &lc.it;
     char title[300];
     TRF(title, sizeof title, S_player_live_card_title, TA_S(m->name[0] ? m->name : m->login));
-    TextStyle ts = text_style(17, FW_BOLD), gs = text_style(14, FW_REGULAR), hs = text_style(13, FW_REGULAR);
-    TextBox one = { dp(360), 1, TXT_LEFT };
-    const char *hint = tr(S_player_live_card_hint);
+    TextStyle ts = text_style(16, FW_BOLD), gs = text_style(13, FW_REGULAR);
+    int avatar = m->avatar[0] != 0;
+    float av = avatar ? dp(44) : 0, gap = avatar ? dp(12) : 0;
+    TextBox one = { NS_MAX_W - 2 * PAD_H - av - gap, 1, TXT_LEFT };
     int game = m->game[0] != 0;
     TextMetrics mt = text_measure(title, &ts, &one);
     TextMetrics mg = game ? text_measure(m->game, &gs, &one) : (TextMetrics){ 0 };
-    TextMetrics mh = text_measure(hint, &hs, &one);
-    float colw = mt.w;
-    if (mg.w > colw) colw = mg.w;
-    if (mh.w > colw) colw = mh.w;
-    if (colw > dp(360)) colw = dp(360);
-    float colh = mt.h + mg.h + dp(2) + mh.h;
-    int avatar = m->avatar[0] != 0;
-    float av = avatar ? dp(44) : 0, gap = avatar ? dp(12) : 0;
-    float inner = colh > av ? colh : av;
-    float w = dp(18) + av + gap + colw + dp(18), h = dp(12) + inner + dp(12);
-    Rectf area = player_card_area();
-    float x = area.x + area.w - dp(24) - w, y = dp(CARD_TOP_DP);
-    gfx_rrect(rectf(x, y, w, h), rad(16), PANEL_FILL);
-    gfx_rrect_stroke(rectf(x, y, w, h), rad(16), dp(1), TV.c.live);
-    float cx = x + dp(18);
+    ButtonSpec b[2];
+    pill(&b[0], tr(S_webos_card_switch));
+    pill(&b[1], tr(S_webos_card_stay));
+    TextStyle ps = text_style(14, FW_BOLD);
+    float bh = text_line_height(&ps) + 2 * dp(6);
+    if (bh < dp(32)) bh = dp(32);
+    float bw = w_button_width(&b[0]) + dp(8) + w_button_width(&b[1]);
+    float textw = mt.w > mg.w ? mt.w : mg.w, texth = mt.h + mg.h;
+    float head = texth > av ? texth : av;
+    float colw = av + gap + textw;
+    if (bw > colw) colw = bw;
+    float w = 2 * PAD_H + colw, h = PAD_V + head + dp(10) + bh + PAD_V;
+    Rectf r;
+    if (!ns_place(w, h, &r)) return;
+    float a = ns_fade(lc.shown_at, app_now());
+    gfx_tag("livecard");
+    gfx_push_alpha(a);
+    gfx_push_translate(0, (1 - a) * -dp(8));
+    ns_box(r, 1.0f);
+    float cx = r.x + PAD_H, top = r.y + PAD_V;
     if (avatar) {
         ImgReq rq;
         memset(&rq, 0, sizeof rq);
         rq.w = rq.h = (int)dp(44);
         rq.radius = rad(22);
         rq.visible = 1;
-        img_draw(m->avatar, &rq, rectf(cx, y + (h - av) / 2, av, av), TV.c.placeholder, 1.0f);
+        img_draw(m->avatar, &rq, rectf(cx, top + (head - av) / 2, av, av), TV.c.placeholder, 1.0f);
         cx += av + gap;
     }
-    float cy = y + (h - colh) / 2;
+    float cy = top + (head - texth) / 2;
     text_draw(title, &ts, &one, cx, cy, 0xFFFFFFFF);
-    cy += mt.h;
-    if (game) {
-        text_draw(m->game, &gs, &one, cx, cy, white_a(0.8f));
-        cy += mg.h;
+    if (game) text_draw(m->game, &gs, &one, cx, cy + mt.h, white_a(0.8f));
+    /* the pills like the raid card's: the focused one white (OK), the hit rects let the pointer steer to them */
+    float x = r.x + PAD_H, y = top + head + dp(10);
+    for (int i = 0; i < 2; i++) {
+        FocusId id = fid(&lc, 0, i);
+        float bwi = w_button_width(&b[i]);
+        focus_hit_rect(id, rectf(x, y, bwi, bh), lc.sel == i);
+        w_button(id, &b[i], x, y, lc.sel == i, 0);
+        x += bwi + dp(8);
     }
-    text_draw(hint, &hs, &one, cx, cy + dp(2), white_a(0.6f));
+    gfx_pop_translate();
+    gfx_pop_alpha();
+    gfx_tag(NULL);
 }
 
 static const PlayerExt livecard_ext = {

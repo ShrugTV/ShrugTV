@@ -17,7 +17,12 @@
  * millisecond), so a period switch shows its figures in the same frame as the focus move; Android computes on a
  * worker and keeps the old figures until then, which looks the same without the delay. Charts are cached layers,
  * redrawn only when the figures, the settings or the theme change.
+ * Home's icon rail stays on the page (siderail.h,; Statistics marked): the left padding is 160 px
+ * instead of 48 dp; Left from the first chip, the body or the footer enters it, Right comes back.
  */
+#include "emptystate.h"
+#include "icons_ids.h"
+#include "account.h"
 #include "app.h"
 #include "events.h"
 #include "focus.h"
@@ -29,6 +34,7 @@
 #include "reg.h"
 #include "scr.h"
 #include "scroll.h"
+#include "siderail.h"
 #include "stats_draw.h"
 #include "store.h"
 #include "strings_ids.h"
@@ -89,10 +95,13 @@ void st_segments(Rectf bar, float radius, float gap, const long long *v, const A
     }
 }
 
+/* wrapped lines: 1.3 x the font size (at least the natural line box). The fixed 24 sp of before doubled the gap
+ * of an 11-13 sp line that wrapped (H15) */
 static TextStyle multi(const TextStyle *ts)
 {
     TextStyle m = *ts;
-    m.line_h = (float)sp_px(24);
+    float nat = text_line_height(ts), lh = roundf(text_px(ts) * 1.3f);
+    m.line_h = lh > nat ? lh : nat;
     return m;
 }
 
@@ -196,11 +205,13 @@ enum { TAB_WEEK, TAB_DAYS_30, TAB_YEAR, TAB_MONTH, N_TABS };
 enum { HC_STYLE = N_TABS, HC_PREV, HC_NEXT };       /* header chip indices after the four tabs */
 enum { AREA_HEADER, AREA_BODY, AREA_FOOTER };
 
-#define PAD_H dp(48)
+/* Android pads 48 dp on both sides; the left one makes room for home's icon rail here */
+#define PAD_H RAIL_CONTENT_X
+#define PAD_R dp(48)
 #define PAD_V dp(26)
 #define GAP dp(12)
-#define HGAP dp(6)               /* the header row: spacedBy(6 dp) */
-#define CONTENT_W (SCREEN_W - 2 * PAD_H)
+#define HGAP dp(14)              /* the header row: Android spacedBy(6 dp); 14 dp so the focused chip (x1.10) keeps clear of its neighbours (H16) */
+#define CONTENT_W (SCREEN_W - PAD_H - PAD_R)
 #define MONTHS_MAX 1200
 
 typedef struct {
@@ -220,6 +231,7 @@ typedef struct {
     float hint_right;             /* right edge of the footer hint last drawn (test drive) */
     int hint_lines;               /* its line count */
     Uint32 compute_us;            /* last compute (debug log) */
+    SideRail rail;                /* home's icon rail, "Statistics" marked */
 } Stats;
 
 extern const ScreenDef stats_def;
@@ -298,22 +310,87 @@ static int body_focusable(const Stats *st) { return st->failed; }   /* "Try agai
 
 /* ---- geometry ---- */
 
-static float chip_w(const char *label, int selected)
+static ButtonSpec chip_spec(const char *label, BtnKind kind)
 {
     ButtonSpec b;
     memset(&b, 0, sizeof b);
     b.label = label;
     b.icon = IC_NONE;
-    b.kind = selected ? BTN_SELECTED : BTN_PLAIN;
+    b.kind = kind;
     b.sp = 12;
     b.pad_h_dp = 12;
     b.pad_v_dp = 5;
-    b.bold = selected;
+    b.bold = kind == BTN_SELECTED;
+    return b;
+}
+
+static float chip_w(const char *label, int selected)
+{
+    ButtonSpec b = chip_spec(label, selected ? BTN_SELECTED : BTN_PLAIN);
     return w_button_width(&b);
 }
 
 #define CHIP_H dp(40)             /* tv-material Button MinHeight: a 12 sp chip is 40 dp tall */
-#define HEADER_H CHIP_H
+#define TITLE_GAP dp(16)          /* title to the first chip: room for the focused chip's 1.10 scale */
+#define ROW_GAP dp(8)             /* title line to the chip row when the header wraps */
+
+static const StrId TAB_NAMES[N_TABS] = { S_stats_tab_week, S_stats_tab_30_days, S_stats_tab_year, S_stats_tab_month };
+static const StrId STYLE_NAMES[SS__N] = { S_stats_style_tiles, S_stats_style_grid, S_stats_style_magazine,
+                                          S_stats_style_clock, S_stats_style_arcade };
+
+typedef struct {
+    char style[96], month[48];
+    const char *labels[HC_NEXT + 1];
+    int n;
+} HeaderText;
+
+static void month_label(const Stats *st, char *out, size_t n)
+{
+    TRF(out, n, S_webos_stats_month_year, TA_S(fmt_month(st->ym % 12, 0)), TA_D(st->ym / 12));
+}
+
+static void header_text(const Stats *st, HeaderText *h)
+{
+    TRF(h->style, sizeof h->style, S_stats_style_button, TA_S(tr(STYLE_NAMES[st->style])));
+    month_label(st, h->month, sizeof h->month);
+    for (int i = 0; i < N_TABS; i++) h->labels[i] = tr(TAB_NAMES[i]);
+    h->labels[HC_STYLE] = h->style;
+    h->labels[HC_PREV] = tr(S_webos_stats_prev);
+    h->labels[HC_NEXT] = tr(S_webos_stats_next);
+    h->n = n_header_chips(st);
+}
+
+static TextStyle title_style(void) { return st_ts(24, FW_BOLD); }
+static TextStyle month_style(void) { return st_ts(14, FW_SEMIBOLD); }
+
+/* natural width of the chip row: the chips with HGAP between them, the month text after ◀ */
+static float chips_natural_w(const Stats *st, const HeaderText *h)
+{
+    TextStyle ms = month_style();
+    float w = 0;
+    for (int i = 0; i < h->n; i++) {
+        w += (i ? HGAP : 0) + chip_w(h->labels[i], i < N_TABS && i == st->tab);
+        if (i == HC_PREV) w += HGAP + text_measure(h->month, &ms, NULL).w;
+    }
+    return w;
+}
+
+/* The chips sit right of the title when title, TITLE_GAP and the row fit the content width; otherwise (French,
+ * Spanish, the month tab) they move to a second line under the title instead of covering it (H4) */
+static int header_wrapped(const Stats *st)
+{
+    HeaderText h;
+    header_text(st, &h);
+    TextStyle title = title_style();
+    return text_measure(tr(S_stats_title), &title, NULL).w + TITLE_GAP + chips_natural_w(st, &h) > CONTENT_W;
+}
+
+static float header_h(const Stats *st)
+{
+    if (!header_wrapped(st)) return CHIP_H;
+    TextStyle title = title_style();
+    return text_line_height(&title) + ROW_GAP + CHIP_H;
+}
 
 static float tiles_lists_h(const StatsPrefs *p)
 {
@@ -338,15 +415,16 @@ static float body_h(const Stats *st)
     return st->style == SS_TILES ? tiles_h(&st->prefs) : STATS_STYLE_H;
 }
 
-static float body_y(void) { return PAD_V + HEADER_H + GAP; }
-static float footer_y(const Stats *st) { return body_y() + body_h(st) + GAP; }
+static float body_y(const Stats *st) { return PAD_V + header_h(st) + GAP; }
+static float footer_y(const Stats *st) { return body_y(st) + body_h(st) + GAP; }
 
 /* Footer row (StatsActivity.kt :218-232): the delete chip, then stats_hint as a Text in the Row, which wraps in the
  * rest of the content width; the row is as tall as the taller of the two, both centred. */
 static const char *footer_label(const Stats *st) { return tr(st->confirm_delete ? S_stats_delete_confirm : S_stats_delete); }
 static TextBox hint_box(const Stats *st)
 {
-    TextBox b = { CONTENT_W - chip_w(footer_label(st), 0) - GAP, 0, TXT_LEFT };
+    ButtonSpec c = chip_spec(footer_label(st), BTN_DANGER);
+    TextBox b = { CONTENT_W - w_button_width(&c) - GAP, 0, TXT_LEFT };
     return b;
 }
 static float footer_h(const Stats *st)
@@ -362,9 +440,9 @@ static void follow_focus(Stats *st, int snap)
 {
     st->scroll.viewport = SCREEN_H;
     st->scroll.content = content_h(st);
-    float y = PAD_V, h = HEADER_H;
+    float y = PAD_V, h = header_h(st);
     if (st->area == AREA_FOOTER) { y = footer_y(st); h = footer_h(st); }
-    else if (st->area == AREA_BODY) { y = body_y() + dp(10) + st->note_h - CHIP_H; h = CHIP_H; }
+    else if (st->area == AREA_BODY) { y = body_y(st) + dp(10) + st->note_h - CHIP_H; h = CHIP_H; }
     if (snap) scroller_snap(&st->scroll, scroll_pivot_target(y, h, SCREEN_H, st->scroll.content, PIVOT_DEFAULT));
     else scroller_focus(&st->scroll, y, h, PIVOT_DEFAULT);
 }
@@ -472,10 +550,21 @@ static int sp_key(Screen *s, const KeyEv *k)
         if (k->act == KA_DOWN) nav_pop();
         return 1;
     }
+    if (st->rail.on) {
+        int r = rail_key(&st->rail, k, RAIL_STATS);
+        if (r == RAIL_KEY_CLICK) { rail_go(st->rail.sel, NAV_STATS, acc_signed_in()); return 1; }
+        if (r == RAIL_KEY_RIGHT) { st->rail.on = 0; app_dirty(); }
+        return 1;
+    }
     int move = k->act == KA_DOWN || k->act == KA_REPEAT;
     switch (k->code) {
     case K_LEFT:
         if (move && st->area == AREA_HEADER && st->chip > 0) focus_header(st, st->chip - 1);
+        else if (move) {          /* the left edge (the first chip, the body, the footer): the rail */
+            st->confirm_delete = 0;
+            rail_focus(&st->rail, RAIL_STATS);
+            return 1;
+        }
         break;
     case K_RIGHT:
         if (move && st->area == AREA_HEADER && st->chip + 1 < n_header_chips(st)) focus_header(st, st->chip + 1);
@@ -508,34 +597,23 @@ static void sp_event(Screen *s, int ev, int a, void *data)
 
 /* ---- drawing: header and footer ---- */
 
-static const StrId TAB_NAMES[N_TABS] = { S_stats_tab_week, S_stats_tab_30_days, S_stats_tab_year, S_stats_tab_month };
-static const StrId STYLE_NAMES[SS__N] = { S_stats_style_tiles, S_stats_style_grid, S_stats_style_magazine,
-                                          S_stats_style_clock, S_stats_style_arcade };
-
-static void month_label(const Stats *st, char *out, size_t n)
-{
-    TRF(out, n, S_webos_stats_month_year, TA_S(fmt_month(st->ym % 12, 0)), TA_D(st->ym / 12));
-}
-
 static void draw_header(Stats *st, float y)
 {
-    TextStyle title = st_ts(24, FW_BOLD);
-    st_text(tr(S_stats_title), &title, PAD_H, y + (HEADER_H - text_line_height(&title)) / 2, 0, TXT_LEFT, T.c.text);
-
-    char style_label[96], month[48];
-    TRF(style_label, sizeof style_label, S_stats_style_button, TA_S(tr(STYLE_NAMES[st->style])));
-    month_label(st, month, sizeof month);
-    const char *labels[HC_NEXT + 1];
-    for (int i = 0; i < N_TABS; i++) labels[i] = tr(TAB_NAMES[i]);
-    labels[HC_STYLE] = style_label;
-    labels[HC_PREV] = tr(S_webos_stats_prev);
-    labels[HC_NEXT] = tr(S_webos_stats_next);
-    int n = n_header_chips(st);
-    /* Row(SpaceBetween) { title; Row(spacedBy 6 dp) { chips } }: the chip row gets what the title leaves and measures
-       its children in order, so when it is too narrow (the month tab in long languages) the last ones are squeezed
-       and clipped, as Compose does; otherwise it sits at the right edge */
-    TextStyle ms = st_ts(14, FW_SEMIBOLD);
-    float avail = CONTENT_W - text_measure(tr(S_stats_title), &title, NULL).w;
+    TextStyle title = title_style();
+    HeaderText ht;
+    header_text(st, &ht);
+    const char **labels = ht.labels;
+    const char *month = ht.month;
+    int n = ht.n;
+    int wrapped = header_wrapped(st);
+    float tlh = text_line_height(&title);
+    st_text(tr(S_stats_title), &title, PAD_H, wrapped ? y : y + (CHIP_H - tlh) / 2, 0, TXT_LEFT, T.c.text);
+    if (wrapped) y += tlh + ROW_GAP;
+    /* Row(SpaceBetween) { title; Row(spacedBy 6 dp) { chips } } at the right edge with TITLE_GAP to the title; a row
+       too wide for that wraps under the title (header_wrapped). Only a row wider than the whole content width still
+       squeezes and clips its last children, as Compose does */
+    TextStyle ms = month_style();
+    float avail = wrapped ? CONTENT_W : CONTENT_W - text_measure(tr(S_stats_title), &title, NULL).w - TITLE_GAP;
     float nat[HC_NEXT + 2], wd[HC_NEXT + 2], total = 0;   /* items in row order; the month text after ◀ */
     int item_chip[HC_NEXT + 2], m = 0;
     for (int i = 0; i < n; i++) {
@@ -551,12 +629,12 @@ static void draw_header(Stats *st, float y)
         rest -= gap + wd[k];
         total += gap + wd[k];
     }
-    float x = PAD_H + CONTENT_W - total, xs[HC_NEXT + 1], ws[HC_NEXT + 1];
+    float x = wrapped ? PAD_H : PAD_H + CONTENT_W - total, xs[HC_NEXT + 1], ws[HC_NEXT + 1];
     for (int k = 0; k < m; k++) {
         if (k) x += HGAP;
         if (item_chip[k] < 0) {
-            gfx_push_clip(rectf(x, y, wd[k], HEADER_H));
-            text_draw(month, &ms, NULL, x, y + (HEADER_H - text_line_height(&ms)) / 2, T.c.text);
+            gfx_push_clip(rectf(x, y, wd[k], CHIP_H));
+            text_draw(month, &ms, NULL, x, y + (CHIP_H - text_line_height(&ms)) / 2, T.c.text);
             gfx_pop_clip();
         } else {
             xs[item_chip[k]] = x;
@@ -564,12 +642,12 @@ static void draw_header(Stats *st, float y)
         }
         x += wd[k];
     }
-    int focus = st->area == AREA_HEADER ? st->chip : -1;
+    int focus = st->area == AREA_HEADER && !st->rail.on ? st->chip : -1;
     for (int k = 0; k < n; k++) {
         int i = focus_draw_order(k, focus < 0 ? n - 1 : focus, n);
         if (ws[i] <= 0) continue;
         int squeezed = ws[i] < chip_w(labels[i], i < N_TABS && i == st->tab) - 0.5f;
-        if (squeezed) gfx_push_clip(rectf(xs[i], y - dp(8), ws[i], HEADER_H + dp(16)));
+        if (squeezed) gfx_push_clip(rectf(xs[i], y - dp(8), ws[i], CHIP_H + dp(16)));
         w_chip(fid(st, 1, i), labels[i], i < N_TABS && i == st->tab, xs[i], y, i == focus);
         if (squeezed) gfx_pop_clip();
     }
@@ -578,7 +656,9 @@ static void draw_header(Stats *st, float y)
 static void draw_footer(Stats *st, float y)
 {
     float fh = footer_h(st);
-    float w = w_chip(fid(st, 3, 0), footer_label(st), 0, PAD_H, y + (fh - CHIP_H) / 2, st->area == AREA_FOOTER);
+    /* deleting is red like every destructive action (BTN_DANGER, H5) */
+    ButtonSpec del = chip_spec(footer_label(st), BTN_DANGER);
+    float w = w_button(fid(st, 3, 0), &del, PAD_H, y + (fh - CHIP_H) / 2, st->area == AREA_FOOTER && !st->rail.on, 0);
     TextStyle hs = st_ts(12, FW_REGULAR);
     TextBox hb = hint_box(st);
     TextMetrics hm = text_measure(tr(S_stats_hint), &hs, &hb);
@@ -589,11 +669,12 @@ static void draw_footer(Stats *st, float y)
 
 static void draw_status(Stats *st, float y)
 {
+    /* centred empty/error state with symbol, heading and line (H8) instead of a sentence in a
+     * card; note_h keeps its meaning (the state's height below y + 10 dp, the retry button at its bottom) */
     NoteKind kind = st->failed ? NOTE_ERROR : !st->loaded ? NOTE_LOADING : NOTE_EMPTY;
-    Rectf card = rectf(PAD_H, y, CONTENT_W, dp(10) * 2 + st->note_h);
-    gfx_rrect(card, rad(14), T.c.surface);
-    float h = w_status_note_ex(fid(st, 2, 0), kind, tr(S_stats_empty), NULL, 1,
-                               rectf(PAD_H + dp(14), y + dp(10), CONTENT_W - dp(28), 0), st->area == AREA_BODY, 0);
+    EmptyState e = { kind, IC_home_stats, tr(S_stats_empty), NULL, NULL, 0 };
+    float h = dp(30) + w_empty_state(fid(st, 2, 0), &e, rectf(PAD_H, y + dp(10) + dp(30), CONTENT_W, 0),
+                                     st->area == AREA_BODY && !st->rail.on, 0, NULL);
     if (fabsf(h - st->note_h) > 0.5f) {
         st->note_h = h;
         follow_focus(st, 0);
@@ -1031,7 +1112,7 @@ static void sp_draw(Screen *s)
     float off = scroller_offset(&st->scroll);
     gfx_push_translate(0, -off);
     draw_header(st, PAD_V);
-    float y = body_y();
+    float y = body_y(st);
     if (showing_status(st)) {
         draw_status(st, y);
     } else {
@@ -1048,6 +1129,7 @@ static void sp_draw(Screen *s)
     }
     draw_footer(st, footer_y(st));
     gfx_pop_translate();
+    rail_draw_st(&st->rail, &st->rail, RAIL_STATS);
     gfx_tag(NULL);
 }
 

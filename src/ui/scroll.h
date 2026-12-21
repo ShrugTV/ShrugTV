@@ -17,7 +17,9 @@ float scroll_pivot_target(float item_pos, float item_size, float viewport, float
 typedef struct { Spring s; float content, viewport; } Scroller;
 void  scroller_focus(Scroller *sc, float item_pos, float item_size, float pivot);
 void  scroller_snap(Scroller *sc, float offset);
-float scroller_offset(Scroller *sc);                 /* animated */
+float scroller_offset(Scroller *sc);                 /* animated; while drawing it also tells focus.c (the wheel) */
+/* v1 append: the desktop wheel scrolls by d px without a focus move; 0 = nothing to scroll */
+int   scroller_wheel(Scroller *sc, float d);
 
 typedef enum { NAVR_NONE = 0, NAVR_MOVED, NAVR_EDGE_UP, NAVR_EDGE_DOWN, NAVR_EDGE_LEFT, NAVR_EDGE_RIGHT } NavResult;
 

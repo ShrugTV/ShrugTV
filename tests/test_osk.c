@@ -12,6 +12,8 @@
 #include "keys.h"
 #include "osk.h"
 #include "text.h"
+#include "theme.h"
+#include "widgets.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -31,6 +33,9 @@ void gfx_line(float x0, float y0, float x1, float y1, float w, int rc, Argb c)
 void gfx_fill(Rectf r, Argb c) { (void)r; (void)c; }
 void gfx_push_scale(float cx, float cy, float s) { (void)cx; (void)cy; (void)s; }
 void gfx_pop_scale(void) {}
+void gfx_glow(Rectf r, float radius_px, float blur_px, Argb c) { (void)r; (void)radius_px; (void)blur_px; (void)c; }
+void w_glass(Rectf r, float radius_px, int video) { (void)r; (void)radius_px; (void)video; keys_drawn++; }
+Theme T;
 void icon_draw(IconId id, float x, float y, float s, Argb tint) { (void)id; (void)x; (void)y; (void)s; (void)tint; }
 TextMetrics text_measure(const char *s, const TextStyle *st, const TextBox *b)
 {
@@ -166,7 +171,9 @@ static void test_layouts(void)
     CHECK(osk_height(&o) == 480.0f);                                 /* ref 19: 600..1080 */
     keys_drawn = 0;
     CHECK(osk_draw(&o, 540, 600, 1) == 480.0f);
-    CHECK(keys_drawn == 74);                                         /* 10 + 10 + 10 + 7 keys, each with its shadow */
+    /* 10 + 10 + 10 + 7 keys (36 glass, the focused one an ink rrect), plus the tint of shift, ?123, delete and the
+     * action key */
+    CHECK(keys_drawn == 41);
     osk_init(&o, OSK_NUMBERS, "", 3);
     CHECK(osk_height(&o) < 480.0f);
     CHECK(!strcmp(osk_focused_name(&o), "1"));

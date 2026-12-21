@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_accent_source">Źródło akcentu</string>
+    <string name="design_from_stream">Ze streamu</string>
+    <string name="design_accent_source_summary">Ze streamu: główny przycisk, ramka fokusu przycisków na stronie startowej i kanału oraz pasek postępu przyjmują kolor z obrazu streamu.</string>
+    <string name="design_tint">Barwione szarości</string>
+    <string name="design_tint_summary">Tło, powierzchnie i tekst pomocniczy lekko skłaniają się ku kolorowi akcentu.</string>
+    <string name="design_placeholder_art">Kolorowe zastępniki</string>
+    <string name="design_placeholder_art_summary">Karty bez obrazu pokazują ciemny gradient z nazwy kanału lub kategorii zamiast szarej powierzchni.</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string-array name="display_accent_source">
+        <item>@string/theme_from_skin</item>
+        <item>@string/design_from_stream</item>
+    </string-array>
+</resources>

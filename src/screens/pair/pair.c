@@ -9,11 +9,12 @@
  * The toast "Phone connected: <device>" (Companion.onPaired, a long toast) is shown here on EV_COMPANION a = 1,
  * whatever screen is open: nobody controls the TV unnoticed.
  *
- * Look (measured on the emulator, ref/shots/p30_pair.png): black 80 % over everything; a centred surface panel
- * (radius r(20), padding 32 dp) holding a row (spacing 32 dp, centred vertically) of the white QR box (240 dp, radius
- * r(12), the 512 px / margin 1 code shown at 224 dp, nearest neighbour) and a 380 dp column (spacing 12 dp): title
- * 24 sp ExtraBold text, the steps 14 sp textMedium, the address 18 sp Bold accentLight, "PIN 123456" 28 sp ExtraBold
- * text, "valid for 2 minutes" 12 sp textMuted; Inter on the bodyLarge defaults (24 sp line height, 0.5 sp tracking).
+ * Look: black 80 % over everything; a centred surface panel (radius r(20), padding 32 dp) holding a row (spacing
+ * 32 dp, centred vertically) of the white QR box (240 dp, radius r(12), the 512 px / margin 1 code shown at 224 dp,
+ * nearest neighbour) and a 380 dp column: title 24 sp ExtraBold, then in the sign-in page's building blocks
+ * (Android, ref/shots/p30_pair.png, has one paragraph, the address 18 sp and "PIN 123456" 28 sp
+ * as plain text): three numbered steps, the address as an accentLight chip and the PIN in tiles under step 3, and
+ * "valid for 2 minutes" as the status pill; Inter with 0.5 sp tracking.
  * Improvement kept invisible: the code is encoded on the first frame (w_qr_ex caches it); Android renders it on a
  * background thread and shows an empty white box until then.
  */
@@ -94,23 +95,103 @@ static float block(const char *s, const TextStyle *st0, float max_w, float x, fl
     return (m.lines - 1) * lh + nat;
 }
 
+/* The sign-in page's building blocks (login.c),: a numbered step (24 dp circle accentLight 0.18,
+ * the digit 11 sp ExtraBold, the text 13 sp beside it), a pill (glass 0.08, RoundedCornerShape(50)) and code tiles
+ * (surfaceHigh, r 6 dp, one per character). Each returns its height. */
+#define STEP_D dp(24)
+#define STEP_GAP dp(10)
+#define TILE_W dp(34)
+#define TILE_GAP dp(6)
+
+static float step(int n, const char *text, float x, float y, float w, int draw)
+{
+    TextStyle ts = inter(13, FW_REGULAR);
+    TextBox tb = { w - STEP_D - STEP_GAP, 0, TXT_LEFT };
+    TextMetrics tm = text_measure(text, &ts, &tb);
+    float h = tm.h > STEP_D ? tm.h : STEP_D;
+    if (!draw) return h;
+    float cy = y + h / 2;
+    gfx_circle(x + STEP_D / 2, cy, STEP_D / 2, argb_fade(T.c.accentLight, 0.18f));
+    char digit[4];
+    snprintf(digit, sizeof digit, "%d", n);
+    TextStyle ds = inter(11, FW_EXTRABOLD);
+    TextMetrics dm = text_measure(digit, &ds, NULL);
+    text_draw(digit, &ds, NULL, x + STEP_D / 2 - dm.w / 2, cy - dm.h / 2, T.c.accentLight);
+    text_draw(text, &ts, &tb, x + STEP_D + STEP_GAP, cy - tm.h / 2, T.c.text);
+    return h;
+}
+
+/* the address as a chip: accentLight 16 sp Bold on glass 0.08, 14 x 7 dp padding */
+static float url_chip(const char *url, float x, float y, float max_w, int draw)
+{
+    TextStyle us = inter(16, FW_BOLD);
+    TextBox one = { max_w - 2 * dp(14), 1, TXT_LEFT };
+    TextMetrics m = text_measure(url, &us, &one);
+    float h = text_line_height(&us) + 2 * dp(7);
+    if (draw) {
+        float w = m.w + 2 * dp(14);
+        gfx_rrect(rectf(x, y, w, h), h / 2, glass(0.08f));
+        text_draw(url, &us, &one, x + dp(14), y + dp(7), T.c.accentLight);
+    }
+    return h;
+}
+
+/* the PIN: a small label, then one tile per digit (the sign-in code's tiles, larger: 34 dp, 22 sp ExtraBold) */
+static float pin_tiles(const char *pin, float x, float y, int draw)
+{
+    TextStyle ls = inter(11, FW_SEMIBOLD), cs = inter(22, FW_EXTRABOLD);
+    char label[32];
+    TRF(label, sizeof label, S_companion_pin, TA_S(""));   /* "PIN %1$s" without the number: the word alone */
+    char *l = label;
+    while (*l == ' ') l++;
+    for (size_t k = strlen(l); k && l[k - 1] == ' '; k--) l[k - 1] = 0;
+    float lh = text_line_height(&ls), th = text_line_height(&cs) + 2 * dp(8);
+    if (!draw) return lh + dp(6) + th;
+    text_draw(l, &ls, NULL, x, y, T.c.textMuted);
+    y += lh + dp(6);
+    for (const char *p = pin; *p; p++) {
+        char ch[2] = { *p, 0 };
+        gfx_rrect(rectf(x, y, TILE_W, th), rad(6), T.c.surfaceHigh);
+        TextMetrics m = text_measure(ch, &cs, NULL);
+        text_draw(ch, &cs, NULL, x + (TILE_W - m.w) / 2, y + dp(8), T.c.text);
+        x += TILE_W + TILE_GAP;
+    }
+    return lh + dp(6) + th;
+}
+
+/* how long the offer lasts, as the sign-in page's status pill: a 7 dp accent dot and 11 sp textMedium */
+static float status_pill(const char *text, float x, float y, float max_w, int draw)
+{
+    TextStyle ps = inter(11, FW_REGULAR);
+    TextBox pb = { max_w - dp(12) - dp(7) - dp(8) - dp(12), 0, TXT_LEFT };
+    TextMetrics pm = text_measure(text, &ps, &pb);
+    float inner = pm.h > dp(7) ? pm.h : dp(7), h = inner + 2 * dp(7);
+    if (draw) {
+        float w = dp(12) + dp(7) + dp(8) + pm.w + dp(12);
+        gfx_rrect(rectf(x, y, w, h), h / 2, glass(0.08f));
+        gfx_circle(x + dp(12) + dp(3.5f), y + h / 2, dp(3.5f), T.c.accentLight);
+        text_draw(text, &ps, &pb, x + dp(12) + dp(7) + dp(8), y + (h - pm.h) / 2, T.c.textMedium);
+    }
+    return h;
+}
+
 static float column(const Pair *p, float x, float y, int draw)
 {
     const float w = dp(380), gap = dp(12);
-    TextStyle title = inter(24, FW_EXTRABOLD), body = inter(14, FW_REGULAR), addr = inter(18, FW_BOLD),
-              pin = inter(28, FW_EXTRABOLD), small = inter(12, FW_REGULAR);
+    TextStyle title = inter(24, FW_EXTRABOLD), body = inter(14, FW_REGULAR);
     float y0 = y;
-    y += block(tr(S_settings_companion_pair), &title, w, x, y, T.c.text, draw) + gap;
+    y += block(tr(S_settings_companion_pair), &title, w, x, y, T.c.text, draw) + dp(16);
     if (!p->offer) {
         y += block(tr(S_companion_no_network), &body, w, x, y, T.c.textMedium, draw);
         return y - y0;
     }
-    y += block(tr(S_companion_qr_steps), &body, w, x, y, T.c.textMedium, draw) + gap;
-    y += block(p->base, &addr, w, x, y, T.c.accentLight, draw) + gap;
-    char pt[64];
-    TRF(pt, sizeof pt, S_companion_pin, TA_S(p->pin));
-    y += block(pt, &pin, w, x, y, T.c.text, draw) + gap;
-    y += block(tr(S_companion_qr_valid), &small, w, x, y, T.c.textMuted, draw);
+    static const int steps[3] = { S_companion_pair_step_1, S_companion_pair_step_2, S_companion_pair_step_3 };
+    for (int i = 0; i < 3; i++) y += step(i + 1, tr(steps[i]), x, y, w, draw) + STEP_GAP;
+    /* the address and the PIN belong to step 3: indented under its text */
+    float ix = x + STEP_D + STEP_GAP, iw = w - STEP_D - STEP_GAP;
+    y += url_chip(p->base, ix, y, iw, draw) + gap;
+    y += pin_tiles(p->pin, ix, y, draw) + dp(20);
+    y += status_pill(tr(S_companion_qr_valid), x, y, w, draw);
     return y - y0;
 }
 

@@ -173,6 +173,8 @@
     <string name="cat_events">Events &amp; messages</string>
     <string name="settings_show_advanced">Show advanced settings</string>
     <string name="settings_show_advanced_summary">Shows the rarely needed settings (timings, 7TV details, MQTT topics, notification looks) and the page "Advanced". Nothing is switched off by hiding it.</string>
+    <string name="settings_verbose_log">Detailed log</string>
+    <string name="settings_verbose_log_summary">Writes pages, keys, player hand-overs, window and network events to the log file for troubleshooting. Never tokens, passwords or what you type. The log grows faster while it is on.</string>
     <string name="settings_home_tip" formatted="false">Home covers what you see first: start, rows, what to hide, refreshing and card size; the preview on the right shows cards and start screen. Recordings watched to 90 % are dimmed or hidden. The menu key (≡) opens the menu of a card, channel, category or clip, like holding OK; elsewhere it switches the page view or opens \"More\" in the player.</string>
     <string name="settings_quality_tip">The default quality for live streams and for recordings (VODs), low latency and frame-rate matching. In the player, the Quality button changes it for the stream you are watching.</string>
     <string name="settings_live_tip">What the player does with a live stream: the Back to live button, rewinding the live stream, restarting a stalled stream by itself, the replay button and what happens when a stream ends or a raid starts.</string>

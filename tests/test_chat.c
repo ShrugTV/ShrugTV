@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "log_stub.h"   /* the area log as no-ops */
+unsigned netstat_gen(void);
+unsigned netstat_gen(void) { return 0; }   /* the network status service (netstat.c): never back */
 
 static int checks, failures;
 #define CHECK(cond) do { checks++; if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)

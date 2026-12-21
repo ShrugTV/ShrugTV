@@ -47,7 +47,11 @@ int api_log(const struct HttpReq *req_, struct HttpResp *resp_)
     if (api_parse_long(http_query(req_, "limit", b, sizeof b), INT_MIN, INT_MAX, &limit)) limit = 5000;
     JsonW w;
     jw_init(&w, 0);
+#ifdef SHRUG_WINDOWS
+    log_since_json(&w, after, (int)limit, app_version(), "Windows");   /* */
+#else
     log_since_json(&w, after, (int)limit, app_version(), app_is_tv() ? "webOS" : "PC");
+#endif
     http_json(resp_, 200, &w);
     return HTTP_DONE;
 }

@@ -50,4 +50,23 @@
     <string name="webos_whatsnew_title">Neu in Version %1$s</string>
     <string name="webos_whatsnew_close">Schließen</string>
     <string name="webos_whatsnew_all">Alle Änderungen</string>
+    <!-- the tour with the keyboard profile (Windows app, tour.c PC_TEXT) -->
+    <string name="webos_tour_skip_hint_pc">Esc: Tour überspringen</string>
+    <string name="webos_tour_remote_intro_pc">Ein paar kurze Karten dazu, wie Tastatur und Maus hier funktionieren.</string>
+    <string name="webos_tour_key_arrows_pc">Zwischen Karten, Reihen und der Seitenleiste wechseln oder mit der Maus darauf zeigen</string>
+    <string name="webos_tour_key_ok_pc">Enter oder ein Klick: die markierte Karte oder Schaltfläche öffnen</string>
+    <string name="webos_tour_key_ok_hold_pc">F1 oder M: mehr zur markierten Karte, etwa Kanalseite, Verlauf oder ausblenden</string>
+    <string name="webos_tour_key_back_pc">Esc, Rücktaste oder Rechtsklick ins Leere: einen Schritt zurück</string>
+    <string name="webos_tour_key_bar_pc">Unten oder Enter: die Bedienleiste</string>
+    <string name="webos_tour_key_chat_pc">F5: Chat ein oder aus</string>
+    <string name="webos_tour_colours_title_pc">Tastenkürzel</string>
+    <string name="webos_tour_colours_intro_pc">F2 bis F5 übernehmen, was auf der TV-Fernbedienung die Farbtasten tun.</string>
+    <string name="webos_tour_key_space_pc">Pausieren und weiterspielen</string>
+    <string name="webos_tour_key_mini_back_pc">Esc in einem Live-Stream fragt, ob er in der Ecke weiterlaufen soll; Enter sagt ja</string>
+    <string name="webos_tour_key_mini_play_pc">Leertaste, F3 oder die Karte des Kanals: zurück ins Vollbild</string>
+    <string name="webos_tour_key_mini_close_pc">F2 oder Esc auf der Startseite: das Fenster schließen</string>
+    <string name="webos_tour_phone_intro_pc">Ohne App: Das Handy öffnet eine Seite, die dieser PC im selben Netzwerk anbietet.</string>
+    <string name="webos_tour_phone_step3_pc">Jetzt zeigt das Handy, was läuft, steuert ShrugTV und tippt Suchbegriffe und Chatnachrichten</string>
+    <string name="settings_device_title">Dieses Gerät</string>
+    <string name="settings_device_tip">Optionen, die es nur auf diesem Gerät gibt.</string>
 </resources>

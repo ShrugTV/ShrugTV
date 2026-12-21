@@ -195,6 +195,9 @@
     <string name="companion_devices_hint">これらのスマホとパソコンはコードなしで接続します。デバイスでOKをもう一度押すと削除され、再びQRコードまたはPINが必要になります。</string>
     <string name="companion_devices_empty">記憶されているデバイスはまだありません。「スマホを接続」から接続してください。</string>
     <string name="companion_devices_seen">最終利用 %1$s · ペアリング %2$s</string>
+    <string name="companion_devices_last_used">最終利用 %1$s</string>
+    <string name="companion_devices_paired">ペアリング %1$s</string>
+    <string name="companion_devices_just_now">たった今</string>
     <string name="companion_devices_confirm">このデバイスを削除するにはOKをもう一度押してください</string>
     <string name="settings_chat_look_category">見た目</string>
     <string name="settings_chat_look_tip">ソファからでもチャットを読みやすくします(7TVのブラウザ拡張のように)。名前の色(ユーザー指定、読みやすく調整、すべてアクセントカラー)、行ごとに交互の背景、メッセージ間の細い線、より多く表示できるコンパクトな間隔、バッジのオン/オフ。変更は次に開くチャンネルから適用されます。</string>
@@ -379,6 +382,7 @@
     <string name="player_press_back_again">もう一度戻るを押すと配信を終了します</string>
     <string name="player_audio_only_hint">音声のみ · OKで映像に戻る · チャットは表示中</string>
     <string name="player_rest_hint">一時停止中 · どれかのキーで再開</string>
+    <string name="player_pause_no_recording">この配信には録画がないため一時停止できません</string>
     <string name="player_btn_prev_category">前のカテゴリー</string>
     <string name="player_btn_next_category">次のカテゴリー</string>
     <string name="player_panel_speed">再生速度</string>
@@ -445,6 +449,9 @@
     <string name="settings_player_vod_next_summary">アーカイブが終わると、カウントダウンの後にそのチャンネルの次のアーカイブが始まります</string>
     <string name="settings_recordings_tip" formatted="false">アーカイブが終わると、15秒後に同じチャンネルの次のアーカイブが始まります。まず次に新しい配信、最新のものの後はその1つ前の配信です。90%まで視聴したアーカイブはスキップされます。OKですぐに開始、「戻る」でそのまま留まります。カウントダウン中に次のアーカイブをすでに読み込んでいます。</string>
     <string name="companion_qr_steps">1. スマホを同じWi-Fiにつなぐ。2. カメラでコードを読み取る。または、スマホやパソコンのブラウザでこのアドレスを開き、PINを入力します:</string>
+    <string name="companion_pair_step_1">スマホを同じWi-Fiにつなぐ</string>
+    <string name="companion_pair_step_2">カメラでコードを読み取る</string>
+    <string name="companion_pair_step_3">またはブラウザでこのアドレスを開き、PINを入力</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">2分間、スマホ1台のみ有効です。戻るで閉じます。</string>
     <string name="companion_no_network">ネットワークに接続されていません。テレビをWi-FiまたはEthernetにつなぎ、設定で「スマホコンパニオン」をオンにしてください。</string>
@@ -626,6 +633,8 @@
     <string name="cat_events">イベントとメッセージ</string>
     <string name="settings_show_advanced">詳細設定を表示</string>
     <string name="settings_show_advanced_summary">あまり使わない設定(タイミング、7TVの詳細、MQTTトピック、通知の見た目)と「詳細設定」ページを表示します。隠しても何もオフにはなりません。</string>
+    <string name="settings_verbose_log">詳細ログ</string>
+    <string name="settings_verbose_log_summary">トラブルシューティングのため、ページ、キー、プレーヤーの切り替え、ウィンドウとネットワークのイベントをログに書きます。トークン、パスワード、入力した内容は書きません。オンの間はログが早く大きくなります。</string>
     <string name="settings_home_tip" formatted="false">ホームは最初に見るものをまとめます：起動、行、非表示にするもの、更新、カードの大きさ。右のプレビューにカードと起動画面が出ます。90 %まで見た録画は暗く表示されるか隠れます。メニューキー（≡）はカード・チャンネル・クリップのメニューを開き（OK長押しと同じ）、それ以外では表示を切り替えるかプレーヤーの「その他」を開きます。</string>
     <string name="settings_quality_tip">ライブ配信とアーカイブの標準画質、低遅延、フレームレートの調整です。プレーヤーでは、画質ボタンで視聴中の配信の画質を変更できます。</string>
     <string name="settings_live_tip">プレーヤーがライブ配信に対して行う動作です。ライブに戻るボタン、ライブ配信の巻き戻し、止まった配信の自動再開、リプレイボタン、配信終了時やレイド開始時の動作を設定します。</string>
@@ -837,7 +846,9 @@
     <string name="stats_grid_less">少ない</string>
     <string name="stats_grid_more">多い</string>
     <string name="stats_mag_time">テレビの前で過ごした時間</string>
-    <string name="stats_mag_films">映画およそ %1$d 本分</string>
+    <plurals name="stats_mag_films">
+        <item quantity="other">映画およそ %1$d 本分</item>
+    </plurals>
     <string name="stats_mag_channel">あなたのチャンネル</string>
     <string name="stats_mag_share">視聴時間の %1$d %%</string>
     <string name="stats_mag_hour">あなたの時間帯</string>

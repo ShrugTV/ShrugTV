@@ -466,6 +466,9 @@
     <string name="companion_devices_hint">Diese Handys und Computer verbinden sich ohne Code. OK auf einem Gerät und nochmal OK entfernt es; es braucht dann wieder QR-Code oder PIN.</string>
     <string name="companion_devices_empty">Noch keine Geräte gemerkt. Verbinde eins mit „Handy verbinden“.</string>
     <string name="companion_devices_seen">Zuletzt genutzt %1$s · gekoppelt %2$s</string>
+    <string name="companion_devices_last_used">Zuletzt genutzt %1$s</string>
+    <string name="companion_devices_paired">Gekoppelt %1$s</string>
+    <string name="companion_devices_just_now">gerade eben</string>
     <string name="companion_devices_confirm">Nochmal OK, um dieses Gerät zu entfernen</string>
     <string name="settings_chat_look_category">Darstellung</string>
     <string name="settings_chat_look_tip">Macht den Chat vom Sofa aus besser lesbar (wie die 7TV-Browsererweiterung): Namensfarben (wie gewählt, lesbar gemacht oder alle in der Akzentfarbe), abwechselnder Zeilenhintergrund, eine dünne Linie zwischen den Nachrichten, kompakter Abstand für mehr Nachrichten auf dem Schirm und Badges an oder aus. Gilt ab dem nächsten geöffneten Kanal.</string>
@@ -637,6 +640,8 @@
     <string name="cat_events">Ereignisse &amp; Nachrichten</string>
     <string name="settings_show_advanced">Erweiterte Einstellungen zeigen</string>
     <string name="settings_show_advanced_summary">Zeigt die selten nötigen Einstellungen (Zeiten, 7TV-Details, MQTT-Themen, Aussehen der Benachrichtigung) und die Seite „Erweitert“. Ausblenden schaltet nichts ab.</string>
+    <string name="settings_verbose_log">Ausführliches Log</string>
+    <string name="settings_verbose_log_summary">Schreibt Seiten, Tasten, Player-Übergaben, Fenster- und Netzereignisse zur Fehlersuche ins Log. Nie Tokens, Passwörter oder Eingaben. Das Log wächst schneller, solange es an ist.</string>
     <string name="settings_home_tip" formatted="false">Startseite: Start, Reihen, Ausblenden, Aktualisierung und Kartengröße; die Vorschau rechts zeigt Karten und Startbild. Zu 90 % gesehene Aufzeichnungen werden ausgegraut oder ausgeblendet. Die Menütaste (≡) öffnet das Menü einer Karte, eines Kanals oder Clips wie langes OK; sonst wechselt sie die Ansicht oder öffnet im Player „Mehr“.</string>
     <string name="settings_quality_tip">Die Standardqualität für Live-Streams und Aufzeichnungen (VODs), geringe Verzögerung und Bildrate anpassen. Im Player ändert die Qualitätstaste sie für den laufenden Stream.</string>
     <string name="settings_live_tip">Was der Player mit einem Live-Stream macht: Taste „Zurück zu Live“, Zurückspulen im Live-Stream, Neustart eines hängenden Streams, die Wiederholen-Taste und was bei Streamende oder Raid passiert.</string>

@@ -36,6 +36,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef SHRUG_WINDOWS
+#include "winapp.h"
+#define CACHE_DIR winapp_cache_dir   /* %LOCALAPPDATA%, not the roaming data folder */
+#else
+#define CACHE_DIR app_data_dir
+#endif
 
 #define TAG "clips"
 #define CACHE_N 4
@@ -497,7 +503,7 @@ int clips_pool_cached(const ClipsSettings *s, ItemList *out, int *fresh)
 static char *disk_path(char *out, size_t n, const char *key)
 {
     char dir[600], name[40];
-    fs_join(dir, sizeof dir, app_data_dir(), "clips");
+    fs_join(dir, sizeof dir, CACHE_DIR(), "clips");
     static SDL_atomic_t made;
     if (!SDL_AtomicGet(&made)) { fs_mkdirs(dir); SDL_AtomicSet(&made, 1); }
     uint32_t h = 2166136261u;

@@ -2,17 +2,22 @@
  * The search page (P23; browse.md 3, browse-7, browse-8 PC part; Android ui/tv/search/SearchActivity.kt).
  *
  * NAV_SEARCH opens it. Look in px: page background, padding start 160 / top 80 / end 96. The field: 60 % of 1664 =
- * 998 px wide, 4 px border (focus colour while the field has the focus, else textMuted at 40 %), radius 24 dp (a pill
- * at 72 px), padding 32 x 20; search icon 32 px textMuted, then 20 px on the text 13 sp Inter with a text-coloured
- * caret, or the hint in textMuted. A StatusNote 20 px below the field only for a trimmed text of >= 2 characters and
- * no hits ("No results", "Loading ...", or the error with "Try again"). The results below the field (clipped there):
+ * 998 px wide, dark glass with a 1.5 dp edge, focused a lighter ground and a stronger edge instead of Android's
+ * focus-coloured 4 px border, radius 24 dp (a pill at 72 px), padding 32 x 20; search icon 32 px
+ * textMuted, then 20 px on the text 13 sp Inter with a text-coloured caret, or the hint in textMuted. Below the field
+ * only for a trimmed text of >= 2 characters and no hits: a StatusNote 20 px down ("No results", "Loading ..."), or
+ * for an error the pages' empty/error state with "Try again" (emptystate.h) when it fits above the keyboard, else the
+ * one-line note. The results below the field (clipped there, open to the screen's right edge):
  * sections Live (StreamCards), Channels (ChannelCards), Categories (GameCards), 44 px apart, empty ones left out, each a
  * titled card row (cardrow.c), content padding 12 top / 96 bottom; TV bring-into-view at 0.3 of that viewport.
  *
  * Input: Android opens the system keyboard with the focus in the field; webOS gives a native app none (browse-8), so
- * the page shows the keyboard of osk.h (the Fire TV IME's look, P12) at the bottom centre while it is open. Keys go to
- * it; its search key hides it and focuses the first result row (only when there are hits), Back hides it. With the
- * keyboard hidden: OK in the field opens it again, Down goes to the results (or to "Try again"), Up from the first
+ * the page shows the keyboard of osk.h (in the app's look, P12) at the bottom centre while it is open. Keys go to
+ * it; its search key hides it and focuses the first result row (only when there are hits), Back hides it. Down from
+ * the keyboard's bottom row (the first press, not a held key's repeat) hides it as well and goes on as Down from the
+ * field does: to the first result row or to "Try again" (H7: the open keyboard covered the
+ * Channels and Categories rows; a keyboard column with the results beside it would have moved every row and the
+ * page's focus geometry, this keeps both). With the keyboard hidden: OK in the field opens it again, Down goes to the results (or to "Try again"), Up from the first
  * section back to the field. A PC keyboard and the phone type into the field (ScreenDef.text).
  *
  * The search runs 600 ms after the last change of the text, trimmed, for >= 2 characters (< 2 clears the hits at
@@ -23,10 +28,15 @@
  * page takes the three answers together when the last is in, like Android's awaits; one failed section fails the run
  * (Android: SearchFailed). A newer text never waits for an older run: the old jobs see the changed sequence number
  * (SrchLive, shared with the jobs so it outlives the page) before each request and stop.
+ * Home's icon rail stays on the page (siderail.h,; Search marked): with the keyboard hidden, Left
+ * with the caret at the field's start, from "Try again" or from a section's first card enters it, Right comes back.
  */
+#include "account.h"
 #include "app.h"
 #include "cards.h"
+#include "category.h"
 #include "channel.h"
+#include "emptystate.h"
 #include "focus.h"
 #include "events.h"
 #include "gfx.h"
@@ -38,6 +48,7 @@
 #include "playstart.h"
 #include "reg.h"
 #include "scr.h"
+#include "siderail.h"
 #include "scroll.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -74,6 +85,7 @@ typedef struct {
     int kb;                       /* the keyboard is shown (the field has the focus) */
     ItemList hits[SECTIONS];
     int loading, failed;
+    NetMark net;                  /* the network when the last run started (EV_NET 1 retries) */
     unsigned seq;                 /* the run whose answer counts */
     AppTimer timer;
     char pending[OSK_TEXT_MAX];   /* trimmed text of the waiting run */
@@ -83,6 +95,7 @@ typedef struct {
     Scroller vert;
     CardOpts opts;
     int runs, done;               /* searches sent / answered (testdrive) */
+    SideRail rail;                /* home's icon rail, "Search" marked */
 } Srch;
 
 typedef struct {
@@ -201,6 +214,8 @@ static void dwell(Srch *c)
     /* a channel hit: its page loads while the focus rests on it */
     const Item *hit = c->area == FA_RESULTS && c->hits[c->sec].n ? &c->hits[c->sec].v[c->col[c->sec]] : NULL;
     channel_prefetch(hit && hit->kind == IT_CHANNEL ? hit : NULL);
+    /* a category hit: page 1 of its list the same way */
+    category_prefetch(hit && hit->kind == IT_GAME ? hit : NULL);
 }
 
 /* ---- the search run ---- */
@@ -277,6 +292,7 @@ static void fire(void *ud)
     c->timer = 0;
     if (!c->live) return;
     c->loading = 1;
+    w_net_mark(&c->net);
     SrchRun *r = calloc(1, sizeof *r);
     if (!r) return;
     r->s = s;
@@ -357,7 +373,7 @@ static void sr_leave(Screen *s)
 }
 
 static void sr_pause(Screen *s) { (void)s; ps_dwell_clear(); keys_text_mode(0); }
-static void sr_resume(Screen *s) { Srch *c = s->st; dwell(c); keys_text_mode(c->area == FA_FIELD); }
+static void sr_resume(Screen *s) { Srch *c = s->st; if (!c->rail.on) dwell(c); keys_text_mode(c->area == FA_FIELD && !c->rail.on); }
 
 static int arrow(const KeyEv *k) { return k->act == KA_DOWN || k->act == KA_REPEAT; }
 
@@ -375,6 +391,22 @@ static void to_results(Srch *c)
     dwell(c);
 }
 
+/* Down out of the keyboard's bottom row (H7): the keyboard closes, the focus goes where Down from the field goes */
+static void leave_kb_down(Srch *c)
+{
+    int kind;
+    if (n_hits(c)) to_results(c);
+    else if (note_kind(c, &kind) && kind == NOTE_ERROR) { c->kb = 0; c->area = FA_RETRY; keys_text_mode(0); }
+}
+
+/* Left at the page's left edge: home's icon rail */
+static void to_rail(Srch *c)
+{
+    keys_text_mode(0);
+    ps_dwell_clear();
+    rail_focus(&c->rail, RAIL_SEARCH);
+}
+
 static int sr_key(Screen *s, const KeyEv *k)
 {
     Srch *c = s->st;
@@ -384,11 +416,23 @@ static int sr_key(Screen *s, const KeyEv *k)
         int r = osk_key(&c->osk, k);
         if (r == OSK_CHANGED) text_changed(s);
         else if (r == OSK_SUBMIT) to_results(c);
+        else if (r == OSK_LEAVE_DOWN && k->act == KA_DOWN) leave_kb_down(c);
         if (r != OSK_NONE) app_dirty();
         return 1;
     }
     if (k->code == K_BACK) {
         if (k->act == KA_DOWN) nav_pop();
+        return 1;
+    }
+    if (c->rail.on) {
+        int r = rail_key(&c->rail, k, RAIL_SEARCH);
+        if (r == RAIL_KEY_CLICK) { rail_go(c->rail.sel, NAV_SEARCH, acc_signed_in()); return 1; }
+        if (r == RAIL_KEY_RIGHT) {
+            c->rail.on = 0;
+            if (c->area == FA_FIELD) keys_text_mode(1);
+            else dwell(c);
+            app_dirty();
+        }
         return 1;
     }
     if (c->area == FA_FIELD) {
@@ -408,6 +452,7 @@ static int sr_key(Screen *s, const KeyEv *k)
         if ((k->code == K_LEFT || k->code == K_RIGHT) && arrow(k)) {
             Osk *o = &c->osk;
             int p = o->cursor, n = (int)strlen(o->text);
+            if (k->code == K_LEFT && p == 0) { to_rail(c); return 1; }   /* the caret at the start: the rail */
             if (k->code == K_LEFT && p > 0) { p--; while (p > 0 && ((unsigned char)o->text[p] & 0xC0) == 0x80) p--; }
             if (k->code == K_RIGHT && p < n) { p++; while (p < n && ((unsigned char)o->text[p] & 0xC0) == 0x80) p++; }
             if (p != o->cursor) { o->cursor = p; app_dirty(); }
@@ -415,7 +460,8 @@ static int sr_key(Screen *s, const KeyEv *k)
         return 1;
     }
     if (c->area == FA_RETRY) {
-        if (arrow(k) && k->code == K_UP) { c->area = FA_FIELD; keys_text_mode(1); app_dirty(); }
+        if (arrow(k) && k->code == K_LEFT) to_rail(c);
+        else if (arrow(k) && k->code == K_UP) { c->area = FA_FIELD; keys_text_mode(1); app_dirty(); }
         else if (ok_click) text_changed(s);              /* attempt++: the same text again, after the wait */
         return 1;
     }
@@ -431,7 +477,7 @@ static int sr_key(Screen *s, const KeyEv *k)
         return 1;
     }
     if (!arrow(k)) return 1;
-    if (k->code == K_LEFT) { if (*col > 0) (*col)--; else return 1; }
+    if (k->code == K_LEFT) { if (*col > 0) (*col)--; else { to_rail(c); return 1; } }
     else if (k->code == K_RIGHT) { if (*col < h->n - 1) (*col)++; else return 1; }
     else if (k->code == K_DOWN || k->code == K_UP) {
         int step = k->code == K_UP ? -1 : 1, r = c->sec + step;
@@ -459,7 +505,7 @@ static int sr_key(Screen *s, const KeyEv *k)
 static void sr_text(Screen *s, const char *utf8)
 {
     Srch *c = s->st;
-    if (c->area != FA_FIELD) return;
+    if (c->area != FA_FIELD || c->rail.on) return;
     if (osk_text(&c->osk, utf8) == OSK_CHANGED) text_changed(s);
 }
 
@@ -468,8 +514,15 @@ static void draw_field(Srch *c)
     float h = field_h(), w = 0.6f * 1664.0f;
     Rectf r = rectf(PAD_L, PAD_T, w, h);
     float radius = rad(24) < h / 2 ? rad(24) : h / 2;
-    int focused = c->area == FA_FIELD;
-    gfx_rrect_stroke(r, radius, dp(2), focused ? T.c.focus : argb_fade(T.c.textMuted, 0.4f));
+    int focused = c->area == FA_FIELD && !c->rail.on;
+    /* buttons B: dark glass at rest; focused a lighter ground and a stronger glass edge, no
+     * focus-coloured ring */
+    if (focused) {
+        gfx_rrect(r, radius, argb_fade(T.c.ink, 0.12f));
+        gfx_rrect_stroke(r, radius, dp(1.5f), argb_fade(T.c.ink, 0.5f));
+    } else {
+        w_glass(r, radius, 0);
+    }
     float ix = PAD_L + dp(16);
     icon_draw(IC_home_search, ix, PAD_T + (h - dp(16)) / 2, dp(16), T.c.textMuted);
     TextStyle fs = st_field();
@@ -498,13 +551,23 @@ static void sr_draw(Screen *s)
     draw_field(c);
     int kind;
     if (note_kind(c, &kind)) {
-        w_status_note(fid(c, 2, 0), (NoteKind)kind, tr(S_search_no_results), PAD_L, results_top() + dp(10),
-                      c->area == FA_RETRY);
+        int retry_f = c->area == FA_RETRY && !c->rail.on;
+        /* an error gets the pages' empty/error state (symbol, heading, line, "Try again"; emptystate.h) in the room
+         * between the field and the keyboard or the screen's foot, the one-line note where it does not fit
+         * */
+        EmptyState e = { NOTE_ERROR, IC_NONE, NULL, NULL, NULL, 0 };
+        float top = results_top() + dp(10), w = SCREEN_W - PAD_L - dp(48);
+        float bottom = c->kb && c->area == FA_FIELD ? SCREEN_H - osk_height(&c->osk) - dp(10) : SCREEN_H - dp(60);
+        if (kind == NOTE_ERROR && bottom - top >= w_empty_state_height(&e, w))
+            w_empty_state(fid(c, 2, 0), &e, rectf(PAD_L, top, w, bottom - top), retry_f, 0, NULL);
+        else
+            w_status_note(fid(c, 2, 0), (NoteKind)kind, tr(S_search_no_results), PAD_L, top, retry_f);
     } else if (n_hits(c)) {
         float top = results_top(), off = scroller_offset(&c->vert);
         int pressed = keys_down(K_OK);
-        /* the list ends at the page padding (end 48 dp): rows are cut at x 1824 like the LazyRows */
-        gfx_push_clip(rectf(0, top, SCREEN_W - dp(48), SCREEN_H - top));
+        /* the rows run to the screen edge like the home page's (the end padding is the strip's
+         * content padding, cardrow.c) */
+        gfx_push_clip(rectf(0, top, SCREEN_W, SCREEN_H - top));
         for (int i = 0; i < SECTIONS; i++) {
             if (!c->hits[i].n) continue;
             float y = top + section_y(c, i) - off;
@@ -512,12 +575,13 @@ static void sr_draw(Screen *s)
             CardRow cr;
             section_row(c, i, &cr);
             if (y + w_cardrow_height(&cr) < top - dp(40)) continue;
-            int focused = c->area == FA_RESULTS && c->sec == i;
+            int focused = c->area == FA_RESULTS && c->sec == i && !c->rail.on;
             cr.pressed = focused && pressed;
             w_cardrow(c, &cr, y, focused);
         }
         gfx_pop_clip();
     }
+    rail_draw_st(&c->rail, &c->rail, RAIL_SEARCH);
     if (c->kb && c->area == FA_FIELD) osk_draw(&c->osk, (SCREEN_W - 840) / 2.0f, SCREEN_H - osk_height(&c->osk), 1);
     gfx_tag(NULL);
 }
@@ -526,6 +590,10 @@ static void sr_event(Screen *s, int ev, int a, void *data)
 {
     (void)data;
     if (ev == EV_IMAGE && (unsigned)a == s->gen) app_dirty();
+    /* the network is back after a run failed on it: the same text again, as "Try again" does (after the wait) */
+    int kind;
+    Srch *c = s->st;
+    if (w_net_retry(&c->net, s, ev, a, note_kind(c, &kind) && kind == NOTE_ERROR)) text_changed(s);
 }
 
 const ScreenDef search_def = {
@@ -553,7 +621,8 @@ int td_search_is(const char *args)
     Srch *c = s->st;
     int kind;
     if (!strcmp(av[0], "focus")) {
-        if (c->area == FA_FIELD) snprintf(got, sizeof got, "%s", c->kb ? "kb" : "field");
+        if (c->rail.on) snprintf(got, sizeof got, "rail:%d", c->rail.sel);
+        else if (c->area == FA_FIELD) snprintf(got, sizeof got, "%s", c->kb ? "kb" : "field");
         else if (c->area == FA_RETRY) snprintf(got, sizeof got, "retry");
         else snprintf(got, sizeof got, "results:%d:%d", c->sec, c->col[c->sec]);
     } else if (!strcmp(av[0], "note")) {

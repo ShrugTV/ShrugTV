@@ -195,6 +195,9 @@
     <string name="companion_devices_hint">Te telefony i komputery łączą się bez kodu. OK na urządzeniu i jeszcze raz OK usuwa je; wtedy znów potrzebuje kodu QR lub PIN-u.</string>
     <string name="companion_devices_empty">Nie zapamiętano jeszcze żadnych urządzeń. Połącz jedno przez „Połącz telefon”.</string>
     <string name="companion_devices_seen">Ostatnio użyte %1$s · sparowane %2$s</string>
+    <string name="companion_devices_last_used">Ostatnio użyte %1$s</string>
+    <string name="companion_devices_paired">Sparowane %1$s</string>
+    <string name="companion_devices_just_now">przed chwilą</string>
     <string name="companion_devices_confirm">Naciśnij OK jeszcze raz, aby usunąć to urządzenie</string>
     <string name="settings_chat_look_category">Wygląd</string>
     <string name="settings_chat_look_tip">Ułatwia czytanie czatu z kanapy (jak rozszerzenie 7TV do przeglądarki): kolory nazw (wybrane przez użytkowników, poprawione dla czytelności lub wszystkie w kolorze wiodącym), naprzemienne tła wierszy, cienka linia między wiadomościami, zwarte odstępy dla większej liczby wiadomości na ekranie oraz odznaki włączone lub wyłączone. Zmiany obowiązują od następnego otwartego kanału.</string>
@@ -379,6 +382,7 @@
     <string name="player_press_back_again">Naciśnij WSTECZ jeszcze raz, aby opuścić transmisję</string>
     <string name="player_audio_only_hint">Tylko dźwięk · OK przywraca obraz · czat pozostaje włączony</string>
     <string name="player_rest_hint">Wstrzymano · naciśnij dowolny przycisk, aby kontynuować</string>
+    <string name="player_pause_no_recording">Tu nie można wstrzymać: ta transmisja nie ma nagrania</string>
     <string name="player_btn_prev_category">Poprz. kategoria</string>
     <string name="player_btn_next_category">Następna kategoria</string>
     <string name="player_panel_speed">Prędkość</string>
@@ -445,6 +449,9 @@
     <string name="settings_player_vod_next_summary">Gdy nagranie się kończy, po odliczaniu startuje następne z tego kanału</string>
     <string name="settings_recordings_tip" formatted="false">Po zakończeniu nagrania po 15 sekundach następuje kolejne z tego samego kanału: następna nowsza transmisja, po najnowszej ta sprzed niej. Nagrania obejrzane w 90 % są pomijane. OK startuje od razu, Wstecz zostaje. Podczas odliczania następne nagranie już się wczytuje.</string>
     <string name="companion_qr_steps">1. Telefon w tej samej sieci Wi-Fi. 2. Zeskanuj kod aparatem. Albo otwórz ten adres w przeglądarce telefonu lub komputera i wpisz PIN:</string>
+    <string name="companion_pair_step_1">Telefon w tej samej sieci Wi-Fi</string>
+    <string name="companion_pair_step_2">Zeskanuj kod aparatem</string>
+    <string name="companion_pair_step_3">Albo otwórz ten adres w przeglądarce i wpisz PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Ważny 2 minuty i dla jednego telefonu. Wstecz zamyka.</string>
     <string name="companion_no_network">Brak sieci: połącz telewizor z Wi-Fi lub Ethernetem i włącz „Aplikację towarzyszącą na telefonie” w ustawieniach.</string>
@@ -626,6 +633,8 @@
     <string name="cat_events">Zdarzenia i wiadomości</string>
     <string name="settings_show_advanced">Pokaż ustawienia zaawansowane</string>
     <string name="settings_show_advanced_summary">Pokazuje rzadko potrzebne ustawienia (czasy, szczegóły 7TV, tematy MQTT, wygląd powiadomień) i stronę „Zaawansowane”. Ukrycie niczego nie wyłącza.</string>
+    <string name="settings_verbose_log">Szczegółowy dziennik</string>
+    <string name="settings_verbose_log_summary">Zapisuje w dzienniku strony, klawisze, przejścia odtwarzacza oraz zdarzenia okna i sieci do szukania błędów. Nigdy tokenów, haseł ani tego, co wpisujesz. Dziennik rośnie szybciej, gdy jest włączony.</string>
     <string name="settings_home_tip" formatted="false">Strona główna to to, co widzisz najpierw: start, wiersze, co ukryć, odświeżanie i rozmiar kart; podgląd po prawej pokazuje karty i ekran startowy. Nagrania obejrzane w 90 % są przyciemnione lub ukryte. Klawisz menu (≡) otwiera menu karty, kanału lub klipu, jak przytrzymanie OK; gdzie indziej zmienia widok lub otwiera „Więcej” w odtwarzaczu.</string>
     <string name="settings_quality_tip">Domyślna jakość transmisji na żywo i nagrań, niskie opóźnienie i dopasowanie liczby klatek. W odtwarzaczu przycisk Jakość zmienia ją dla oglądanej transmisji.</string>
     <string name="settings_live_tip">Co odtwarzacz robi z transmisją na żywo: przycisk Wróć na żywo, przewijanie transmisji na żywo, samoczynne ponowne uruchamianie zawieszonej transmisji, przycisk powtórki oraz co dzieje się, gdy transmisja się kończy lub zaczyna się rajd.</string>
@@ -837,7 +846,12 @@
     <string name="stats_grid_less">mniej</string>
     <string name="stats_grid_more">więcej</string>
     <string name="stats_mag_time">Czas przed telewizorem</string>
-    <string name="stats_mag_films">Około %1$d filmów</string>
+    <plurals name="stats_mag_films">
+        <item quantity="one">Mniej więcej %1$d film</item>
+        <item quantity="few">Mniej więcej %1$d filmy</item>
+        <item quantity="many">Mniej więcej %1$d filmów</item>
+        <item quantity="other">Mniej więcej %1$d filmu</item>
+    </plurals>
     <string name="stats_mag_channel">Twój kanał</string>
     <string name="stats_mag_share">%1$d %% Twojego czasu</string>
     <string name="stats_mag_hour">Twoja godzina</string>

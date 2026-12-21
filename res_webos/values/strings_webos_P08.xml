@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P08: the design options of the appearance page -->
+<resources>
+    <!-- pref_accent_source: where the primary button, the hero/channel focus frame and the progress bar take their colour -->
+    <string name="design_accent_source">Accent source</string>
+    <string name="design_from_stream">From the stream</string>
+    <string name="design_accent_source_summary">From the stream: the main button, the button focus frame on the start and channel page and the progress bar take a colour from the stream\'s picture.</string>
+    <!-- pref_tint_neutrals -->
+    <string name="design_tint">Tinted greys</string>
+    <string name="design_tint_summary">Background, surfaces and secondary text lean slightly towards the accent colour.</string>
+    <!-- pref_placeholder_art -->
+    <string name="design_placeholder_art">Colourful placeholders</string>
+    <string name="design_placeholder_art_summary">Cards without a picture yet show a dark colour gradient from the channel or category name instead of a grey area.</string>
+    <string-array name="display_accent_source">
+        <item>@string/theme_from_skin</item>
+        <item>@string/design_from_stream</item>
+    </string-array>
+    <string-array name="value_accent_source" translatable="false">
+        <item>skin</item>
+        <item>stream</item>
+    </string-array>
+</resources>

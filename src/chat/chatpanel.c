@@ -714,8 +714,10 @@ int chat_panel_tick(Uint32 now)
         release_held(nowl);
         if (P.nheld) app_dirty_at((Uint32)P.held[0].due);
     }
-    /* recording: once a second while shown (VodChatController) */
-    if (P.vod_started && P.visible && vodchat_state() == VODCHAT_RUNNING) {
+    /* recording: once a second while shown and not paused (VodChatController); a paused recording's clock stands
+     * still, and the wake-up drew a frame a second (CPU rule). The key that resumes wakes the
+     * loop, and the overdue tick runs at once. */
+    if (P.vod_started && P.visible && vodchat_state() == VODCHAT_RUNNING && media_state() != MEDIA_PAUSED) {
         if (!P.vod_tick_at || (Sint32)(now - P.vod_tick_at) >= 1000) {
             P.vod_tick_at = now;
             static VodMsg due[64];
@@ -728,7 +730,12 @@ int chat_panel_tick(Uint32 now)
         }
         app_dirty_at(P.vod_tick_at + 1000);
     }
-    if (!spring_done(&P.shown)) redraw = 1;
+    /* the spring is read here as well: chat_panel_draw skips it while the chat is unavailable (a clip without a
+     * recording), and a spring nobody reads never settles, so the player drew without end */
+    if (!spring_done(&P.shown)) {
+        spring_value(&P.shown);
+        redraw = 1;
+    }
     if (!P.visible && spring_done(&P.shown)) {
         /* hidden: lines keep arriving; nothing to draw */
         P.drawn_version = P.lines_ok ? P.lines.version : 0;

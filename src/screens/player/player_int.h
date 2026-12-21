@@ -44,6 +44,7 @@ typedef struct {
     ItemList queue;                  /* zapping row (copied) */
     int qi;
     RowType row;
+    int row_fixed;                   /* NAVF_ROW_FIXED: zap through pl.queue as handed over, no refetch (#637) */
 
     /* overlay state */
     PlOverlay ov;
@@ -162,6 +163,11 @@ void pl_toggle_chat(void);
 void pl_toggle_chat_layout(void);
 void pl_toggle_audio_only(void);
 void pl_toggle_pause(void);
+void pl_pause(void);                       /* live: only with pl_pause_offered(), else a hint (#623) */
+void pl_resume(void);                      /* live: at the paused point (P34's resume) */
+int  pl_bar_pause_button(void);            /* pl_bar.c: 0 none, 1 Pause, 2 Play (#623) */
+int  pl_bar_visible(void);                 /* pl_bar.c: buttons in the row, "More" not counted (#611) */
+int  pl_pause_offered(void);               /* the bar's Pause button: 1 = what plays may be paused now */
 void pl_leave(void);
 void pl_leave_to_mini(void);
 void pl_cover_mini_off(void);                /* red in the mini player over a page: pause as before */
@@ -186,6 +192,16 @@ int  pl_bar_tick(Uint32 now);
 void pl_bar_draw(void);                    /* gradient, clock, info corner, buttons, More menu */
 void pl_info_corner_draw(Rectf va, float alpha, float slide);
 void pl_zap_info_draw(void);
+
+int  pl_bar_volume_hit(float x, float y, Rectf *track);   /* the volume slider drawn and (x, y) on it (x < 0: drawn);
+                                                           track: its rail */
+void pl_bar_volume_focus(void);            /* the highlight goes to the volume button */
+
+/* ---- pl_volume.c: the Windows app's volume keys, wheel, slider drag and sign ---- */
+void pl_volume_sign(void);                 /* show the volume sign over the video for a moment */
+int  pl_volume_sign_shown(void);
+int  pl_volume_dragging(void);
+int  pl_volume_icon(void);                 /* IconId: volume_up, volume_down or volume_off */
 
 /* ---- pl_multi.c (multiview) ---- */
 int  pl_multi_on(void);
@@ -231,6 +247,7 @@ void pl_card_ok(void);                     /* OK on the status card: the cause's
 void pl_zap(int dir);
 void pl_zap_refetch(void);                 /* refresh pl.queue from Helix in the background */
 void pl_zap_prefetch(void);                /* the right neighbour's URL (ps_prefetch_neighbour) */
+void pl_zap_new_row(void);                 /* a new row: prepare the right neighbour again */
 void pl_lookup(void);                      /* avatar, login, follow state; stream info of an item without it */
 void pl_info_lookup(void);                 /* stream info of an item without it (pl_lookup, or after the picture) */
 int  pl_merge_info(Item *cur, const Item *got);   /* fills what a link left out; 1 = changed (pure) */

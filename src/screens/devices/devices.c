@@ -3,19 +3,22 @@
  * companion/CompanionDevicesActivity.kt, Companion.forget/disconnectAll).
  *
  * NAV_DEVICES (settings row pref_companion_devices): the phones and computers pairing.c remembers, last used first,
- * each with "Last used <ago> · paired <ago>" (DateUtils relative time, minute resolution). OK on a device arms it
- * (the second line turns into companion_devices_confirm in #FF8A80) for 4 s; OK again forgets it (pair_forget: its
+ * each with "Last used <ago>" and "Paired <ago>" on two lines (DateUtils relative time, minute resolution, "just now"
+ * under a minute, lower case inside the sentence;, Android has one line). OK on a device arms it
+ * (the second line turns into companion_devices_confirm in W_DANGER) for 4 s; OK again forgets it (pair_forget: its
  * connection ends with the server restart). "Forget all devices" (only while the list is not empty) forgets all.
  * The first device has the focus when the screen opens; without devices nothing is focusable. Back closes.
  * Improvement kept invisible: the list also refreshes when a phone pairs while the screen is open (EV_COMPANION 2);
  * Android reads it once and after each removal.
  *
- * Look (measured on the emulator, ref/shots/p30_devices*.png): black 80 %; a centred 620 dp surface column (radius
- * r(20), padding 28 dp, spacing 12 dp): title 22 sp ExtraBold, hint 13 sp textMedium, the empty text 14 sp textMuted
- * with 12 dp above and below, the list (at most 320 dp high, 4 dp padding above and below, rows 4 dp apart), then the
- * button (BTN_DIALOG: glass 0.14 / text, focused ink / background, scale 1.1). A row is a tv ListItem: 64 dp, 16 dp
- * inside, radius 8 dp, transparent, focused surfaceHigh with the focus stroke at r(10), no scale; name 15 sp
- * SemiBold text, the second line 12 sp textMuted, both with the ListItem's 0.2 sp letter spacing.
+ * Look (measured on the emulator, ref/shots/p30_devices*.png): black 70 %; a centred 620 dp dialog card (dialog_card:
+ * surfaceHigh, dialog_radius; padding 28 dp, spacing 12 dp) with the dialogs' text styles (Android
+ * had 22 sp / 24 sp line height and r(20) here): title DLG_TS_TITLE, hint DLG_TS_BODY textMedium, the empty text
+ * DLG_TS_BODY textMuted with 12 dp above and below, the list (at most 320 dp high, 4 dp padding above and below, rows 4 dp apart), then the
+ * button (BTN_DIALOG: glass 0.14 / text, focused ink / background, scale 1.1). A row is a tv ListItem: 80 dp, 16 dp
+ * inside, radius 8 dp, transparent, focused filled in the focus colour with dark content and no ring (the app's focus
+ * language,; Android: surfaceHigh with the focus stroke at r(10)), no scale; name 15 sp
+ * SemiBold text, the two lines below 12 sp textMuted (rows 80 dp for them), all with the ListItem's 0.2 sp letter spacing.
  */
 #include "app.h"
 #include "events.h"
@@ -32,6 +35,7 @@
 #include "text.h"
 #include "theme.h"
 #include "clock.h"
+#include "dialog.h"
 #include "tr.h"
 #include "widgets.h"
 #ifdef SHRUG_DESKTOP
@@ -155,26 +159,7 @@ static TextStyle inter(float sp, int weight)
     return t;
 }
 
-/* bodyLarge line height 24 sp with Trim.Both (followqr.c) */
-static float block(const char *s, const TextStyle *st0, float max_w, float x, float y, Argb col, int draw)
-{
-    if (!s || !*s) return text_line_height(st0);
-    TextStyle st = *st0;
-    TextBox box = { max_w, 0, TXT_LEFT };
-    TextMetrics m = text_measure(s, &st, &box);
-    float nat = text_line_height(&st);
-    if (m.lines <= 1) {
-        if (draw) text_draw(s, &st, &box, x, y, col);
-        return nat;
-    }
-    float lh = 24 * 2.0f * T.s.textScale;
-    float top = nat > 0 ? (lh - nat) * m.ascent / nat : 0;
-    st.line_h = lh;
-    if (draw) text_draw(s, &st, &box, x, y - top, col);
-    return (m.lines - 1) * lh + nat;
-}
-
-#define ROW_H dp(64)
+#define ROW_H dp(80)                /* name and two lines (Android: 64 dp, one line) */
 #define ROW_GAP dp(4)
 #define LIST_PAD dp(4)
 #define LIST_MAX dp(320)
@@ -191,7 +176,7 @@ static ButtonSpec forget_btn(void)
     memset(&b, 0, sizeof b);
     b.label = tr(S_settings_companion_disconnect);
     b.icon = IC_NONE;
-    b.kind = BTN_DIALOG;
+    b.kind = BTN_DANGER;
     b.bold = 1;
     return b;
 }
@@ -200,21 +185,41 @@ static ButtonSpec forget_btn(void)
 static float head(const Devs *v, float x, float y, float w, int draw)
 {
     const float gap = dp(12);
-    TextStyle title = inter(22, FW_EXTRABOLD), hint = inter(13, FW_REGULAR), empty = inter(14, FW_REGULAR);
     float y0 = y;
-    y += block(tr(S_companion_devices_title), &title, w, x, y, T.c.text, draw) + gap;
-    y += block(tr(S_companion_devices_hint), &hint, w, x, y, T.c.textMedium, draw) + gap;
-    if (!v->n) y += dp(12) + block(tr(S_companion_devices_empty), &empty, w, x, y + dp(12), T.c.textMuted, draw) + dp(12) + gap;
+    y += dialog_para(tr(S_companion_devices_title), DLG_TS_TITLE, w, x, y, T.c.text, draw) + gap;
+    y += dialog_para(tr(S_companion_devices_hint), DLG_TS_BODY, w, x, y, T.c.textMedium, draw) + gap;
+    if (!v->n)
+        y += dp(12) + dialog_para(tr(S_companion_devices_empty), DLG_TS_BODY, w, x, y + dp(12), T.c.textMuted, draw)
+           + dp(12) + gap;
     return y - y0;
+}
+
+/* A relative time inside a sentence: under a minute "just now" (DateUtils said "0 minutes ago"), else fmt_ago with
+ * its first letter in lower case ("Yesterday", German "Vor 5 Minuten" start a sentence there). Latin, Latin-1 and
+ * Cyrillic capitals; other scripts have no case. */
+static void ago_inline(int64_t then_ms, int64_t now_ms, char *out, size_t n)
+{
+    int64_t dur = now_ms > then_ms ? now_ms - then_ms : then_ms - now_ms;
+    if (dur < 60000) { snprintf(out, n, "%s", tr(S_companion_devices_just_now)); return; }
+    fmt_ago(then_ms, now_ms, out, n);
+    unsigned char *c = (unsigned char *)out;
+    if (c[0] >= 'A' && c[0] <= 'Z') c[0] = (unsigned char)(c[0] + 32);
+    else if (c[0] == 0xC3 && c[1] >= 0x80 && c[1] <= 0x9E && c[1] != 0x97) c[1] = (unsigned char)(c[1] + 32);
+    else if (c[0] == 0xD0 && c[1] >= 0x90 && c[1] <= 0x9F) c[1] = (unsigned char)(c[1] + 32);           /* А-П */
+    else if (c[0] == 0xD0 && c[1] >= 0xA0 && c[1] <= 0xAF) { c[0] = 0xD1; c[1] = (unsigned char)(c[1] - 32); } /* Р-Я */
 }
 
 static void row(Devs *v, int i, Rectf r, int focused, Screen *s)
 {
     const Dev *d = &v->d[i];
-    FocusLook f = focus_fx(fid(s, 1, i), FX_LIST, focused, 0);
-    focus_hit_rect(fid(s, 1, i), r, focused);   /* ring only when focused: pointer hits (#476) */
-    Argb bg = focused ? T.c.surfaceHigh : 0;
-    if (bg) gfx_rrect(r, dp(8), bg);
+    (void)focus_fx(fid(s, 1, i), FX_LIST, focused, 0);
+    focus_hit_rect(fid(s, 1, i), r, focused);   /* pointer hits (#476) */
+    focused = focus_lit(fid(s, 1, i), focused); /* mouse mode: the row under the pointer */
+    /* the app's focus: a filled row with dark content, no ring (the context menu's entries) */
+    if (focused) gfx_rrect(r, dp(8), T.c.focus);
+    Argb fg = focused ? (T.light ? T.c.background : 0xFF000000u) : T.c.text;
+    Argb fg2 = focused ? argb_fade(fg, 0.8f) : T.c.textMuted;
+    Argb warn = W_DANGER;                      /* the app's one delete red */
     TextStyle name = inter(15, FW_SEMIBOLD), sub = inter(12, FW_REGULAR);
     name.line_h = dp(24) * T.s.textScale;     /* titleMedium line height */
     sub.line_h = dp(16) * T.s.textScale;      /* bodySmall line height */
@@ -224,36 +229,38 @@ static void row(Devs *v, int i, Rectf r, int focused, Screen *s)
     float tx = r.x + dp(16), tw = r.w - dp(32);
     /* Compose centres the two lines' boxes; their glyphs sit 1.5 dp higher and 2 dp closer than ours with the same
      * line heights (measured against ref/shots/p30_devices.png: name top 551, second line 588) */
-    float th = name.line_h + sub.line_h, ty = r.y + (r.h - th) / 2 - dp(1.5f);
+    float th = name.line_h + 2 * sub.line_h, ty = r.y + (r.h - th) / 2 - dp(1.5f);
     TextBox nb = { tw, 1, TXT_LEFT };
-    text_draw(d->name, &name, &nb, tx, ty, T.c.text);
-    char line[300];
-    int armed = !strcmp(v->armed, d->id);
-    if (armed) {
-        snprintf(line, sizeof line, "%s", tr(S_companion_devices_confirm));
+    text_draw(d->name, &name, &nb, tx, ty, fg);
+    float ly = ty + name.line_h - dp(2);
+    if (!strcmp(v->armed, d->id)) {
+        text_draw(tr(S_companion_devices_confirm), &sub, &nb, tx, ly, warn);
     } else {
-        char a[96], b[96];
+        /* "Last used just now" / "Paired 3 minutes ago" on two lines (one line read "Zuletzt
+         * genutzt Vor 0 Minuten · gekoppelt Vor 0 Minuten", a sentence start's capital in the middle) */
+        char a[96], line[200];
         int64_t now = wall_ms();
-        fmt_ago(d->seen, now, a, sizeof a);
-        fmt_ago(d->paired, now, b, sizeof b);
-        TRF(line, sizeof line, S_companion_devices_seen, TA_S(a), TA_S(b));
+        ago_inline(d->seen, now, a, sizeof a);
+        TRF(line, sizeof line, S_companion_devices_last_used, TA_S(a));
+        text_draw(line, &sub, &nb, tx, ly, fg2);
+        ago_inline(d->paired, now, a, sizeof a);
+        TRF(line, sizeof line, S_companion_devices_paired, TA_S(a));
+        text_draw(line, &sub, &nb, tx, ly + sub.line_h, fg2);
     }
-    text_draw(line, &sub, &nb, tx, ty + name.line_h - dp(2), armed ? 0xFFFF8A80u : T.c.textMuted);
-    if (focused) focus_ring(r, rad(10), &f);
 }
 
 static void dev_draw(Screen *s)
 {
     Devs *v = s->st;
     gfx_tag("devices");
-    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xCC000000u);
+    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xB3000000u);   /* black 70 %, like the confirmations */
     const float pad = dp(28), w = dp(620), inner = w - 2 * pad, gap = dp(12);
     ButtonSpec bs = forget_btn();
     float hh = head(v, 0, 0, inner, 0), lh = list_h(v);
     float bh = v->n ? dp(40) : 0;
     float ph = pad + hh + lh + (v->n ? gap + bh : 0) + pad;
     float px = (SCREEN_W - w) / 2, py = (SCREEN_H - ph) / 2;
-    gfx_rrect(rectf(px, py, w, ph), rad(20), T.c.surface);
+    dialog_card(rectf(px, py, w, ph));
     float x = px + pad, y = py + pad;
     y += head(v, x, y, inner, 1);
     /* the list: keep the focused row visible */

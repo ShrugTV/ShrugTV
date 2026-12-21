@@ -16,9 +16,11 @@ int bridge_resolve(const char *master_url, char *out, int n, int ahead, int slot
 }
 
 void bridge_halt(int slot) { (void)slot; }
+size_t bridge_mem_bytes(void) { return 0; }
 void bridge_set_quality(int max_height) { (void)max_height; }
 void bridge_stop(int slot) { (void)slot; }
 void bridge_set_playlist_hook(BridgePlaylistHook hook) { (void)hook; }
+const volatile int *bridge_cancel_flag(void) { return NULL; }
 void bridge_set_master_hook(BridgeMasterHook hook) { (void)hook; }
 
 int bridge_resolve_vod(const char *master_url, char *out, int n, long start_ms, int slot)

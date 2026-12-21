@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the quality notes after repeated stalls. Translated by Claude, review. -->
+<resources>
+    <string name="webos_quality_auto_lowered">Wolne połączenie: jakość obniżona do %1$s</string>
+    <string name="webos_quality_auto_raised">Połączenie znów stabilne: jakość %1$s</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_perr_network">Brak połączenia z internetem. Sprawdź sieć i spróbuj ponownie.</string>
+    <string name="webos_perr_refused">Twitch nie pozwala teraz na odtwarzanie.</string>
+    <string name="webos_perr_geo">To nie jest dostępne w twoim regionie.</string>
+    <string name="webos_perr_subs">Tylko subskrybenci tego kanału mogą to oglądać.</string>
+    <string name="webos_perr_restricted">Dostęp do tego nagrania jest ograniczony.</string>
+    <string name="webos_perr_offline">Kanał jest offline.</string>
+    <string name="webos_perr_gone">Ten film nie jest już dostępny.</string>
+    <string name="webos_perr_slow">Połączenie jest zbyt wolne dla tej jakości.</string>
+    <string name="webos_perr_decoder">To urządzenie nie obsługuje tego formatu wideo.</string>
+    <string name="webos_perr_generic">Nie udało się wczytać filmu.</string>
+    <string name="webos_perr_hint_lower">OK: odtwórz w %1$s · Wstecz: wyjdź</string>
+    <string name="webos_perr_hint_last_vod">OK: obejrzyj ostatnie nagranie · Wstecz: wyjdź</string>
+    <string name="webos_perr_hint_back">OK lub Wstecz: wyjdź</string>
+    <string name="webos_perr_lowered">Jakość: %1$s</string>
+</resources>

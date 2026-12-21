@@ -21,6 +21,8 @@ typedef struct {
     int show_rank;                /* clips: rank number */
     unsigned img_group;           /* Screen.gen of the page */
     int game_info;                /* v1 append: category name and viewers under the box art */
+    int own_channel;              /* v1 append (H21): the cards sit on their channel's page, so
+                                     the info row of a VOD/clip shows its title and date instead of avatar and name */
 } CardOpts;
 
 /* Size of the card for it: picture height and total height including the info row. Returns the width in px. */

@@ -4,8 +4,9 @@
  * assets/icons/<file>_<px>.png (white on transparent, chat badges in colour, 2 px per dp of the places that draw them)
  * and generates the id table (icons_ids.h: IC_<name>, gen_icons[] with the sizes and the coloured flag).
  * A PNG is loaded on its first use (one texture per id and size, linear filtering) and kept; nothing is rasterised at
- * draw time. icon_draw picks the smallest rendered size >= the requested one (else the largest) and lets the renderer
- * scale, so focus scaling (gfx_push_scale) and odd sizes cost nothing extra.
+ * draw time. icon_draw picks the smallest rendered size >= the requested one in device pixels (size x gfx_px_scale, the
+ * Windows window scale; else the largest) and lets the renderer scale, so focus scaling (gfx_push_scale) and odd sizes
+ * cost nothing extra.
  * Tint: white PNG x tint (Compose Icon tints the whole vector, LocalContentColor); coloured icons keep their colours
  * and take only the tint's alpha. Every icon actually drawn gets an "icon" draw-log entry named after the drawable
  * (testdrive asserts); a PNG that fails to load draws and logs nothing, so such an assert catches a missing file.
@@ -92,9 +93,14 @@ void icon_draw(IconId id, float x, float y, float size_px, Argb tint)
 {
     if (id < 0 || id >= IC__N || size_px <= 0) return;
     Rectf r = rectf(x, y, size_px, size_px);
-    SDL_Texture *t = icon_tex(id, (int)(size_px + 0.999f), NULL, NULL);
+    /* the Windows window scale: the size the icon covers in device pixels picks the PNG, and
+     * the icon snaps to whole device pixels; 1 on the TV and Android */
+    float k = gfx_px_scale();
+    SDL_Texture *t = icon_tex(id, (int)(size_px * k + 0.999f), NULL, NULL);
     if (!t) return;
-    gfx_tex(t, NULL, r, gen_icons[id].coloured ? (tint | 0x00FFFFFFu) : tint);
+    Argb c = gen_icons[id].coloured ? (tint | 0x00FFFFFFu) : tint;
+    if (k == 1.0f) gfx_tex(t, NULL, r, c);
+    else gfx_tex_px(t, r, c);
     gfx_drawlog_note("icon", r, tint, gen_icon_names[id]);
 }
 
@@ -127,6 +133,7 @@ REGISTER_QUIT(icons_quit, INIT_ICONS);
 #define G_BG 0xFF0B0B0Eu          /* TvColors.Background */
 #define G_MUTED 0xFFA1A1AAu       /* textMuted of the default skin [assumption: only for the gallery] */
 #define G_ACCENT 0xFF9147FFu
+#define G_ACCENT_LIGHT 0xFFBF94FFu   /* accentLight of the default skin [assumption: only for the gallery] */
 #define G_INK 0xFFFFFFFFu
 #define G_PAGES 2
 
@@ -159,15 +166,16 @@ static void page_all(void)
 /* the places of use (home.md 3.3, player_live.md 3.5, settings.md 2.1, chat badges, theme.md 5.10) */
 static void page_uses(void)
 {
-    /* nav bar: 64 px circles at x 32, y 298 + 84 i; icon 32 px; inactive muted, active accent + onAccent (white),
-       focused ink + background colour */
+    /* nav bar: 64 px circles at x 32, y 298 + 84 i; icon 32 px; inactive muted, focused a white disc with the
+       background colour, active accentLight with a short bar at the left like siderail.c (buttons B,
+), no accent disc */
     static const char *nav[] = { "home_search", "home_start", "home_clips", "home_stats", "home_settings",
                                  "home_profile" };
     for (int i = 0; i < 6; i++) {
         float y = 298 + 84.0f * i;
-        Argb fill = i == 0 ? G_INK : i == 1 ? G_ACCENT : 0;
-        Argb tint = i == 0 ? G_BG : i == 1 ? 0xFFFFFFFFu : G_MUTED;
-        if (fill) gfx_circle(64, y + 32, 32, fill);
+        Argb tint = i == 0 ? G_BG : i == 1 ? G_ACCENT_LIGHT : G_MUTED;
+        if (i == 0) gfx_circle(64, y + 32, 32, G_INK);
+        if (i == 1) gfx_rrect(rectf(64 - 46, y + 32 - 16, 6, 32), 3, G_ACCENT_LIGHT);
         ic(nav[i], 48, y + 16, 32, tint);
     }
     /* player bar (compact): 80 px circles, 40 px icons, 100 px apart (ref shot 84) */

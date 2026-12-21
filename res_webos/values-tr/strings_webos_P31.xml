@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P31: crash and freeze hint. -->
+<resources>
+    <string name="webos_crash_notice">ShrugTV geçen sefer beklenmedik şekilde kapandı. Rapor, yardımcı uygulamanın Günlük sekmesinde.</string>
+    <string name="webos_freeze_notice">ShrugTV geçen sefer yanıt vermeyi bıraktı. Rapor, yardımcı uygulamanın Günlük sekmesinde.</string>
+</resources>

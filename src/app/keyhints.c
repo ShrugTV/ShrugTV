@@ -3,7 +3,10 @@
  * category, browse and channel: it covers no card and no hero text; at the bottom the next row is always cut there).
  * Shown only while a card has the focus in this frame (cards.c card_focused_now), so the hero buttons and the page
  * buttons get none. No network, no setting: the counter of long-OK menus lives in priv/hints.json and is read the
- * first time the legend is due (1 s after the first page), not at start. */
+ * first time the legend is due (1 s after the first page), not at start.
+ * The chips follow the input profile (keys.h): the LG remote shows "OK", "OK hold: Menu" and the
+ * colour dots; Android TV / Fire TV the same without the dots; the Windows app the keyboard's keys - "Enter", "F1 Menu"
+ * and F2/F4/F5 as caps for red, yellow and blue. There a menu opened by F1/M on a page counts like a long OK. */
 
 #include "keyhints.h"
 #include "app.h"
@@ -40,6 +43,7 @@ static struct {
     int shown;               /* the target of the last frame */
     Uint32 since;            /* when shown last changed */
     float from;              /* the alpha at that moment */
+    AppTimer timer;          /* fires at ready_at (due_cb) */
 } kh;
 
 static int is_page(const Screen *t)
@@ -88,10 +92,25 @@ static void save(void)
     jw_free(&w);
 }
 
+/* The legend's moment came: one frame decides it (a card focused in that frame), but only while one of our pages is
+ * still on top and the legend can still show. app_dirty_at could not be taken back: a page that was covered or left
+ * within the second (a gallery, the player, a fast scroll on a non-page) still drew one frame at rest
+ *. A focus change draws by itself and keyhints_draw then sees ready_at passed. */
+static void due_cb(void *ud)
+{
+    (void)ud;
+    kh.timer = 0;
+    Screen *t = nav_top();
+    if (!kh.page_gen || !t || t->gen != kh.page_gen || mini_on()) return;
+    if (!kh.loaded) load();
+    if (kh.opens < KEYHINTS_MAX_OPENS) app_dirty();
+}
+
 static void hold_off(Uint32 now)
 {
     kh.ready_at = now + DELAY_MS;
-    app_dirty_at(kh.ready_at);
+    if (kh.timer) app_timer_cancel(kh.timer);
+    kh.timer = app_timer(DELAY_MS, due_cb, NULL);
 }
 
 void keyhints_key(const KeyEv *k)
@@ -100,7 +119,8 @@ void keyhints_key(const KeyEv *k)
     if (k->code == K_UP || k->code == K_DOWN || k->code == K_LEFT || k->code == K_RIGHT) {
         if (k->act == KA_REPEAT || (k->act == KA_DOWN && kh.last_move && now - kh.last_move < FAST_MS)) hold_off(now);
         if (k->act == KA_DOWN) kh.last_move = now;
-    } else if (k->code == K_OK && k->act == KA_LONG && is_page(nav_top())) {
+    } else if (((k->code == K_OK && k->act == KA_LONG)
+                || (k->code == K_MENU && k->act == KA_CLICK && keys_profile() == KP_KEYBOARD)) && is_page(nav_top())) {
         kh.menu_pending = 1;
         kh.menu_ver = nav_version();
     }
@@ -115,7 +135,7 @@ int keyhints_tick(Uint32 now)
             if (kh.opens < KEYHINTS_MAX_OPENS) {
                 kh.opens++;
                 save();
-                fprintf(stderr, "keyhints: context menu by long OK %d/%d\n", kh.opens, KEYHINTS_MAX_OPENS);
+                fprintf(stderr, "keyhints: context menu by long OK or Menu %d/%d\n", kh.opens, KEYHINTS_MAX_OPENS);
             }
         }
     }
@@ -126,8 +146,6 @@ int keyhints_tick(Uint32 now)
         if (g) hold_off(now);
     }
     if (g && !kh.loaded && (Sint32)(now - kh.ready_at) >= 0) load();
-    /* app_dirty_at keeps one deadline, the earliest, and forgets it once it fired: ask again until ours is due */
-    if (g && (Sint32)(kh.ready_at - now) > 0) app_dirty_at(kh.ready_at);
     return 0;
 }
 
@@ -171,16 +189,18 @@ void keyhints_draw(void)
     int fav = it.user_id[0] && it.kind != IT_GAME && it.kind != IT_CLIP;   /* colorkeys.c: red */
     Chip c[5];
     int n = 0;
-    c[n++] = (Chip){ tr(S_webos_keyhint_ok), 0, tr(watch ? S_webos_keyhint_watch : S_webos_keyhint_open) };
-    c[n++] = (Chip){ tr(S_webos_keyhint_ok), 0, tr(S_webos_keyhint_hold_menu) };
-#ifndef SHRUG_ANDROID
-    /* Android TV and Fire TV pass no colour keys to the app (pl_mini.c); red before yellow and blue as on the remote */
-    if (fav) c[n++] = (Chip){ NULL, 0xFFE91916u, tr(S_webos_keyhint_favorite) };
-    c[n++] = (Chip){ NULL, 0xFFF5C518u, tr(S_webos_keyhint_search) };
-    c[n++] = (Chip){ NULL, 0xFF3D8BFFu, tr(S_webos_keyhint_settings) };
-#else
-    (void)fav;
-#endif
+    int kb = keys_profile() == KP_KEYBOARD;
+    c[n++] = (Chip){ tr(kb ? S_webos_keyhint_enter : S_webos_keyhint_ok), 0,
+                     tr(watch ? S_webos_keyhint_watch : S_webos_keyhint_open) };
+    if (kb) c[n++] = (Chip){ "F1", 0, tr(S_webos_keyhint_menu) };
+    else c[n++] = (Chip){ tr(S_webos_keyhint_ok), 0, tr(S_webos_keyhint_hold_menu) };
+    /* Android TV and Fire TV: only once a colour key has arrived there (keys.h, pl_mini.c); red before yellow and blue as on the remote;
+     * the keyboard names its stand-ins (F2, F4, F5) as caps instead of the dots */
+    if (keys_has_colour_keys()) {
+        if (fav) c[n++] = (Chip){ keys_colour_cap(K_RED), 0xFFE91916u, tr(S_webos_keyhint_favorite) };
+        c[n++] = (Chip){ keys_colour_cap(K_YELLOW), 0xFFF5C518u, tr(S_webos_keyhint_search) };
+        c[n++] = (Chip){ keys_colour_cap(K_BLUE), 0xFF3D8BFFu, tr(S_webos_keyhint_settings) };
+    }
     TextStyle ls = text_style(11, FW_MEDIUM), ks = text_style(9, FW_SEMIBOLD);
     ls.tracking = 0;
     ks.tracking = 0;
@@ -203,6 +223,8 @@ void keyhints_draw(void)
             Rectf k = rectf(x, cy - cap_h / 2, lead[i], cap_h);
             gfx_rrect_stroke(k, rad(4), 2, T.c.textMuted);
             text_draw(c[i].cap, &ks, NULL, k.x + dp(5), k.y + 2, T.c.text);
+            /* a key that stands in for a colour key keeps its colour as a bar under the cap */
+            if (c[i].dot) gfx_rrect(rectf(k.x + dp(4), k.y + k.h + 2, k.w - dp(8), 3), 1.5f, c[i].dot);
         } else {
             gfx_circle(x + dot_r, cy, dot_r, c[i].dot);
         }

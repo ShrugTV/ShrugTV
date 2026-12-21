@@ -1,5 +1,53 @@
 <!-- Generated from the changelog by tools/gen_changelog.py; do not edit by hand. -->
 
+## 3.6.0 – 2026-12-21
+
+### New
+- **Windows app, portable**: a ZIP that runs without installing. Unpacked anywhere you may write to, it keeps sign-in, settings and caches in a `data` folder next to `shrugtv.exe` and leaves the PC's own folders alone; it runs next to an installed ShrugTV with its own sign-in and window. A folder it cannot write to gets a clear message. Its update notice names the new ZIP and that `build.py win --zip` builds it (there is no download) instead of Chocolatey.
+
+### Changed
+- **New look by default**: cards whose picture is still loading show a dark gradient with the channel or category name instead of a flat grey; backgrounds, surfaces and secondary text are tinted very slightly towards the accent colour; the player bar shows fewer, larger buttons and the highlighted one grows into a pill with its name. All three can be switched back under Settings -> Appearance and Player.
+- **Buttons and focus**: one focus look across the app. Buttons rest as dark glass and turn into a white pill with a soft shadow when focused, without rings; settings rows, lists, the settings menu and the side rail follow the same rule, and the open section shows an accent bar instead of a purple block. The page under a dialog no longer shows its own focus; signing out and forgetting all devices are red.
+- **Home and cards**: larger card text, compact viewer counts ("27K"), the LIVE badge only where live and other cards mix; the header darkens the preview more; cards scrolled past the left edge fade out; a long channel name ends with "…"; the colour-key dots on the side rail show only while it has the focus.
+- **Search**: Down from the keyboard's bottom row closes it and jumps to the results.
+- **Empty and error pages** (Clips, Categories, Statistics) show a symbol, a heading and a clear button.
+- **Player bar**: one clean left edge, no background plates behind clock and info, thinner rounded progress bars. The live timeline shows a red LIVE pill at the live edge and, when behind, the delay and a "back to live" pill. Seek previews sit right above the playhead. The quality button shows the playing quality (e.g. "1080p60").
+- **Player notes**: raid, notices, "no further channel" and toasts share one stack at the top right and no longer overlap; the raid card has real "Join" and "Stay" buttons. The playback error screen dims the picture and offers its actions as buttons; loading shows a spinning ring around the avatar. Cards stay bright while the bar is open.
+- **Channel switcher, multiview, mini player**: the same focus look; the chat dims while the switcher is open; multiview pictures have rounded corners. The context menu no longer jumps sideways when focused.
+- **Connect a phone** shows numbered steps, the address and the PIN in tiles; connected devices say "just now" and put last use and pairing on separate lines.
+- **Windows**: a fine line under the title bar; the logo is dark in light skins.
+- **One style everywhere**: confirmation dialogs, toasts, keyboard, menus, tooltips, switches, the colour dialog, the tour and the "What's new" dialog follow the same focus look; rows that delete something are red; channel pages show title and age on each card instead of the channel name; the live card keeps its place in the note stack.
+- **Translations**: the texts that existed only in English and German are now in all twelve languages.
+
+### Fixed
+- **Channel page without signing in**: past broadcasts, highlights and clips now load; before, those rows stayed empty.
+
+## 3.5.0 – 2026-12-21
+
+### New
+- **Android TV**: the colour keys, P+/P−, Play and Pause of remotes that have them now work as on LG. The mini player and the key legend name the colour keys once one of them has been pressed; Fire TV remotes have none.
+- **Zapping from Browse and categories**: a stream opened from *Live channels* or a category page zaps left and right through that list, signed in or not.
+- **Faster pages**: resting on a category card loads its first page ahead, so it opens at once; the picture of the focused card loads first.
+- **The side bar stays** on Browse, categories, clips, statistics and channel pages; only Settings and the player hide it.
+- **This device** in Settings collects the options of the device the app runs on.
+- **Mini player**: a click with the pointer or mouse opens the player; after a few seconds without a key its frame fades out and the page dims after 30 s; a failing stream starts again once before the mini player closes.
+- **Windows app**: an *Interface size* setting (70–100 %, default 80 %) and a layout that fills any window shape; mouse use like a desktop program (hover, wheel, right-click menu, tooltips); the neighbour in zap direction plays ahead silently, so zapping shows the next picture at once (*Preload neighbour*, on by default).
+- **Design options to try**, all off by default: accent colour from the stream, tinted greys, colourful placeholders for missing pictures (Appearance), and a player bar whose highlighted button grows into a pill (Player).
+
+### Fixed
+- When the network comes back, the player, pictures and pages reload by themselves; a start without network says so after about 2 s instead of 8 s.
+- The live stream keeps to the live edge after stalls and long pauses; after repeated stalls it steps one quality down.
+- A key whose release got lost no longer stays held.
+- After a crash or a hang the next start says so once.
+
+## 3.4.0 – 2026-12-20
+
+### New
+- A live stream can be paused when its recording is available; playback then resumes where it was paused. Without a recording the player says so instead of pausing.
+
+### Fixed
+- In some situations the video picture stood still while the sound played on.
+
 ## 3.3.0 – 2026-12-17
 
 ### New

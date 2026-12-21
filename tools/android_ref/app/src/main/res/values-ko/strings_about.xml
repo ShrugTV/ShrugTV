@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_about.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="info_about_1">Twitch용 비공식 Android TV 클라이언트예요. 라이브 스트림, 동영상, 채팅, 채널을 리모컨으로 조작해요.</string>
+    <string name="info_about_footer">버전 %1$s · 비공식 클라이언트, Twitch와 무관</string>
+    <string name="info_privacy_controller">‘발행인 정보’에 적힌 제공자예요. 앱 자체는 제공자에게 아무것도 보내지 않아요.</string>
+</resources>

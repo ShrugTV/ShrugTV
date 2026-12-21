@@ -258,6 +258,54 @@ float rad(float radius_dp) { return radius_dp * 2.0f * T.s.cornerScale; }
 int sp_px(float sp) { return (int)lroundf(sp * 2.0f * T.s.textScale); }
 
 /* TvHomeTheme.luminanceIsLight: on the gamma-encoded components, not linear */
+/* Oklab -> sRGB of lerp_oklab's tail (kept apart so lerp_oklab stays the measured Compose copy) */
+static Argb from_lab(double L, double A, double B, Uint32 alpha)
+{
+    double l = L + 0.3963377774 * A + 0.2158037573 * B;
+    double m = L - 0.1055613458 * A - 0.0638541728 * B;
+    double s = L - 0.0894841775 * A - 1.2914855480 * B;
+    l = l * l * l;
+    m = m * m * m;
+    s = s * s * s;
+    double r = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    double g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    double bb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    return ARGB(alpha, chan(r) << 16 | chan(g) << 8 | chan(bb));
+}
+
+/* ---------------------------------------------------------------- tinted greys */
+
+#define TINT_K 0.04                   /* the share of the accent's a/b a grey takes; its lightness stays */
+#define PREF_TINT_KEY "pref_tint_neutrals"
+
+static ThemeColors resolved;          /* T.c as resolved and tinted to the skin's accent (what EV_THEME compares) */
+static ThemeColors untinted;          /* the same before any tint */
+static Argb stream_hue;               /* the stream accent the surfaces follow (theme_stream_tint), 0 = none */
+static int tint_on;
+
+/* n with TINT_K of toward's Oklab a/b, same L and alpha */
+Argb theme_tint_one(Argb n, Argb toward)
+{
+    double L, A, B, L2, A2, B2;
+    to_lab(n, &L, &A, &B);
+    to_lab(toward, &L2, &A2, &B2);
+    return from_lab(L, A + (A2 - A) * TINT_K, B + (B2 - B) * TINT_K, ARGB_A(n));
+}
+
+/* the greys of c from src towards toward: background (with chatSide) only when bg, then surfaces and muted text */
+static void tint_colors(ThemeColors *c, const ThemeColors *src, Argb toward, int bg)
+{
+    if (bg) {
+        c->background = theme_tint_one(src->background, toward);
+        c->chatSide = theme_tint_one(src->chatSide, toward);
+    }
+    c->surface = theme_tint_one(src->surface, toward);
+    c->surfaceHigh = theme_tint_one(src->surfaceHigh, toward);
+    c->placeholder = theme_tint_one(src->placeholder, toward);
+    c->textMuted = theme_tint_one(src->textMuted, toward);
+    c->textMedium = theme_tint_one(src->textMedium, toward);
+}
+
 static int is_light(Argb bg)
 {
     return 0.2126f * (ARGB_R(bg) / 255.0f) + 0.7152f * (ARGB_G(bg) / 255.0f) + 0.0722f * (ARGB_B(bg) / 255.0f) > 0.5f;
@@ -441,20 +489,51 @@ static int same_style(const ThemeStyle *a, const ThemeStyle *b)
            a->animations == b->animations;
 }
 
+/* The stream's surfaces over the resolved colours (theme_stream_tint); 1 = T.c changed */
+static int apply_stream_tint(void)
+{
+    ThemeColors c = resolved;
+    if (tint_on && stream_hue) tint_colors(&c, &untinted, stream_hue, 0);
+    if (!memcmp(&c, &T.c, sizeof c)) return 0;
+    T.c = c;
+    video_theme(&T, &TV);
+    return 1;
+}
+
 void theme_reload(void)
 {
     Theme t;
     skins_sync(pref_reader(PREF_CUSTOM_KEY, NULL));
     theme_resolve_with(pref_reader, NULL, &t);
-    int changed = memcmp(&t.c, &T.c, sizeof t.c) || !same_style(&t.s, &T.s) || strcmp(t.id, T.id) ||
+    /* the default counts too (on since): the raw store alone left a fresh install untinted */
+    int is_bool = 0, b = 0;
+    tint_on = prefs_raw_get(PREF_TINT_KEY, &is_bool, &b, NULL) ? is_bool && b : 1;   /* settings.xml default true */
+    untinted = t.c;
+    if (tint_on) tint_colors(&t.c, &untinted, t.c.accent, 1);
+    int changed = memcmp(&t.c, &resolved, sizeof t.c) || !same_style(&t.s, &T.s) || strcmp(t.id, T.id) ||
                   strcmp(t.name, T.name);
     if (t.s.cornerScale != T.s.cornerScale || t.s.borderWidth != T.s.borderWidth) shape_gen++;
     if (t.s.font != T.s.font || t.s.textScale != T.s.textScale) font_gen++;
+    resolved = t.c;
     T = t;
     video_theme(&T, &TV);
+    apply_stream_tint();
     if (changed) {
         gen++;
         app_emit(EV_THEME, 0, NULL, NULL);
+        app_dirty();
+    }
+}
+
+/*: with pref_tint_neutrals the surfaces and the muted text follow the stream accent c (0 = back to
+ * the skin's accent); the background keeps the skin's tint, its gradients are baked per colour (backdrop.c, shade.c).
+ * Once per change of c, not per frame: bumps theme_gen (cached layers redraw) without EV_THEME. */
+void theme_stream_tint(Argb c)
+{
+    if (c == stream_hue) return;
+    stream_hue = c;
+    if (apply_stream_tint()) {
+        gen++;
         app_dirty();
     }
 }
@@ -536,7 +615,7 @@ static void on_pref(const char *key, void *ud)
 {
     (void)ud;
     if (!key || !strcmp(key, "*") || !strcmp(key, PREF_SKIN_KEY) || !strcmp(key, PREF_CUSTOM_KEY) ||
-        !strncmp(key, "pref_theme_", 11))
+        !strncmp(key, "pref_theme_", 11) || !strcmp(key, PREF_TINT_KEY))
         theme_reload();
 }
 
@@ -544,6 +623,7 @@ int theme_init(void)
 {
     T = *skin_default();
     TV = T;
+    resolved = untinted = T.c;
     migrate();
     theme_reload();
     if (!listening) listening = prefs_listen("", on_pref, NULL);

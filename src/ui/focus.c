@@ -10,16 +10,24 @@
  * The theme's "animations" switch does not stop the focus scale (theme.md 4.4: it only drives cross-fades and the
  * splash), so this file starts its tweens itself instead of through tween_to.
  * Per kind (Android sources): card = CardDefaults.scale(focusScale) + focusFrame + focusGlow 14 dp (Widgets.kt);
- * button = ShrugButton: min(focusScale, 1.06), frame inset 2 dp, glow 10 dp; nav = home IconButton: library 1.1, no
- * frame; list = settings rows (noZoom + rowBorder); library button = plain tv-material Button 1.1 without frame
+ * nav = home IconButton: library 1.1, no frame; library button = plain tv-material Button 1.1 without frame
  * (theme-v3); swatch = colour dialog swatch: ClickableSurface 1.1 with a fixed 3 dp frame in the focus colour.
+ * The app's one focus language (the author's "buttons B") departs from Android for buttons and rows:
+ * a lit button is a white pill at 1.10 (1.0 when the theme's focus scale is off) with a soft shadow (y 8 px, blur
+ * 28 px, black 45 %) and no frame or glow in any focus style; nav items and library buttons get the same shadow; list
+ * rows have no frame (their white fill shows the focus, widgets.c).
+ * Desktop mouse mode (keys_mouse_mode): the hover takes the focus look's place - half the focus
+ * scale, a thin faded frame on cards, no glow, no frame on buttons and rows (their fill shows it, focus_lit) - and the
+ * focused element is drawn as if unfocused. The hit list keeps the real focus: the pointer steers by it.
  */
 #include "focus.h"
 #include "anim.h"
 #include "app.h"
 #include "gfx.h"
+#include "keys.h"
 #include "theme.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define FOCUS_IN_MS 300
@@ -46,7 +54,8 @@ FocusId fid_str(const void *scope, const char *key)
 typedef struct {
     FocusId id;
     Tween tw;
-    signed char focused, pressed;
+    signed char focused, pressed;   /* the screen's focus (hit list) */
+    signed char lit;                /* what the scale animates to: the focus, or the hover in mouse mode */
     unsigned seen;
 } Ent;
 
@@ -56,11 +65,48 @@ static unsigned frame_no = 1;
 
 /* pointer hit list: built while drawing, read from the frame before */
 #define HITS 256
-typedef struct { FocusId id; Rectf r; int focused; } Hit;
+#define SCROLLS 64
+typedef FocusHit Hit;
 static Hit hits[2][HITS];
 static int n_hits[2], cur_hits;
 static FocusId last_fx;
 static int have_last_fx;
+/* the scrollers read while drawing, in order (focus_scroll_note), per frame like the hits. A scroller's elements are
+ * the ones drawn while the clip pushed after it was read is still open (depth, mark); parent: the scroller around it */
+typedef struct { void *sc; int depth; unsigned mark, pushes; int parent; } Note;
+static Note notes[2][SCROLLS];
+static void *scrolls[2][SCROLLS];
+static int n_scrolls[2];
+
+/* desktop mouse mode: the pointer and the element under it */
+#define TIP_MS 600
+static struct { float x, y; int in; } pointer;
+static FocusId hover_id;
+static int hover_on;
+static Uint32 hover_t0;
+
+/* no focus under a dialog: the probe of the covering overlay, and whether its own draw began */
+static int (*cover_probe)(void);
+static int cover_drawn;
+static unsigned cover_frame;      /* frame_no the cached answer belongs to */
+static int cover_on;
+
+void focus_cover(int (*covers)(void)) { cover_probe = covers; cover_frame = 0; }
+void focus_cover_drawn(void) { cover_drawn = 1; }
+
+int focus_covered(void)
+{
+    if (cover_drawn || !cover_probe) return 0;
+    if (cover_frame != frame_no) {   /* the stack does not change while a frame is drawn: ask once per frame */
+        cover_on = cover_probe() != 0;
+        cover_frame = frame_no;
+    }
+    return cover_on;
+}
+
+#define SHADOW_BLUR 28.0f
+#define SHADOW_DY 8.0f
+#define SHADOW_C 0x73000000u      /* black 45 % */
 
 static Ent *find(FocusId id)
 {
@@ -74,7 +120,7 @@ static float kind_scale(FocusKind k)
 {
     switch (k) {
     case FX_CARD: return T.s.focusScale;
-    case FX_BUTTON: return T.s.focusScale < 1.06f ? T.s.focusScale : 1.06f;
+    case FX_BUTTON: return T.s.focusScale > 1.0f ? 1.10f : 1.0f;   /* buttons B */
     case FX_NAV: case FX_LIB_BUTTON: case FX_SWATCH: return 1.1f;
     default: return 1.0f;
     }
@@ -98,8 +144,14 @@ FocusLook focus_fx(FocusId id, FocusKind kind, int focused, int pressed)
     FocusLook f;
     memset(&f, 0, sizeof f);
     focused = focused != 0;
-    pressed = focused && pressed;
-    float target = focused && !pressed ? kind_scale(kind) : 1.0f;
+    int covered = focus_covered();
+    if (covered) focused = 0;            /* the page under a dialog */
+    int mouse = keys_mouse_mode();
+    int lit = covered ? 0 : mouse ? hover_on && id == hover_id : focused;
+    pressed = lit && focused && pressed;
+    float ks = kind_scale(kind);
+    if (mouse) ks = 1.0f + (ks - 1.0f) * 0.5f;     /* a hover is a lighter touch than the TV's focus */
+    float target = lit && !pressed ? ks : 1.0f;
 
     last_fx = id;
     have_last_fx = 1;
@@ -113,10 +165,11 @@ FocusLook focus_fx(FocusId id, FocusKind kind, int focused, int pressed)
         tween_set(&e->tw, 1.0f);
     }
     if (e) {
-        if (focused != e->focused || pressed != e->pressed) {
-            int ms = focused != e->focused ? (focused ? FOCUS_IN_MS : FOCUS_OUT_MS) : (pressed ? PRESS_MS : RELEASE_MS);
+        e->focused = (signed char)focused;
+        if (lit != e->lit || pressed != e->pressed) {
+            int ms = lit != e->lit ? (lit ? FOCUS_IN_MS : FOCUS_OUT_MS) : (pressed ? PRESS_MS : RELEASE_MS);
             start(&e->tw, target, ms);
-            e->focused = (signed char)focused;
+            e->lit = (signed char)lit;
             e->pressed = (signed char)pressed;
         } else if (e->tw.to != target) {
             start(&e->tw, target, FOCUS_IN_MS);   /* the theme's scale changed while focused */
@@ -126,25 +179,33 @@ FocusLook focus_fx(FocusId id, FocusKind kind, int focused, int pressed)
     } else {
         f.scale = target;
     }
-    f.t = focused ? 1.0f : 0.0f;          /* colours switch without a fade (theme.md 4.1) */
+    f.t = lit ? 1.0f : 0.0f;              /* colours switch without a fade (theme.md 4.1) */
 
     float theme_w = T.s.focusStyle == FOCUS_SCALE ? 0.0f : dp(T.s.borderWidth);   /* TvStyle.borderWidth */
     int glow = T.s.focusStyle == FOCUS_GLOW && focused && !pressed;
     f.border = T.c.focus;
     f.glow = argb_fade(T.c.focus, 0.55f);
+    if (lit && !pressed && (kind == FX_BUTTON || kind == FX_LIB_BUTTON || kind == FX_NAV)) {
+        f.shadow_blur = SHADOW_BLUR;   /* buttons B: the lit pill floats */
+        f.shadow_dy = SHADOW_DY;
+        f.shadow = SHADOW_C;
+    }
+    if (mouse) {
+        /* no TV frame and no glow with the mouse: a thin faded frame shows which card the pointer is on */
+        if (kind == FX_CARD && lit) {
+            f.border_w = dp(1.5f);
+            f.border = argb_fade(T.c.focus, 0.6f);
+        }
+        return f;
+    }
     switch (kind) {
     case FX_CARD:
         f.border_w = focused ? theme_w : 0;
         f.glow_blur = glow ? dp(14) : 0;
         break;
     case FX_BUTTON:
-        f.border_w = focused ? theme_w : 0;
-        f.border_inset = dp(2);
-        f.glow_blur = glow ? dp(10) : 0;
-        break;
     case FX_LIST:
-        f.border_w = focused ? theme_w : 0;
-        break;
+        break;                    /* buttons B: no frame, no glow; the fill shows the focus */
     case FX_SWATCH:
         f.border_w = focused ? dp(3) : 0;
         break;
@@ -153,6 +214,19 @@ FocusLook focus_fx(FocusId id, FocusKind kind, int focused, int pressed)
     }
     if (f.border_w <= 0) f.border_w = 0;
     return f;
+}
+
+/* the innermost scroller whose clip is open now: read at depth d under the clip it saw there (mark), and the clip at
+ * level d + 1 was pushed after it was read */
+static int open_note(void)
+{
+    int depth = gfx_clip_depth();
+    const Note *nt = notes[cur_hits];
+    for (int k = n_scrolls[cur_hits] - 1; k >= 0; k--)
+        if (depth > nt[k].depth && gfx_clip_serial(nt[k].depth) == nt[k].mark &&
+            gfx_clip_serial(nt[k].depth + 1) > nt[k].pushes)
+            return k;
+    return -1;
 }
 
 static void hit_add(FocusId id, Rectf r, int focused)
@@ -171,10 +245,12 @@ static void hit_add(FocusId id, Rectf r, int focused)
     h[n].id = id;
     h[n].r = fr;
     h[n].focused = focused;
+    h[n].seq = open_note();
+    h[n].tip[0] = 0;
     n_hits[cur_hits] = n + 1;
 }
 
-void focus_hit_rect(FocusId id, Rectf r, int focused) { hit_add(id, r, focused != 0); }
+void focus_hit_rect(FocusId id, Rectf r, int focused) { hit_add(id, r, focused != 0 && !focus_covered()); }
 
 static void hit_last(Rectf r)
 {
@@ -195,6 +271,17 @@ int focus_hit_at(float x, float y, FocusId *id, Rectf *r)
     return 0;
 }
 
+int focus_hit_find(FocusId id, Rectf *r)
+{
+    const Hit *h = hits[!cur_hits];
+    for (int i = n_hits[!cur_hits] - 1; i >= 0; i--)
+        if (h[i].id == id) {
+            if (r) *r = h[i].r;
+            return 1;
+        }
+    return 0;
+}
+
 int focus_hit_focused(FocusId *id, Rectf *r)
 {
     const Hit *h = hits[!cur_hits];
@@ -209,9 +296,95 @@ int focus_hit_focused(FocusId *id, Rectf *r)
 
 Uint32 focus_hit_frame(void) { return frame_no; }
 
+/* ---- desktop mouse mode ---- */
+
+static void hover_update(void)
+{
+    FocusId id = 0;
+    int on = pointer.in && keys_mouse_mode() && focus_hit_at(pointer.x, pointer.y, &id, NULL);
+    if (on == hover_on && (!on || id == hover_id)) return;
+    hover_on = on;
+    hover_id = on ? id : 0;
+    hover_t0 = app_now();
+    app_dirty();
+    if (on) app_dirty_at(hover_t0 + TIP_MS);     /* the tooltip, if the element has one */
+}
+
+void focus_pointer_at(float x, float y)
+{
+    pointer.x = x;
+    pointer.y = y;
+    pointer.in = 1;
+    hover_update();
+}
+
+void focus_pointer_leave(void)
+{
+    pointer.in = 0;
+    hover_update();
+}
+
+int focus_hovered(FocusId *id)
+{
+    if (!hover_on || !keys_mouse_mode()) return 0;
+    if (id) *id = hover_id;
+    return 1;
+}
+
+Uint32 focus_hover_since(void) { return hover_on ? hover_t0 : 0; }
+
+int focus_lit(FocusId id, int focused)
+{
+    if (focus_covered()) return 0;
+    if (!keys_mouse_mode()) return focused;
+    return hover_on && id == hover_id;
+}
+
+void focus_hit_tip(FocusId id, const char *text)
+{
+    Hit *h = hits[cur_hits];
+    for (int i = n_hits[cur_hits] - 1; i >= 0; i--)
+        if (h[i].id == id) {
+            snprintf(h[i].tip, sizeof h[i].tip, "%s", text ? text : "");
+            return;
+        }
+}
+
+void focus_scroll_note(void *scroller)
+{
+    int n = n_scrolls[cur_hits], depth = gfx_clip_depth();
+    if (n > 0 && scrolls[cur_hits][n - 1] == scroller && notes[cur_hits][n - 1].depth == depth) return;
+    if (n >= SCROLLS) return;
+    Note *nt = &notes[cur_hits][n];
+    nt->parent = open_note();
+    nt->sc = scroller;
+    nt->depth = depth;
+    nt->mark = gfx_clip_serial(depth);
+    nt->pushes = gfx_clip_pushes();
+    scrolls[cur_hits][n] = scroller;
+    n_scrolls[cur_hits] = n + 1;
+}
+
+int focus_hit_list(int done, const FocusHit **out)
+{
+    int k = done ? !cur_hits : cur_hits;
+    *out = hits[k];
+    return n_hits[k];
+}
+
+int focus_scroll_list(void *const **out)
+{
+    *out = scrolls[!cur_hits];
+    return n_scrolls[!cur_hits];
+}
+
+int focus_scroll_parent(int k) { return k >= 0 && k < n_scrolls[!cur_hits] ? notes[!cur_hits][k].parent : -1; }
+
 void focus_glow(Rectf r, float radius_px, const FocusLook *f)
 {
     hit_last(r);
+    if (f->shadow_blur > 0 && ARGB_A(f->shadow))
+        gfx_glow(rectf(r.x, r.y + f->shadow_dy, r.w, r.h), radius_px, f->shadow_blur, f->shadow);
     if (f->glow_blur > 0) gfx_glow(r, radius_px, f->glow_blur, f->glow);
 }
 
@@ -251,5 +424,8 @@ void focus_gc(void)
     frame_no++;
     cur_hits = !cur_hits;
     n_hits[cur_hits] = 0;
+    n_scrolls[cur_hits] = 0;
     have_last_fx = 0;
+    cover_drawn = 0;
+    hover_update();              /* the frame just drawn may have moved something under a resting pointer */
 }

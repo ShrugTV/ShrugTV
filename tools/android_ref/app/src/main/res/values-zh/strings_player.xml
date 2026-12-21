@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_player.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="player_mini_ask">在迷你播放器中继续观看？</string>
+    <string name="player_mini_ask_keys">确定：迷你播放器 · 返回：退出</string>
+    <string name="player_mini_full">全屏</string>
+    <string name="player_mini_close">关闭</string>
+    <string name="colorkey_favorite_added">已加入收藏</string>
+    <string name="colorkey_favorite_removed">已移出收藏</string>
+</resources>

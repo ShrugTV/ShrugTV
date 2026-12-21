@@ -4,7 +4,8 @@
  *   livecard.c   the "X is live" card inside the player (a PlayerExt; PlayerCards.kt, PlayerCardsController.kt)
  *   startres.c   "Open the last channel on start" (StartResume.kt) and the 15 min player restore (PlayerRestore)
  *   lifecycle.c  foreground/background: ticker on/off, companion linger 120 s (login_misc-29)
- *   crash.c      last_crash.txt on a fatal signal (CrashReporter.kt) */
+ *   crash.c      last_crash.txt on a fatal signal or exception (CrashReporter.kt); crash.h
+ *   crashwatch.c the freeze watchdog, the hint at the next start, GET /api/crash */
 #ifndef SHRUG_LIVECARD_H
 #define SHRUG_LIVECARD_H
 

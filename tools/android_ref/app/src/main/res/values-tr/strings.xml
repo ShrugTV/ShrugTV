@@ -195,6 +195,9 @@
     <string name="companion_devices_hint">Bu telefonlar ve bilgisayarlar kodsuz bağlanır. Bir cihazda OK, sonra tekrar OK onu kaldırır; sonra yeniden QR kodu veya PIN gerekir.</string>
     <string name="companion_devices_empty">Henüz hatırlanan cihaz yok. \"Telefon bağla\" ile bir cihaz bağlayın.</string>
     <string name="companion_devices_seen">Son kullanım %1$s · eşleşme %2$s</string>
+    <string name="companion_devices_last_used">Son kullanım %1$s</string>
+    <string name="companion_devices_paired">Eşleşme %1$s</string>
+    <string name="companion_devices_just_now">az önce</string>
     <string name="companion_devices_confirm">Bu cihazı kaldırmak için tekrar OK\'e basın</string>
     <string name="settings_chat_look_category">Görünüm</string>
     <string name="settings_chat_look_tip">Sohbeti koltuktan okumayı kolaylaştırır (7TV tarayıcı eklentisi gibi): isim renkleri (seçildiği gibi, okunur hale getirilmiş veya hepsi vurgu renginde), değişen satır arka planları, mesajlar arasında ince bir çizgi, ekrana daha çok mesaj sığdıran sıkı aralık ve rozetleri açma/kapatma. Değişiklikler bir sonraki açtığınız kanalda geçerli olur.</string>
@@ -379,6 +382,7 @@
     <string name="player_press_back_again">Yayından çıkmak için GERİ\'ye bir kez daha basın</string>
     <string name="player_audio_only_hint">Yalnızca ses · OK görüntüyü geri getirir · sohbet açık kalır</string>
     <string name="player_rest_hint">Duraklatıldı · devam etmek için herhangi bir tuşa basın</string>
+    <string name="player_pause_no_recording">Burada duraklatılamaz: bu yayının kaydı yok</string>
     <string name="player_btn_prev_category">Önceki kategori</string>
     <string name="player_btn_next_category">Sonraki kategori</string>
     <string name="player_panel_speed">Hız</string>
@@ -445,6 +449,9 @@
     <string name="settings_player_vod_next_summary">Bir kayıt bittiğinde, geri sayımın ardından kanalın sonraki kaydı başlar</string>
     <string name="settings_recordings_tip" formatted="false">Bir kaydın sonunda 15 saniye sonra aynı kanalın sonraki kaydı gelir: bir sonraki daha yeni yayın, en yenisinden sonra ondan önceki. %90 izlenen kayıtlar atlanır. OK hemen başlatır, Geri kalır. Geri sayım sürerken sonraki kayıt zaten yükleniyor.</string>
     <string name="companion_qr_steps">1. Telefon aynı Wi-Fi\'de olsun. 2. Kodu kamerayla tarayın. Veya bu adresi bir telefonun ya da bilgisayarın tarayıcısında açıp PIN\'i girin:</string>
+    <string name="companion_pair_step_1">Telefon aynı Wi-Fi\'de olsun</string>
+    <string name="companion_pair_step_2">Kodu kamerayla tarayın</string>
+    <string name="companion_pair_step_3">Veya bu adresi bir tarayıcıda açıp PIN\'i girin</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">2 dakika ve tek telefon için geçerli. Geri kapatır.</string>
     <string name="companion_no_network">Ağ yok: TV\'yi Wi-Fi\'ye veya Ethernet\'e bağlayın ve ayarlarda \"Telefon eşlikçisi\"ni açın.</string>
@@ -626,6 +633,8 @@
     <string name="cat_events">Olaylar ve mesajlar</string>
     <string name="settings_show_advanced">Gelişmiş ayarları göster</string>
     <string name="settings_show_advanced_summary">Nadiren gereken ayarları (zamanlamalar, 7TV ayrıntıları, MQTT konuları, bildirim görünümleri) ve \"Gelişmiş\" sayfasını gösterir. Gizlemek hiçbir şeyi kapatmaz.</string>
+    <string name="settings_verbose_log">Ayrıntılı günlük</string>
+    <string name="settings_verbose_log_summary">Sorun gidermek için sayfaları, tuşları, oynatıcı geçişlerini, pencere ve ağ olaylarını günlüğe yazar. Asla token, parola veya yazdıklarınızı yazmaz. Açıkken günlük daha hızlı büyür.</string>
     <string name="settings_home_tip" formatted="false">Ana sayfa ilk gördüklerini toplar: başlangıç, satırlar, gizlenecekler, yenileme ve kart boyutu; sağdaki önizleme kartları ve açılış ekranını gösterir. %90 izlenen kayıtlar soluk gösterilir veya gizlenir. Menü tuşu (≡) bir kartın, kanalın veya klibin menüsünü açar, OK\'a basılı tutmak gibi; başka yerde görünümü değiştirir veya oynatıcıda \"Daha fazla\"yı açar.</string>
     <string name="settings_quality_tip">Canlı yayınlar ve kayıtlar (VOD) için varsayılan kalite, düşük gecikme ve kare hızı eşleme. Oynatıcıda Kalite düğmesi, izlediğiniz yayın için bunu değiştirir.</string>
     <string name="settings_live_tip">Oynatıcının canlı yayınla ne yaptığı: Canlıya dön düğmesi, canlı yayını geri sarma, takılan yayını kendiliğinden yeniden başlatma, tekrar oynat düğmesi ve bir yayın bittiğinde veya baskın başladığında ne olacağı.</string>
@@ -837,7 +846,10 @@
     <string name="stats_grid_less">az</string>
     <string name="stats_grid_more">çok</string>
     <string name="stats_mag_time">TV karşısında geçen süre</string>
-    <string name="stats_mag_films">Yaklaşık %1$d film kadar</string>
+    <plurals name="stats_mag_films">
+        <item quantity="one">Yaklaşık %1$d film kadar</item>
+        <item quantity="other">Yaklaşık %1$d film kadar</item>
+    </plurals>
     <string name="stats_mag_channel">Kanalınız</string>
     <string name="stats_mag_share">Zamanınızın %%%1$d\'i</string>
     <string name="stats_mag_hour">Sizin saatiniz</string>

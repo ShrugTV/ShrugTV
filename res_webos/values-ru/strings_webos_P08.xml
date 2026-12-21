@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_accent_source">Источник акцента</string>
+    <string name="design_from_stream">Из трансляции</string>
+    <string name="design_accent_source_summary">Из трансляции: главная кнопка, рамка фокуса кнопок на главной и странице канала и полоса прогресса берут цвет из картинки трансляции.</string>
+    <string name="design_tint">Тонированный серый</string>
+    <string name="design_tint_summary">Фон, поверхности и второстепенный текст слегка смещаются к цвету акцента.</string>
+    <string name="design_placeholder_art">Цветные заглушки</string>
+    <string name="design_placeholder_art_summary">Карточки без картинки показывают тёмный градиент по имени канала или категории вместо серой области.</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string-array name="display_accent_source">
+        <item>@string/theme_from_skin</item>
+        <item>@string/design_from_stream</item>
+    </string-array>
+</resources>

@@ -5,16 +5,20 @@
  *   rw_interval <ms>                    the lookup's minute (6 tries, one every <ms>; default 60000)
  *   rw_do <what> [arg]                  replay | live | step <+1/-1> | chapter <+1/-1> | enter <timeline s> (a seek
  *                                       when in the recording already) | chapters (the live Chapters button) |
- *                                       exit | lookup (the deferred first try now)
+ *                                       exit | lookup (the deferred first try now) | pause_pos <timeline s> (moves
+ *                                       the noted point of a pause on live)
  *   rw_is <what> <value>                found (video id, 0 none), lookups (count), live, archive, loading, replay,
  *                                       sw (none/archive/live), row (timeline row focused), nch, panel (the live
  *                                       Chapters overlay open, 0/1), hud (substring,
  *                                       "" = none), pos / dur (timeline seconds, +-3 or +- a third
- *                                       argument), item (id or login), kind (stream/vod/clip)
+ *                                       argument), item (id or login), kind (stream/vod/clip), paused (the
+ *                                       pipeline, 0/1), pause_set (a paused live point noted), offered (pause on
+ *                                       live offered), behind (dur - pos, seconds, near), resumes ("<in the live stream>/<into the recording>")
  *   hl_open                             the Highlights button's action
  *   hl_is <what> <value>                state (closed/loading/list/empty/error), count, focus, from (0/1),
  *                                       requests (Helix calls so far)
- * Metrics: rewind_found, rewind_lookups, rewind_to_archive_ms, rewind_to_live_ms, rewind_replay_done.
+ * Metrics: rewind_found, rewind_lookups, rewind_to_archive_ms, rewind_to_live_ms, rewind_replay_done,
+ * rewind_resumes_live, rewind_resumes_archive.
  */
 #include "rw_int.h"
 
@@ -128,6 +132,25 @@ static void test_plans(void)
     p = rw_plan_in_archive(50000, 0, 0);
     check_i("no duration", p.kind, RWP_IN_ARCHIVE);
     check_i("no duration target", p.target_ms, 0);
+    /* going on after a pause on live (#623): 2 h in, window 30 s */
+    p = rw_plan_resume(7195000, 7200000, 30000);
+    check_i("resume: short pause", p.kind, RWP_IN_WINDOW);
+    check_i("resume: short pause, no move", p.delta_ms, 0);
+    p = rw_plan_resume(7172000, 7200000, 30000);
+    check_i("resume: at the window's margin", p.kind, RWP_IN_WINDOW);
+    p = rw_plan_resume(7140000, 7200000, 30000);
+    check_i("resume: past the window", p.kind, RWP_INTO_ARCHIVE);
+    check_i("resume: at the paused point", p.target_ms, 7140000);
+    p = rw_plan_resume(7150000, 7200000, 60000);
+    check_i("resume: a longer window holds it", p.kind, RWP_IN_WINDOW);
+    p = rw_plan_resume(7180000, 7200000, 0);
+    check_i("resume: no window, near the edge", p.kind, RWP_IN_WINDOW);
+    p = rw_plan_resume(7170000, 7200000, 0);
+    check_i("resume: no window, 30 s back", p.kind, RWP_INTO_ARCHIVE);
+    p = rw_plan_resume(-5, 7200000, 0);
+    check_i("resume: clamp 0", p.target_ms, 0);
+    p = rw_plan_resume(9000000, 7200000, 0);
+    check_i("resume: ahead of the edge", p.kind, RWP_IN_WINDOW);
     check_i("leave at 14 s", rw_should_leave_archive(7186000, 7200000), 1);
     check_i("stay at 15 s", rw_should_leave_archive(7185000, 7200000), 0);
     check_i("no duration stays", rw_should_leave_archive(0, 0), 0);
@@ -284,6 +307,12 @@ int td_rw_do(const char *td_args_)
     else if (!strcmp(w, "chapters")) rw_chapters_open();
     else if (!strcmp(w, "exit")) rw_exit_archive();
     else if (!strcmp(w, "lookup")) rw_lookup_now();
+    else if (!strcmp(w, "pause_pos")) {
+        /* the noted point of a pause on live moved back: the replayed recording does not grow with the fake clock,
+         * so a long pause's own point would lie past its end (#623) */
+        if (!rw.pause_set) { td_fail("rw_do pause_pos: no pause on live noted"); return 1; }
+        rw.pause_pos = (long)v * 1000L;
+    }
     else { td_fail("rw_do: unknown %s", w); return 1; }
     app_dirty();
     return 0;
@@ -312,9 +341,14 @@ int td_rw_is(const char *td_args_)
     else if (!strcmp(w, "nch")) snprintf(got, sizeof got, "%d", rw.nch);
     else if (!strcmp(w, "panel")) snprintf(got, sizeof got, "%d", pv_chapters_shown());
     else if (!strcmp(w, "hud")) snprintf(got, sizeof got, "%s", rw.hud_until ? rw.hud : "");
+    else if (!strcmp(w, "behind")) { snprintf(got, sizeof got, "%ld", (dur - pos) / 1000); near = 1; }
     else if (!strcmp(w, "pos")) { snprintf(got, sizeof got, "%ld", pos / 1000); near = 1; }
     else if (!strcmp(w, "dur")) { snprintf(got, sizeof got, "%ld", dur / 1000); near = 1; }
     else if (!strcmp(w, "item")) snprintf(got, sizeof got, "%s", rw.cur.id[0] ? rw.cur.id : rw.cur.login);
+    else if (!strcmp(w, "paused")) snprintf(got, sizeof got, "%d", media_state() == MEDIA_PAUSED);
+    else if (!strcmp(w, "pause_set")) snprintf(got, sizeof got, "%d", rw.pause_set);
+    else if (!strcmp(w, "offered")) snprintf(got, sizeof got, "%d", rw_pause_offered());
+    else if (!strcmp(w, "resumes")) snprintf(got, sizeof got, "%d/%d", rw.n_resumes[0], rw.n_resumes[1]);
     else if (!strcmp(w, "kind")) snprintf(got, sizeof got, "%s", rw.cur.kind == IT_VOD ? "vod" : rw.cur.kind == IT_CLIP ? "clip" : "stream");
     else { td_fail("rw_is: unknown %s", w); return 1; }
     int ok;

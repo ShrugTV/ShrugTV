@@ -124,7 +124,10 @@
     <string name="stats_grid_less">wenig</string>
     <string name="stats_grid_more">viel</string>
     <string name="stats_mag_time">Zeit vor dem Fernseher</string>
-    <string name="stats_mag_films">Das sind etwa %1$d Spielfilme.</string>
+    <plurals name="stats_mag_films">
+        <item quantity="one">Das ist etwa %1$d Spielfilm.</item>
+        <item quantity="other">Das sind etwa %1$d Spielfilme.</item>
+    </plurals>
     <string name="stats_mag_channel">Dein Kanal</string>
     <string name="stats_mag_share">%1$d %% deiner Zeit</string>
     <string name="stats_mag_hour">Deine Stunde</string>

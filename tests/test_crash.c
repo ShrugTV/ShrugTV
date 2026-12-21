@@ -1,14 +1,13 @@
-/* Unit test of the crash file's signal-safe helpers (src/services/crash.c, P31): the hex
- * formatter for fault address and registers, and the /proc/self/maps filter that keeps the executable mappings, fed
- * in chunks of every size so a line split across two reads comes out whole. The handler itself needs a real signal
- * on the TV. python tools/build.py test --pkg P31 --only test_crash */
+/* Unit test of the crash file's signal-safe helpers (src/services/crash.c, P31): the
+ * hex formatter for fault address and registers, the /proc/self/maps filter that keeps the executable mappings and
+ * the range finder for the stack scan, both fed in chunks of every size so a line split across two reads comes out
+ * whole, the scan itself and the classification of new records at the next start. The handlers need a real signal
+ * or exception: tools/test_crash_live.py. python tools/build.py test --pkg P31 --only test_crash */
 #define SDL_MAIN_HANDLED
+#include "crash.h"
+
 #include <stdio.h>
 #include <string.h>
-
-size_t crash_put_hex(char *b, size_t o, size_t n, unsigned long long v);
-size_t crash_maps_filter(const char *chunk, size_t n, char *line, size_t cap, size_t *len, char *out, size_t out_cap);
-size_t crash_format_time(long long epoch_s, char *b, size_t n);
 
 /* what crash.c takes from the app (app.h, fsutil.h) */
 const char *app_data_dir(void) { return "./"; }
@@ -80,6 +79,61 @@ int main(void)
 
     CHECK(crash_format_time(0, b, sizeof b) && !strcmp(b, "Time: 1970-01-01T00:00:00Z\n"));
     CHECK(crash_format_time(1796804371LL, b, sizeof b) && !strcmp(b, "Time: 2026-12-09T08:19:31Z\n"));
+
+    /* the mapping around an address, every chunk size; the last line has no newline yet and must not count */
+    {
+        int ok = 1;
+        for (size_t step = 1; step <= total; step++) {
+            char line[320];
+            size_t len = 0;
+            uintptr_t lo = 0, hi = 0;
+            for (size_t i = 0; i < total; i += step) {
+                size_t n = total - i < step ? total - i : step;
+                crash_maps_find(MAPS + i, n, line, sizeof line, &len, (uintptr_t)0xf6e31fe0u, &lo, &hi);
+            }
+            if (lo != (uintptr_t)0xf6dff000u || hi != (uintptr_t)0xf6e5c000u) { ok = 0; break; }
+        }
+        CHECK(ok);
+        char line[320];
+        size_t len = 0;
+        uintptr_t lo = 1, hi = 2;
+        crash_maps_find(MAPS, total, line, sizeof line, &len, (uintptr_t)0x1000, &lo, &hi);
+        CHECK(lo == 1 && hi == 2);        /* no mapping: left alone */
+        len = 0;
+        crash_maps_find(MAPS, total, line, sizeof line, &len, (uintptr_t)0xf6e5d000u, &lo, &hi);
+        CHECK(lo == 1 && hi == 2);        /* guard page (---p): not readable, left alone */
+        len = 0;
+        crash_maps_find(MAPS, total, line, sizeof line, &len, (uintptr_t)0x002ea000u, &lo, &hi);
+        CHECK(lo == 0x2e9000 && hi == 0x2f0000);   /* rw-p counts */
+        lo = 1, hi = 2;
+        len = 0;
+        crash_maps_find("00010000-00020000 r-xp 0 0 0 x", 30, line, sizeof line, &len, (uintptr_t)0x10010, &lo, &hi);
+        CHECK(lo == 1 && len == 30);      /* no newline yet */
+        crash_maps_find("\n", 1, line, sizeof line, &len, (uintptr_t)0x10010, &lo, &hi);
+        CHECK(lo == 0x10000 && hi == 0x20000);
+    }
+
+    /* the scan keeps stack order, the Thumb bit and the cap */
+    {
+        const uintptr_t words[] = { 5, 0x8001, 0x7fff, 0x8000, 0x9000, 0x8ffe, 0, 0x8f01 };
+        uintptr_t out[8];
+        size_t k = crash_scan(words, 8, 0x8000, 0x9000, out, 8);
+        CHECK(k == 4 && out[0] == 0x8001 && out[1] == 0x8000 && out[2] == 0x8ffe && out[3] == 0x8f01);
+        CHECK(crash_scan(words, 8, 0x8000, 0x9000, out, 2) == 2 && out[1] == 0x8000);
+        CHECK(crash_scan(words, 0, 0x8000, 0x9000, out, 8) == 0);
+    }
+
+    /* the next start: what the new records say */
+    CHECK(crash_classify(NULL) == 0);
+    CHECK(crash_classify("") == 0);
+    CHECK(crash_classify("Time: x\nVersion: 1\nThread: main\n\nSignal 11 (SIGSEGV)\nFault address: 0x0\n") == 1);
+    CHECK(crash_classify("\nTime: x\n\nException 0xc0000005 (ACCESS_VIOLATION)\n") == 1);
+    CHECK(crash_classify("\nTime: x\n\nFreeze: main thread busy for 5000 ms\nScan: 0x1\n") == 2);
+    CHECK(crash_classify("\nTime: x\n\nFreeze: main thread busy for 5000 ms\nMaps:\nFreeze ended after 7000 ms\n") == 3);
+    CHECK(crash_classify("Freeze: a\nFreeze ended after 1 ms\nFreeze: b\n") == 2);
+    CHECK(crash_classify("Freeze: a\nFreeze ended after 1 ms\nSignal 6 (SIGABRT)\n") == 1);
+    CHECK(crash_classify("Freeze ended after 1 ms") == 0);   /* the end of a freeze already reported */
+    CHECK(crash_classify("  Signal 11 in a line that is no record\n") == 0);
 
     printf("test_crash: %d checks, %d failed\n", checks, failures);
     return failures != 0;

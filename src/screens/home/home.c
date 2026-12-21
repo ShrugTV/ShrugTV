@@ -15,13 +15,16 @@
  * Loading (HomeActivity.load): the saved home screen first, then the profile and every enabled row in parallel jobs
  * (ui lane); each row replaces its saved version when it arrives; a 60 s cooldown after a full load refreshes only the
  * two local rows; follow/favourite/history changes and "Try again" force the next full load. Reloads happen when an
- * opaque screen above home closes (onRestart); there is no timer.
+ * opaque screen above home closes (onRestart), when the app comes back to the front with data older than the cooldown
+ * (a short switch away reloads nothing), and when the network comes back after a load that failed
+ * on it (EV_NET); there is no timer. A failed profile names its kind (offline, DNS, timeout ...).
  */
 #include "home.h"
 
 #include "account.h"
 #include "app.h"
 #include "cards.h"
+#include "category.h"
 #include "focus.h"
 #include "gfx.h"
 #include "icons.h"
@@ -29,12 +32,16 @@
 #include "img.h"
 #include "jobs.h"
 #include "keys.h"
+#include "log.h"
+#include "net.h"
+#include "netstat.h"
 #include "player.h"
 #include "playstart.h"
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
 #include "scroll.h"
+#include "siderail.h"
 #include "store.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -55,12 +62,12 @@
 #define BACK_GUARD_MS 1500u               /* PlayerExit.justLeft */
 #define EXIT_AGAIN_MS 2000u               /*: Back, Back leaves the app */
 #define STATS_SHOW_MS 15000u              /* StatsCardGate.SHOW_MS */
-#define NAV_N 7
+#define NAV_N RAIL_N
 /* the hero's still picture as hero.c asks for it (HERO_W x HERO_H, no tick: the time key by URL); the preload must ask
  * the same, or img.c's cache key (size and time key) never matches and the hero fetches it again */
-#define HERO_PIC_W 1920
+#define HERO_PIC_W SCREEN_W                /* hero.c's request: the frame's width */
 #define HERO_PIC_H 680
-#define NAV_HOME_I 1
+#define NAV_HOME_I RAIL_HOME
 
 enum { Z_NONE, Z_HERO, Z_ROWS, Z_NAV };
 enum { SEEN_SHOW, SEEN_DIM, SEEN_HIDE };
@@ -85,6 +92,7 @@ typedef struct {
     JobPrio job_prio;             /* JP_VISIBLE; JP_BACKGROUND for a reload behind rows already on screen */
     Uint32 last_load_at;
     int load_partial;             /* a row or the profile failed in this load: the next resume loads again */
+    int load_failed;              /* a row or the profile of this load failed on the network: EV_NET 1 loads again */
     char keep_fid[ITEM_ID_MAX];            /* the focused item of a row set_row replaced, for rebuild */
     char last_token[160], load_token[160];
     char user_id[24];
@@ -110,6 +118,8 @@ static const ScreenDef *hero_def(const HomeSt *st) { return st->hero.def; }
 #ifdef SHRUG_DESKTOP
 int home_dbg_no_hero;                     /* testdrive "home_hero_draw 0": measure home's own frame time */
 float home_dbg_row_alpha[RK__N];          /* testdrive "home_row_alpha": each row's alpha last frame, -1 not drawn */
+int home_dbg_net_loads;                   /* testdrive "home_loads_is": full loads that went to the network */
+static Uint32 home_dbg_extra_age;         /* testdrive "home_age": added to the data's age, reset by a load */
 #endif
 
 static void hero_ev(HomeSt *st, int ev, int a, const void *data)
@@ -143,7 +153,7 @@ static void make_row(const HomeSt *st, int k, CardRow *cr)
     cr->opts.show_progress = 1;
     cr->opts.hide_badge = k == RK_FOLLOWED_CHANNELS;
     cr->opts.dim = is_recording_row(k) ? st->vods_seen == SEEN_DIM : is_clip_row(k) ? st->clips_seen == SEEN_DIM : 0;
-    cr->pressed = st->pressed && st->zone == Z_ROWS && st->fkind == k;
+    cr->pressed = st->pressed && keys_ok_down() && st->zone == Z_ROWS && st->fkind == k;
 }
 
 static float title_block(void)
@@ -268,6 +278,7 @@ static void card_focused(HomeSt *st, int snap)
     const Item *it = &st->rows[k].items.v[i];
     if (it->kind == IT_STREAM) hero_ev(st, HERO_EV_CARD, st->scrolling || !spring_done(&st->vert.s), it);
     ps_dwell(it);
+    category_prefetch(it);        /* a category card: its page 1 on a dwell; anything else drops a waiting one (#574) */
     preload(st, k, i);
     app_dirty();
 }
@@ -280,6 +291,7 @@ static void set_zone(HomeSt *st, int z)
     st->pressed = 0;
     if (z == Z_HERO && was != Z_HERO) hero_ev(st, HERO_EV_FOCUS, 1, NULL);
     if (z != Z_ROWS && z != Z_HERO) ps_dwell_clear();
+    if (z != Z_ROWS) category_prefetch(NULL);
     app_dirty();
 }
 
@@ -431,12 +443,14 @@ typedef struct {
     int kind;
     HomeLoadCtx c;
     ItemList out;
+    NetErr net;                   /* net_last_error() after the row's requests */
 } RowJob;
 
 typedef struct {
     Screen *s;
     unsigned gen, load_id;
     int rc;
+    NetErr kind;                  /* net_last_error() of the profile request */
     char err[200];
 } ProfileJob;
 
@@ -446,7 +460,12 @@ static void row_run(void *ud)
 {
     RowJob *j = ud;
     home_load_row(j->kind, &j->c, &j->out);
+    j->net = j->out.failed ? net_last_error() : NETE_OK;
 }
+
+/* the failure was the network's (not an HTTP error or a missing answer in a recording): EV_NET 1 and the return to the
+ * front load again */
+static int net_failure(NetErr k) { return k == NETE_OFFLINE || k == NETE_DNS || k == NETE_TIMEOUT || k == NETE_UNSTABLE; }
 
 static void row_done(void *ud, int dropped)
 {
@@ -454,6 +473,7 @@ static void row_done(void *ud, int dropped)
     if (!dropped && nav_alive(j->gen)) {
         HomeSt *st = j->s->st;
         if (j->load_id == st->load_id) {
+            if (j->out.failed && net_failure(j->net)) st->load_failed = 1;
             if (j->out.failed && st->rows[j->kind].items.n > 0) {
                 /* a reload that failed keeps the row on screen (and in the saved home screen) instead of hiding
                  * it; the next resume loads again */
@@ -557,6 +577,14 @@ static void profile_run(void *ud)
 {
     ProfileJob *j = ud;
     j->rc = acc_load_profile(j->err, sizeof j->err);
+    j->kind = j->rc < 0 ? net_last_error() : NETE_OK;
+}
+
+/* the error text of an unreachable profile: the kind of failure, else Android's text */
+static const char *unreachable_text(NetErr k)
+{
+    const char *t = k == NETE_HTTP || k == NETE_OTHER || k == NETE_OK ? NULL : netstat_text(k);
+    return t ? t : tr(S_home_twitch_unreachable);
 }
 
 static void clear_rows(HomeSt *st)
@@ -576,12 +604,13 @@ static void apply_profile(HomeSt *st, const ProfileJob *j)
     {
         {
             st->profile_pending = 0;
+            if (j->rc < 0 && net_failure(j->kind)) st->load_failed = 1;
             if (j->rc < 0 && st->login == HL_IN && st->n_vis > 0) {
                 /* Twitch unreachable or an error while rows are on screen (a reload on return): they stay, the
                  * rows of this load still come in, and the next resume loads again. Android clears the screen
                  * here; only "not signed in" (rc 0) does that now */
                 st->load_partial = 1;
-                fprintf(stderr, "home: profile failed (%d), the rows on screen stay\n", j->rc);
+                fprintf(stderr, "home: profile failed (%d, %s), the rows on screen stay\n", j->rc, net_err_name(j->kind));
                 if (!st->rows_pending && st->loading) finish(st);
             } else if (j->rc != 1) {
                 /* not signed in: rows cancelled, saved screen deleted (LoggedOut), the hero shows the state */
@@ -589,7 +618,8 @@ static void apply_profile(HomeSt *st, const ProfileJob *j)
                 jobs_drop_group(st->self->gen);
                 st->rows_pending = 0;
                 st->login = j->rc == 0 ? HL_OUT : HL_ERROR;
-                snprintf(st->err, sizeof st->err, "%s", j->rc == -2 ? tr(S_home_twitch_unreachable) : j->err);
+                snprintf(st->err, sizeof st->err, "%s", j->rc == -2 ? unreachable_text(j->kind) : j->err);
+                LOGAI(LA_NAV, "home: profile failed (%d, %s)", j->rc, net_err_name(j->kind));
                 if (j->rc == 0) homecache_clear();
                 clear_rows(st);
                 st->loading = 0;
@@ -675,6 +705,7 @@ static void load(HomeSt *st, int force, JobPrio prio)
     st->profile_pending = 0;
     st->rows_started = 0;
     st->load_partial = 0;
+    st->load_failed = 0;
     st->vods_seen = seen_mode(PREF_pref_vods_seen);
     st->clips_seen = seen_mode(PREF_pref_clips_seen);
     const Account *a = acc_get();
@@ -721,6 +752,10 @@ static void load(HomeSt *st, int force, JobPrio prio)
     }
 
     /* 3. profile and rows in parallel; each row appears as it arrives */
+#ifdef SHRUG_DESKTOP
+    home_dbg_net_loads++;
+    home_dbg_extra_age = 0;
+#endif
     snprintf(st->load_token, sizeof st->load_token, "%s", tok);
     st->loading = 1;
     if (!has_token) {
@@ -744,45 +779,12 @@ static void load(HomeSt *st, int force, JobPrio prio)
 
 /* ---- the icon bar ---- */
 
-static const int NAV_ICON[NAV_N] = { IC_home_search, IC_home_start, IC_home_grid, IC_home_clips, IC_home_stats, IC_home_settings,
-                                     IC_home_profile };
+/* the rail itself is shared with the other pages (src/ui/siderail.c) */
+static float bar_cy(int i) { return rail_cy(i); }
 
-static float bar_cy(int i) { return SCREEN_H / 2.0f - (NAV_N * dp(32) + (NAV_N - 1) * dp(10)) / 2 + dp(16) + i * dp(42); }
+static void bar_draw(HomeSt *st) { rail_draw(st, st->zone == Z_NAV ? st->nav : -1, st->pressed, RAIL_HOME); }
 
-static void bar_draw(HomeSt *st)
-{
-    float cx = dp(16) + dp(16);
-    for (int i = 0; i < NAV_N; i++) {
-        float cy = bar_cy(i);
-        int focused = st->zone == Z_NAV && st->nav == i, active = i == NAV_HOME_I;
-        FocusLook f = focus_fx(fid(st, 100, i), FX_NAV, focused, focused && st->pressed);
-        /* no ring: pointer hits (#476) */
-        focus_hit_rect(fid(st, 100, i), rectf(cx - dp(16), cy - dp(16), dp(32), dp(32)), focused);
-        gfx_push_scale(cx, cy, f.scale);
-        Argb fill = focused ? T.c.ink : active ? T.c.accent : 0;
-        Argb tint = focused ? T.c.background : active ? T.c.onAccent : T.c.textMuted;
-        if (fill) gfx_circle(cx, cy, dp(16), fill);
-        icon_draw(NAV_ICON[i], cx - dp(8), cy - dp(8), dp(16), tint);
-        /* the colour key that opens it: yellow search, blue settings */
-        Argb key = i == 0 ? 0xFFF5C518u : i == 5 ? 0xFF3D8BFFu : 0;
-        if (key) {
-            gfx_circle(cx + dp(11), cy - dp(11), 9, T.c.background);
-            gfx_circle(cx + dp(11), cy - dp(11), 6, key);
-        }
-        gfx_pop_scale();
-    }
-}
-
-static void bar_action(HomeSt *st, int i)
-{
-    static const NavRoute R[NAV_N] = { NAV_SEARCH, NAV_HOME, NAV_BROWSE, NAV_CLIPS, NAV_STATS, NAV_SETTINGS, NAV_SIGNOUT };
-    if (i == NAV_HOME_I) return;          /* the active "Home": click does nothing */
-    if (i == NAV_N - 1) {                 /* Profile: sign-out confirmation, or the sign-in page */
-        nav_go(st->login == HL_IN ? NAV_SIGNOUT : NAV_LOGIN, NULL);
-        return;
-    }
-    nav_go(R[i], NULL);
-}
+static void bar_action(HomeSt *st, int i) { rail_go(i, NAV_HOME, st->login == HL_IN); }
 
 /* Right from the bar: the nearest element on the right by the centres' vertical distance (hero or a row) */
 static void bar_right(HomeSt *st)
@@ -955,7 +957,11 @@ static int hm_key(Screen *s, const KeyEv *k)
         }
         return 1;
     case Z_ROWS: rows_key(st, k); return 1;
-    case Z_NAV: bar_key(st, k); return 1;
+    case Z_NAV:
+        bar_key(st, k);
+        /* "Browse" focused: its first tab loads on a dwell */
+        category_prefetch_browse(st->zone == Z_NAV && st->nav == RAIL_BROWSE);
+        return 1;
     default: none_key(st, k); return 1;
     }
 }
@@ -1133,6 +1139,40 @@ static void hm_event(Screen *s, int ev, int a, void *data)
     case EV_STORE:
         if (a == ST_FAVORITES || a == ST_LIVE_HISTORY) st->force = 1;
         break;
+    case EV_FOREGROUND:
+        /* (Android's onRestart): back in front with home on top. Data older than the cooldown, a
+         * failed load or the error state load again in the background (the rows stay until the answers replace them,
+         * the focus stays as on any reload); a short switch away loads nothing, not even the local rows. */
+        if (a == 1 && nav_top() == s && !(st->loading && (st->profile_pending || st->rows_pending))) {
+            Uint32 now = app_now();
+#ifdef SHRUG_DESKTOP
+            now += home_dbg_extra_age;
+#endif
+            int stale = !st->last_load_at || now - st->last_load_at >= NET_COOLDOWN_MS;
+            if (stale || st->load_failed || st->login == HL_ERROR) {
+                LOGAI(LA_NAV, "home: back in front, reloading (age %u ms%s)",
+                      st->last_load_at ? (unsigned)(now - st->last_load_at) : 0u, st->load_failed ? ", failed" : "");
+                load(st, st->load_failed, st->n_vis > 0 ? JP_BACKGROUND : JP_VISIBLE);
+            } else {
+                LOGAD(LA_NAV, "home: back in front, data %u ms old: no reload", (unsigned)(now - st->last_load_at));
+            }
+        }
+        break;
+    case EV_NET:
+        /*: the network went with rows on screen: they stay, a toast names the kind (the error
+         * state says it on the hero; other pages and the player show their own) */
+        if (a == 0 && nav_top() == s && app_foreground() && st->n_vis > 0) {
+            const char *t = netstat_text(netstat_kind());
+            if (t) toast_system(t);
+        }
+        /* the network is back. A load that failed on it (the error state, a failed row or the
+         * profile) loads again at once, past the cooldown; in the background or under another screen the next
+         * foreground or resume does it. */
+        if (a == 1 && nav_top() == s && app_foreground() && (st->load_failed || st->login == HL_ERROR)) {
+            LOGAI(LA_NAV, "home: network back, reloading");
+            load(st, 1, st->n_vis > 0 ? JP_BACKGROUND : JP_VISIBLE);
+        }
+        break;
     case EV_PLAYER:
         if (a == PEV_CLOSED) st->player_left_at = app_now() ? app_now() : 1;
         break;
@@ -1142,6 +1182,9 @@ static void hm_event(Screen *s, int ev, int a, void *data)
     case EV_THEME:
     case EV_LANG:
         app_dirty();
+        break;
+    case EV_UI_RESIZE:                    /* the Windows app's frame changed: row viewports */
+        rebuild(st);
         break;
     default:
         break;
@@ -1191,6 +1234,15 @@ int home_dbg_rows(char *out, size_t n)
     for (int i = 0; i < st->n_vis && o < n; i++)
         o += (size_t)snprintf(out + o, n - o, "%s%s:%d", i ? "," : "", home_row_kind(st->vis[i])->id,
                               st->rows[st->vis[i]].items.n);
+    return 0;
+}
+
+/* testdrive "home_age <ms>": the data on screen are that much older (app_now is the real tick count, which the fake
+ * clock does not move) */
+int home_dbg_age(Uint32 ms)
+{
+    if (!nav_find(&home_def)) return -1;
+    home_dbg_extra_age += ms;
     return 0;
 }
 

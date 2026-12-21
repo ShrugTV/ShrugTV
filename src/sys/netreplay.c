@@ -36,6 +36,7 @@ static int is_dir(const char *p)
 }
 static void replace_file(const char *from, const char *to) { MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING); }
 static unsigned long thread_id(void) { return (unsigned long)GetCurrentThreadId(); }
+static void sleep_ms(int ms) { Sleep((DWORD)ms); }
 #else
 /* The Android build replays the same recordings: POSIX in place of Win32 */
 #include <pthread.h>
@@ -53,8 +54,13 @@ static int is_dir(const char *p)
 }
 static void replace_file(const char *from, const char *to) { rename(from, to); }
 static unsigned long thread_id(void) { return (unsigned long)gettid(); }
+static void sleep_ms(int ms) { usleep((useconds_t)ms * 1000); }
 #endif
 static int configured;          /* env read once */
+static int img_ms;              /* net_replay_images: delay of every picture answer */
+static int data_ms;             /* net_replay_delay: delay of every other answer */
+static char *img_fill;          /* ... and the bytes that answer a picture without a recording */
+static size_t img_fill_len;
 static int mode;                /* 0 off, 1 replay, 2 record */
 static char dir[600];
 
@@ -157,6 +163,40 @@ static void file_of(const char *d, const char *key, char *path, size_t n)
     snprintf(path, n, "%s/%016llx.http", d, fnv(key, strlen(key), 1469598103934665603ULL));
 }
 
+/* Replayed pictures as over a slow line: every answer to a NETP_IMAGE request waits delay_ms,
+ * and one without a recording gets the bytes of fill_path (a JPEG) with status 200 instead of a miss. So a drive script
+ * measures the order of the image queue with a row of a hundred cards whose pictures were never recorded. 0/NULL =
+ * off. */
+void net_replay_images(int delay_ms, const char *fill_path)
+{
+    char *data = NULL;
+    size_t len = 0;
+    FILE *f = fill_path && *fill_path ? fopen(fill_path, "rb") : NULL;
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        data = n > 0 ? malloc((size_t)n) : NULL;
+        if (data) len = fread(data, 1, (size_t)n, f);
+        fclose(f);
+    } else if (fill_path && *fill_path) {
+        fprintf(stderr, "netreplay: no fill picture %s\n", fill_path);
+    }
+    LOCK();
+    free(img_fill);              /* a thread that copied the old one copied it under the lock */
+    img_fill = data;
+    img_fill_len = len;
+    img_ms = delay_ms > 0 ? delay_ms : 0;
+    UNLOCK();
+}
+
+void net_replay_delay(int delay_ms)
+{
+    LOCK();
+    data_ms = delay_ms > 0 ? delay_ms : 0;
+    UNLOCK();
+}
+
 int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
 {
     char d[600], key[2048], path[700];
@@ -164,7 +204,30 @@ int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
     make_key(url, o, key, sizeof key);
     file_of(d, key, path, sizeof path);
     memset(out, 0, sizeof *out);
+    int image = o && o->prio == NETP_IMAGE;
+    if (image) {
+        LOCK();
+        int ms = img_ms;
+        UNLOCK();
+        if (ms) sleep_ms(ms);
+    } else {
+        LOCK();
+        int ms = data_ms;
+        UNLOCK();
+        if (ms) sleep_ms(ms);
+    }
     FILE *f = fopen(path, "rb");
+    if (!f && image) {
+        LOCK();
+        if (img_fill && (out->data = malloc(img_fill_len + 1)) != NULL) {
+            memcpy(out->data, img_fill, img_fill_len);
+            out->data[img_fill_len] = 0;
+            out->len = img_fill_len;
+            out->status = 200;
+        }
+        UNLOCK();
+        if (out->data) return 1;
+    }
     if (!f) {
         fprintf(stderr, "netreplay: miss %s\n", key);
         out->data = calloc(1, 1);
@@ -185,6 +248,21 @@ int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
     out->status = status;
     fclose(f);
     return 1;
+}
+
+/*: a scenario folder that does not exist ("net offline") simulates a network outage, its name
+ * the kind ("dns", "timeout", else offline); a miss in a real recording is a plain failure. NetErr values of net.h. */
+NetErr netreplay_miss_kind(void);
+NetErr netreplay_miss_kind(void)
+{
+    char d[600];
+    if (current(d, sizeof d) != 1) return NETE_OTHER;
+    if (is_dir(d)) return NETE_OTHER;
+    const char *b = d + strlen(d);
+    while (b > d && b[-1] != '/' && b[-1] != '\\') b--;
+    if (!strcmp(b, "dns")) return NETE_DNS;
+    if (!strcmp(b, "timeout")) return NETE_TIMEOUT;
+    return NETE_OFFLINE;
 }
 
 /* JSON string values of secret names and IPv4 addresses, replaced in place (the length may only shrink) */
@@ -262,5 +340,9 @@ void netreplay_store(const char *url, const NetOpts *o, const Buf *in)
 void net_set_replay(const char *d, int record) { (void)d; (void)record; }
 int  net_replaying(void) { return 0; }
 int  netreplay_lookup(const char *url, const NetOpts *o, Buf *out) { (void)url; (void)o; (void)out; return 0; }
+void net_replay_images(int delay_ms, const char *fill_path) { (void)delay_ms; (void)fill_path; }
+void net_replay_delay(int delay_ms) { (void)delay_ms; }
+NetErr netreplay_miss_kind(void);
+NetErr netreplay_miss_kind(void) { return NETE_OTHER; }
 void netreplay_store(const char *url, const NetOpts *o, const Buf *in) { (void)url; (void)o; (void)in; }
 #endif

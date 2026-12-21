@@ -11,4 +11,7 @@
     <string name="webos_keyhint_favorite">Favourite</string>
     <string name="webos_keyhint_search">Search</string>
     <string name="webos_keyhint_settings">Settings</string>
+    <!-- key legend on the PC (keyhints.c, keyboard profile): the Enter key cap, the F1 chip's action -->
+    <string name="webos_keyhint_enter">Enter</string>
+    <string name="webos_keyhint_menu">Menu</string>
 </resources>

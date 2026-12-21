@@ -249,8 +249,20 @@ int ip_changelog_describe(const char *text, char *out, size_t n)
 }
 #endif
 
-/* Changelog.parts: `code` and **bold**; an opening mark without a closing one (or an empty pair) stays text */
-typedef struct { const char *s; int len; int kind; } Part;   /* kind 0 normal, 1 bold, 2 code */
+/* Changelog.parts: `code`, **bold** and *emphasis* (a setting's or page's name: brighter, no italic face on the TV,
+ *); an opening mark without a closing one (or an empty pair) stays text, and a single * only
+ * opens before a non-space and closes after one, so "5 * 3" stays as it is */
+typedef struct { const char *s; int len; int kind; } Part;   /* kind 0 normal, 1 bold, 2 code, 3 emphasis */
+
+static const char *emph_end(const char *t)          /* the closing single * of *...* at t (after the opening one) */
+{
+    if (!*t || *t == ' ' || *t == '*') return NULL;
+    for (const char *e = t + 1; (e = strchr(e, '*')) != NULL; e++) {
+        if (e[1] == '*') { e++; continue; }              /* part of a ** pair */
+        if (e[-1] != ' ') return e;
+    }
+    return NULL;
+}
 
 static int parts(const char *t, Part *out, int max)
 {
@@ -260,7 +272,8 @@ static int parts(const char *t, Part *out, int max)
         int kind = 0, ml = 0;
         if (!strncmp(t + i, "**", 2)) { mark = "**"; kind = 1; ml = 2; }
         else if (t[i] == '`') { mark = "`"; kind = 2; ml = 1; }
-        const char *end = mark ? strstr(t + i + ml, mark) : NULL;
+        else if (t[i] == '*') { mark = "*"; kind = 3; ml = 1; }
+        const char *end = kind == 3 ? emph_end(t + i + 1) : mark ? strstr(t + i + ml, mark) : NULL;
         if (mark && end && end - t > i + ml) {
             if (ns >= 0) { out[n].s = t + ns; out[n].len = i - ns; out[n].kind = 0; n++; ns = -1; }
             out[n].s = t + i + ml; out[n].len = (int)(end - t) - i - ml; out[n].kind = kind; n++;
@@ -295,7 +308,7 @@ float ip_rich(const char *text, float sp, float line_sp, float max_w, float x, f
     char word[512];
     for (int i = 0; i < n; i++) {
         TextStyle st = part_style(p[i].kind, sp);
-        Argb c = p[i].kind == 1 ? T.c.text : p[i].kind == 2 ? T.c.accentLight : T.c.textMedium;
+        Argb c = p[i].kind == 1 || p[i].kind == 3 ? T.c.text : p[i].kind == 2 ? T.c.accentLight : T.c.textMedium;
         int k = 0;
         while (k < p[i].len) {
             int sp = 0;

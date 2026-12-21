@@ -5,6 +5,7 @@
  * feasibility probe without a signed-in live network. Compiles to nothing outside the Android build. */
 #ifdef SHRUG_ANDROID
 #include "media.h"
+#include "log.h"
 #include "health.h"
 #include "quality.h"
 
@@ -98,12 +99,13 @@ int media_init(const char *app_id) { (void)app_id; return 0; }   /* bound on fir
 
 void media_prepare(const char *master_url, char *out, int n, int ahead, int slot)
 {
+    LOG_MEDIA_CALL(ahead ? "prepare ahead" : "prepare", master_url, slot, -1);
     (void)ahead;
     (void)slot;
     snprintf(out, (size_t)n, "%s", master_url);
 }
 
-void media_release(int slot) { (void)slot; }
+void media_release(int slot) { LOG_MEDIA_CALL("release", NULL, slot, -1); (void)slot; }
 
 static void load(const char *url, long start_ms, int at)
 {
@@ -118,13 +120,13 @@ static void load(const char *url, long start_ms, int at)
     fprintf(stderr, "media (android): play %.120s\n", url);
 }
 
-void media_play(const char *hls_url) { load(hls_url, 0, 0); }
-void media_play_at(const char *hls_url, long start_ms) { load(hls_url, start_ms, 1); }
-void media_stop(void) { forced = 0; CALL(m_stop); }
+void media_play(const char *hls_url) { LOG_MEDIA_CALL("play", hls_url, -1, -1); load(hls_url, 0, 0); }
+void media_play_at(const char *hls_url, long start_ms) { LOG_MEDIA_CALL("play at", hls_url, -1, start_ms); load(hls_url, start_ms, 1); }
+void media_stop(void) { LOG_MEDIA_CALL("stop", NULL, -1, -1); forced = 0; CALL(m_stop); }
 void media_pump(void) {}
-void media_pause(void) { CALL(m_pause); }
-void media_resume(void) { CALL(m_resume); }
-void media_seek(long ms) { CALL(m_seek, (jlong)ms); }
+void media_pause(void) { LOG_MEDIA_CALL("pause", NULL, -1, -1); CALL(m_pause); }
+void media_resume(void) { LOG_MEDIA_CALL("resume", NULL, -1, -1); CALL(m_resume); }
+void media_seek(long ms) { LOG_MEDIA_CALL("seek", NULL, -1, ms); CALL(m_seek, (jlong)ms); }
 void media_set_rate(float rate) { CALL(m_rate, (jfloat)rate); }
 int media_can_rate(void) { return 1; }
 void media_quit(void) { CALL(m_quit); }
@@ -164,7 +166,7 @@ long media_buffered_ms(void) { return jlong_field(f_buf); }
 int  media_stats(char *out, int n) { return str_field(f_stats, out, n); }
 int  media_live_seekable(void) { return bind() ? (*env())->GetStaticIntField(env(), cls, f_seekable) : 0; }
 
-void media_set_window(Rectf r) { CALL(m_window, (jfloat)r.x, (jfloat)r.y, (jfloat)r.w, (jfloat)r.h); }
+void media_set_window(Rectf r) { LOG_MEDIA_WINDOW(r); CALL(m_window, (jfloat)r.x, (jfloat)r.y, (jfloat)r.w, (jfloat)r.h); }
 
 void media_set_volume(int pct)
 {
@@ -182,18 +184,19 @@ int  media_has_picture(void)
     int st = media_state();
     return (st == MEDIA_PLAYING || st == MEDIA_PAUSED || st == MEDIA_ENDED) && jlong_field(f_first) >= 0;
 }
-void media_stop_but(int slot) { (void)slot; media_stop(); }   /* no bridges here */
+void media_stop_but(int slot) { LOG_MEDIA_CALL("stop but", NULL, slot, -1); (void)slot; media_stop(); }   /* no bridges here */
 
 int  media2_supported(void) { return 1; }
 void media2_play(const char *hls_url, Rectf r, int volume_pct)
 {
+    LOG_MEDIA_CALL("second play", hls_url, -1, volume_pct);
     if (!bind()) return;
     JNIEnv *e = env();
     jstring s = (*e)->NewStringUTF(e, hls_url);
     (*e)->CallStaticVoidMethod(e, cls, m2_play, s, (jfloat)r.x, (jfloat)r.y, (jfloat)r.w, (jfloat)r.h, (jint)volume_pct);
     (*e)->DeleteLocalRef(e, s);
 }
-void media2_stop(void) { CALL(m2_stop); }
+void media2_stop(void) { LOG_MEDIA_CALL("second stop", NULL, -1, -1); CALL(m2_stop); }
 int  media2_state(void) { return bind() ? (*env())->GetStaticIntField(env(), cls, f2_state) : MEDIA_IDLE; }
 void media2_set_window(Rectf r) { CALL(m2_window, (jfloat)r.x, (jfloat)r.y, (jfloat)r.w, (jfloat)r.h); }
 void media2_set_volume(int pct) { CALL(m2_volume, (jint)pct); }

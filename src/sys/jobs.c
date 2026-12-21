@@ -23,6 +23,7 @@
  */
 #include "jobs.h"
 #include "app.h"
+#include "crash.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -129,6 +130,7 @@ static void *worker(void *arg)
     Worker *w = arg;
     Lane *l = &lanes[w->lane];
     me = w;
+    crash_thread_enter();   /* a stack overflow in a job still writes last_crash.txt */
     pthread_mutex_lock(&lock);
     while (!quitting) {
         struct Job *j = pick(w->lane);

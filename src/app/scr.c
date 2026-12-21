@@ -15,6 +15,9 @@
  * Keys go to the new page from frame 0. Never with the "Animations" switch off, under a covering overlay, or with a
  * video screen (SCR_VIDEO: player, multiview) visible before or after: those cut hard as before. A second change while
  * a fade runs keeps the old snapshot and the fade's clock.
+ * Log: every stack change as "nav <op> <page>: <stack>" (info; "^" marks the topmost opaque
+ * screen, "+video" a screen that punches the picture through); at debug in the area draw, what a frame draws whenever
+ * that changes (first screen drawn, cover, warm pass, fade, video punched).
  */
 #include "scr.h"
 #include "preview.h"
@@ -25,6 +28,7 @@
 #include "reg.h"
 #include "anim.h"
 #include "theme.h"
+#include "log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,6 +161,22 @@ void nav_fade_info(int *on, float *alpha, unsigned *capture_us, unsigned *frames
     *frames = fade.frames;
 }
 
+/* "home > ^player+video > dialog": the stack, "^" at the topmost opaque screen (drawing starts there) */
+static void log_stack(const char *op, const ScreenDef *d)
+{
+    if (!LOG_ON(LA_NAV, LOG_INFO)) return;
+    char buf[400];
+    int len = 0, o = top_opaque();
+    buf[0] = 0;
+    for (int i = 0; i < n && len < (int)sizeof buf - 40; i++)
+        len += snprintf(buf + len, sizeof buf - (size_t)len, "%s%s%s%s", i ? " > " : "", i == o && i ? "^" : "",
+                        stack[i]->def->name ? stack[i]->def->name : "?",
+                        (stack[i]->def->flags & SCR_VIDEO) ? "+video" : "");
+    log_area(LA_NAV, LOG_INFO, "nav %s %s: %s", op, d && d->name ? d->name : "-", n ? buf : "(empty)");
+}
+
+static int log_quiet;   /* nav_replace and nav_reset log once, not their inner push */
+
 /* Takes the top off the stack without resuming the one below */
 static Screen *take_top(void)
 {
@@ -197,6 +217,7 @@ Screen *nav_push(const ScreenDef *d, const void *arg)
             if (stack[i]->def->pause) stack[i]->def->pause(stack[i]);
         }
     if (d->enter) d->enter(s, arg);
+    if (!log_quiet) log_stack("push", d);
     app_dirty();
     return s;
 }
@@ -207,8 +228,10 @@ void nav_pop(void)
     if (n && !video_in(n - 1)) fade_arm(stack[n - 1]->def->out);
     Screen *s = take_top();
     if (!s) return;
+    const ScreenDef *d = s->def;
     destroy(s);
     resume_uncovered();
+    log_stack("pop", d);
     app_dirty();
 }
 
@@ -218,8 +241,10 @@ void nav_pop_result(int code, const void *data)
     if (n && !video_in(n - 1)) fade_arm(stack[n - 1]->def->out);
     Screen *s = take_top();
     if (!s) return;
+    const ScreenDef *d = s->def;
     destroy(s);
     resume_uncovered();
+    log_stack("pop", d);
     Screen *t = nav_top();
     if (t && t->def->result) t->def->result(t, code, data);
     app_dirty();
@@ -235,8 +260,10 @@ void nav_close(Screen *s)
         n--;
         version++;
         renumber();
+        const ScreenDef *d = s->def;
         destroy(s);
         resume_uncovered();
+        log_stack("close", d);
         app_dirty();
         return;
     }
@@ -248,7 +275,10 @@ void nav_replace(const ScreenDef *d, const void *arg)
     if (n && d && !(d->flags & SCR_VIDEO)) fade_arm(stack[n - 1]->def->out != TRANS_NONE ? stack[n - 1]->def->out : d->in);
     Screen *s = take_top();
     if (s) destroy(s);
+    log_quiet = 1;
     nav_push(d, arg);
+    log_quiet = 0;
+    log_stack("replace", d);
 }
 
 void nav_reset(const ScreenDef *root, const void *arg)
@@ -257,7 +287,10 @@ void nav_reset(const ScreenDef *root, const void *arg)
     fade_stop();
     Screen *s;
     while ((s = take_top())) destroy(s);
+    log_quiet = 1;
     nav_push(root, arg);
+    log_quiet = 0;
+    log_stack("reset", root);
 }
 
 Screen *nav_top(void) { return n ? stack[n - 1] : NULL; }
@@ -385,10 +418,33 @@ static int draw_from(int from)
     return warm ? from : c;
 }
 
+/* What this frame draws, logged when it changes (area draw, debug) */
+static void log_frame(int from)
+{
+    static int l_from = -1, l_flags;
+    static unsigned l_version;
+    int flags = cover_only | (warm_below > 0) << 1 | fade.on << 2 | video_visible() << 3;
+    if (from == l_from && version == l_version && flags == l_flags) return;
+    l_from = from;
+    l_version = version;
+    l_flags = flags;
+    char buf[300];
+    int len = 0;
+    buf[0] = 0;
+    for (int i = from; i < n && len < (int)sizeof buf - 40; i++)
+        len += snprintf(buf + len, sizeof buf - (size_t)len, "%s%s%s%s", i > from ? ", " : "", stack[i]->def->name,
+                        (stack[i]->def->flags & SCR_VIDEO) ? " (punches the video)" : "",
+                        (stack[i]->def->flags & SCR_SCRIM) && i > 0 ? " (scrim)" : "");
+    log_area(LA_DRAW, LOG_DEBUG, "frame draws %s%s%s%s; video %s", n ? buf : "nothing",
+             cover_only ? ", cover alone" : "", warm_below ? ", warm pass below" : "", fade.on ? ", page fade" : "",
+             video_visible() ? "visible" : "covered or none");
+}
+
 void nav_draw(void)
 {
     ASSERT_MAIN();
     int from = draw_from(top_opaque());
+    if (LOG_ON(LA_DRAW, LOG_DEBUG)) log_frame(from);
     if (warm_below) gfx_defer_begin(COVER_WARM_US);
     for (int i = from; i < n; i++) {
         if (warm_below && i == warm_below) {

@@ -39,5 +39,13 @@ SDL_Texture *img_asset(const char *rel_path, int *w, int *h); /* local PNG under
 /* v1 append: pictures asked for in the last drawn frame that are not on screen yet (queued,
  * fetching or waiting for the upload); app.c's "page ready" log waits for 0. Main thread. */
 int      img_waiting(void);
+/* v1 append: the pictures asked for (visible) between img_lead(1) and img_lead(0) are the
+ * focused card's: fetched and uploaded before the rest of the screen. Only for the current frame. Main thread. */
+void     img_lead(int on);
+/* v1 append: a picture's dominant colour, computed once on the image worker right after the
+ * decode by the hook (accent.c registers accent_dominant; none = no colour work at all). img_tone looks the picture
+ * up like img_get without asking for it: 1 = decoded (*out = its colour, 0 when it has none), 0 = not there yet. */
+void     img_tone_hook(Argb (*fn)(const Uint32 *px, int w, int h, int pitch));
+int      img_tone(const char *url, const ImgReq *rq, Argb *out);
 
 #endif

@@ -514,7 +514,7 @@ void httpd__conn_close_after_write(unsigned conn_id)
 
 /* The IPv4 address the system would send LAN traffic from: a UDP socket "connected" to a TEST-NET address (RFC 5737;
  * connect on UDP sends nothing) names the source address of the default route. Without network it fails, as Android
- * has no address then. A server bound to loopback (PC default) answers 127.0.0.1. */
+ * has no address then. A server bound to loopback (PC test build default) answers 127.0.0.1. */
 int httpd__lan_ipv4(char *out, size_t n)
 {
     if (loopback_only && running) { snprintf(out, n, "127.0.0.1"); return 0; }
@@ -1450,8 +1450,18 @@ int httpd_start(int port)
     if (running) return 0;
     if (thread_busy) { LOGW("Companion", "the old server thread has not ended yet"); return -1; }
     if (ws_load() != 0) { LOGW("Companion", "no sockets"); return -1; }
-    port_ = port;
 #ifdef SHRUG_DESKTOP
+    /* build.py drive gives every app instance it runs side by side its own port */
+    const char *pe = getenv("SHRUG_COMPANION_PORT");
+    if (pe && atoi(pe) > 0) port = atoi(pe);
+#endif
+    port_ = port;
+#if defined(SHRUG_WINDOWS)
+    /* the Windows app is paired with a phone like the TV: all interfaces; the installer opens
+     * the port for private networks. SHRUG_COMPANION_LAN=0 keeps it on this PC. */
+    const char *lan = getenv("SHRUG_COMPANION_LAN");
+    loopback_only = lan && *lan == '0';
+#elif defined(SHRUG_DESKTOP)
     const char *lan = getenv("SHRUG_COMPANION_LAN");
     loopback_only = !(lan && *lan == '1');
 #else

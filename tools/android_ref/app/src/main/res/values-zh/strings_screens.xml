@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_screens.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="browse_title">浏览</string>
+    <string name="browse_categories">分类</string>
+    <string name="browse_live">直播频道</string>
+    <string name="category_sort">排序：</string>
+    <string name="category_sort_viewers">观众（从高到低）</string>
+    <string name="category_sort_viewers_asc">观众（从低到高）</string>
+    <string name="category_sort_recent">最近开播</string>
+    <string name="category_sort_relevance">推荐</string>
+</resources>

@@ -28,6 +28,9 @@ static int fake_animating, fake_emits, fake_last_ev, fake_dirty;
 Uint32 app_now(void) { return fake_now; }
 void app_animating(void) { fake_animating++; }
 void app_dirty(void) { fake_dirty++; }
+void app_dirty_at(Uint32 when_ms) { (void)when_ms; fake_dirty++; }
+static int fake_mouse_mode;      /* keys_mouse_mode() for focus.c */
+int keys_mouse_mode(void) { return fake_mouse_mode; }
 void app_emit(int ev, int a, void *data, void (*free_fn)(void *))
 {
     (void)a;
@@ -121,6 +124,13 @@ static const char *fp_get(const char *k)
 static void fp_clear(void)
 {
     while (fp_n) { free(fp[fp_n - 1].val); fp_n--; }
+    /* the colour tests compare against the plain skin: the tint, on by default since, starts off
+     * (stored without a notification, as if it had been there) */
+    snprintf(fp[0].key, sizeof fp[0].key, "%s", "pref_tint_neutrals");
+    fp[0].val = malloc(6);
+    strcpy(fp[0].val, "false");
+    fp[0].is_bool = 1;
+    fp_n = 1;
 }
 #endif
 
@@ -215,6 +225,9 @@ void gfx_circle_stroke(float cx, float cy, float r, float width_px, Argb c)
     g_circle_r = r; g_circles++;
 }
 Rectf gfx_frame_rect(Rectf r) { return r; }   /* no transform, no clip */
+int gfx_clip_depth(void) { return 0; }
+unsigned gfx_clip_serial(int level) { (void)level; return 0; }
+unsigned gfx_clip_pushes(void) { return 0; }
 #endif
 
 static inline int near_u8(Argb a, Argb b, int tol)

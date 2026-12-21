@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_card_join">Suivre</string>
+    <string name="webos_card_stay">Rester</string>
+    <string name="webos_card_lower">Lire en %1$s</string>
+    <string name="webos_card_last_vod">Dernier enregistrement</string>
+    <string name="webos_card_leave">Quitter</string>
+    <string name="webos_card_switch">Changer maintenant</string>
+</resources>

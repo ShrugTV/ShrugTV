@@ -14,8 +14,12 @@
 #include "fmt.h"
 #include "gfx.h"
 #include "jobs.h"
+#include "log.h"
 #include "media.h"
 #include "net.h"
+#include "playerr.h"
+#include "playstart.h"
+#include "reg.h"
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "strings_ids.h"
@@ -74,9 +78,68 @@ static int setting_cap(void)
     return v == 2 ? 720 : v == 3 ? 480 : 1080;
 }
 
+/* ---- the quality lowered after repeated stalls ----
+ * The start path counts the stalls of the live item and asks here for one step down (the second stall within a
+ * minute) and, after ten calm minutes, for one step back up. A step is the error card's lower cap (perr_lower_cap on
+ * the variant list), at most down to AUTO_FLOOR, and a warm quality change with a note. The menu stays at "Auto": a
+ * quality chosen in the menu (or lowered on the error card) is never changed here, and choosing one ends the steps. */
+#define AUTO_FLOOR 360
+static int auto_cap;                 /* the lowered cap, 0 = none */
+static char auto_login[64];
+
+static int auto_on(void)
+{
+    return auto_cap && pl_is_live() && !pl.mode && pl.q_cur < 0 && !pl.perr_cap && !strcmp(auto_login, pl.cur.login);
+}
+
+static int quality_step(int dir, int cap, const char *login)
+{
+    if (!login || strcmp(login, pl.cur.login)) return 0;
+    if (!pl_is_live() || pl.mode) return -1;    /* not now (mini player, a mode): playstart asks again later */
+    if (pl.q_cur >= 0 || pl.perr_cap) { auto_cap = 0; return 0; }   /* the menu's or the error card's choice holds */
+    int was = auto_on() && auto_cap == cap ? auto_cap : 0;
+    int h[PL_QMAX], n = 0;
+    for (int i = 0; i < pl.nq && n < PL_QMAX; i++)
+        if (pl.q[i].height > 0) h[n++] = pl.q[i].height;
+    int top = setting_cap(), next;
+    if (dir < 0) {
+        next = perr_lower_cap(was ? was : cap > 0 ? cap : top, h, n);
+        if (next < AUTO_FLOOR) return 0;
+    } else {
+        if (!was) { auto_cap = 0; return 0; }
+        next = top;                          /* the next height above, at most the setting's */
+        for (int i = 0; i < n; i++)
+            if (h[i] > was && h[i] < next) next = h[i];
+    }
+    char hd[16], msg[96];
+    snprintf(hd, sizeof hd, "%dp", next);
+    if (dir > 0 && next >= top) {
+        auto_cap = 0;
+        media_set_quality(top);
+    } else {
+        auto_cap = next;
+        snprintf(auto_login, sizeof auto_login, "%s", pl.cur.login);
+        media_set_quality(next);
+    }
+    TRF(msg, sizeof msg, dir < 0 ? S_webos_quality_auto_lowered : S_webos_quality_auto_raised, TA_S(hd));
+    LOGI("player", "%s: quality %s to %dp after %s", pl.cur.login, dir < 0 ? "lowered" : "raised", next,
+         dir < 0 ? "repeated stalls" : "a calm time");
+    pl_restart_stream();
+    pl_hud(msg, 3000);
+    return 1;
+}
+
+REGISTER_INIT(pl_quality_auto_init, INIT_SERVICES + 51);
+int pl_quality_auto_init(void)
+{
+    ps_set_quality_step(quality_step);
+    return 0;
+}
+
 int pl_quality_cap(void)
 {
     if (pl.perr_cap) return pl.perr_cap;            /* lowered on the error card */
+    if (auto_on()) return auto_cap;
     if (pl.q_cur >= 0 && pl.q_cur < pl.nq) return pl.q[pl.q_cur].height;
     return setting_cap();
 }
@@ -86,6 +149,7 @@ void pl_quality_select(int i)
     pl_dismiss_overlay();   /* beforeSelect = dismissOverlay: all overlays close */
     if (i < 0 || i >= pl.nq) return;
     pl.perr_cap = 0;
+    auto_cap = 0;           /* a choice in the menu ends the steps after stalls */
     if (pl.q[i].height == 0) {
         pl.q_cur = -1;
         media_set_quality(setting_cap());
@@ -226,16 +290,21 @@ int pl_quality_key(const KeyEv *k)
     return k->code == K_LEFT || k->code == K_RIGHT;
 }
 
+/* The menus that stand without the bar (quality here, speed in pv_draw.c speed_draw) share one anchor
+ *: the video's right edge less the bar's 48 dp (not the screen's, under a chat beside the
+ * video), bottom 120 dp above the screen's foot, the top never above 116 dp so the info corner stays readable. The
+ * More menu hangs above its button (pl_bar.c more_draw). */
 void pl_quality_draw(void)
 {
     Menu *m = &pl.qmenu;
-    float bottom = SCREEN_H - dp(120), right = SCREEN_W - dp(48);
+    Rectf va = pl_video_area();
+    float bottom = SCREEN_H - dp(120), top = dp(116), right = va.x + va.w - dp(48);
     if (pl.qmenu_h <= 0) {
         gfx_push_clip(rectf(0, 0, 0, 0));
-        pl.qmenu_h = menu_draw(m, 0, 0, bottom);
+        pl.qmenu_h = menu_draw(m, 0, 0, bottom - top);
         gfx_pop_clip();
     }
-    menu_draw(m, right - dp(260), bottom - pl.qmenu_h, bottom);
+    menu_draw(m, right - dp(260), bottom - pl.qmenu_h, bottom - top);
 }
 
 /* ---- statistics (8) ---- */

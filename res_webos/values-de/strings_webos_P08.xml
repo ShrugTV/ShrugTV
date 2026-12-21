@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_accent_source">Akzent</string>
+    <string name="design_from_stream">Vom Stream</string>
+    <string name="design_accent_source_summary">Vom Stream: Hauptknopf, Fokusrahmen der Knöpfe auf Start- und Kanalseite und der Fortschrittsbalken nehmen eine Farbe aus dem Bild des Streams.</string>
+    <string name="design_tint">Getönte Grautöne</string>
+    <string name="design_tint_summary">Hintergrund, Flächen und Nebentext neigen sich leicht zur Akzentfarbe.</string>
+    <string name="design_placeholder_art">Farbige Platzhalter</string>
+    <string name="design_placeholder_art_summary">Karten ohne Bild zeigen einen dunklen Farbverlauf aus dem Kanal- oder Kategorienamen statt einer grauen Fläche.</string>
+    <!-- the same items as values/, so the @string/ references resolve in German -->
+    <string-array name="display_accent_source">
+        <item>@string/theme_from_skin</item>
+        <item>@string/design_from_stream</item>
+    </string-array>
+</resources>

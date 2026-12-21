@@ -41,10 +41,15 @@
  *    It costs nothing here: each handle has its own connection cache and runs one transfer at a time, so h2
  *    multiplexing never happened; keep-alive and TLS session reuse stay. The pool and the share do not change that:
  *    every request still sets CURLOPT_HTTP_VERSION 1.1 after the reset. sevenws.c does the same since
- * (a crash in the h2 path of curl_easy_recv).
+ * (a crash in the h2 path of curl_easy_recv);
+ *  - the kind of every failure: net_classify turns the CURLcode and the status into a NetErr,
+ *    kept per thread for net_last_error() and handed to the network status service (netstat.c), which tells offline
+ *    from a slow server and announces the way back (EV_NET).
  */
 #include "net.h"
 #include "app.h"
+#include "log.h"
+#include "netstat.h"
 
 #include <curl/curl.h>
 #include <pthread.h>
@@ -561,7 +566,17 @@ static void log_request(const char *url, int prio, unsigned gate_ms, unsigned to
 {
     int quiet = prio == NETP_IMAGE || prio == NETP_BACKGROUND || (prio == NETP_PLAY && conns <= 0);
     if (prio == NETP_PLAY && status >= 400) quiet = 0;
-    if (quiet && total_ms < (prio == NETP_PLAY ? NET_LOG_SLOW_PLAY_MS : NET_LOG_SLOW_MS)) return;
+    if (quiet && total_ms < (prio == NETP_PLAY ? NET_LOG_SLOW_PLAY_MS : NET_LOG_SLOW_MS)) {
+        /* the diagnostic log: a failed quiet request (picture, background) at debug, every
+         * request at trace; the same line, the URL shortened as always */
+        int failed = rc != 0 || status >= 400 || status == 0;
+        int lv = failed ? LOG_DEBUG : LOG_TRACE;
+        if (!LOG_ON(LA_NET, lv)) return;
+        char line[200];
+        net_format_request(line, sizeof line, url, prio, gate_ms, total_ms, status, rc, conns, ttfb_ms, bytes);
+        log_area(LA_NET, lv, "%s", line);
+        return;
+    }
     char line[200];
     net_format_request(line, sizeof line, url, prio, gate_ms, total_ms, status, rc, conns, ttfb_ms, bytes);
     fprintf(stderr, "%s\n", line);
@@ -577,18 +592,60 @@ static unsigned ttfb_of(CURL *c)
     return 0;
 }
 
+/* CURLcode values (curl.h names in the comments) instead of the enum names: older headers lack a few of them */
+NetErr net_classify(int rc, long status)
+{
+    switch (rc) {
+    case 0:
+        return status >= 500 ? NETE_SERVER : status >= 400 ? NETE_HTTP : status > 0 ? NETE_OK : NETE_OTHER;
+    case 5: case 6: return NETE_DNS;                        /* COULDNT_RESOLVE_PROXY, COULDNT_RESOLVE_HOST */
+    case 7: return NETE_OFFLINE;                            /* COULDNT_CONNECT */
+    case 28: return NETE_TIMEOUT;                           /* OPERATION_TIMEDOUT */
+    case 16: case 18: case 52: case 55: case 56: return NETE_UNSTABLE;   /* HTTP2, PARTIAL_FILE, GOT_NOTHING, SEND/RECV */
+    case 35: case 51: case 58: case 59: case 60: case 77: case 83: return NETE_TLS;   /* SSL_*, PEER_FAILED_VERIFICATION */
+    case 42: return NETE_CANCEL;                            /* ABORTED_BY_CALLBACK */
+    default: return NETE_OTHER;
+    }
+}
+
+const char *net_err_name(NetErr e)
+{
+    static const char *const n[] = { "ok", "offline", "dns", "timeout", "unstable", "tls", "http", "server", "cancel",
+                                     "other" };
+    return (unsigned)e < sizeof n / sizeof n[0] ? n[e] : "?";
+}
+
+static _Thread_local NetErr t_last;
+NetErr net_last_error(void) { return t_last; }
+
+/* netreplay.c: the kind a request without a recording stands for (a scenario folder that does not exist simulates a
+ * network outage: "offline", "dns", "timeout" by its name; a miss in a real recording is NETE_OTHER) */
+NetErr netreplay_miss_kind(void);
+
+/* every way out of perform: remember the kind and tell the status service (epoch: netstat_epoch() at the start) */
+static int ended(int ret, NetErr k, unsigned epoch)
+{
+    t_last = k;
+    netstat_report(k, epoch);
+    return ret;
+}
+
 static int perform(const char *url, const NetOpts *o, long connect_ms, long total_ms, const volatile int *cancel,
                    Buf *out)
 {
     memset(out, 0, sizeof *out);
+    unsigned epoch = netstat_epoch();
     /* PC test mode (netreplay.c): answer from a recording without touching the network or the gate */
-    if (netreplay_lookup(url, o, out)) return out->status ? 0 : -1;
+    if (netreplay_lookup(url, o, out))
+        return out->status ? ended(0, net_classify(0, out->status), epoch) : ended(-1, netreplay_miss_kind(), epoch);
     if (!ready) {
         out->data = calloc(1, 1);
+        t_last = NETE_OTHER;
         return -1;
     }
     if (cancel && *cancel) {
         out->data = calloc(1, 1);
+        t_last = NETE_CANCEL;
         return -1;
     }
     unsigned long long t_gate = mono_us();
@@ -597,6 +654,7 @@ static int perform(const char *url, const NetOpts *o, long connect_ms, long tota
     if (cancel && *cancel) {        /* aborted while it waited for its turn: the slot goes on at once */
         net_gate_leave(turn);
         out->data = calloc(1, 1);
+        t_last = NETE_CANCEL;
         return -1;
     }
     unsigned long long t_req = mono_us();
@@ -607,6 +665,7 @@ static int perform(const char *url, const NetOpts *o, long connect_ms, long tota
     if (!c) {
         net_gate_leave(turn);
         out->data = calloc(1, 1);
+        t_last = NETE_OTHER;
         return -1;
     }
     struct curl_slist *list = NULL;
@@ -660,14 +719,20 @@ static int perform(const char *url, const NetOpts *o, long connect_ms, long tota
         char u[64];
         net_log_url(url, u, sizeof u);
         fprintf(stderr, "net: %s -> more than %ld bytes\n", u, o->max_bytes);
+        netstat_report(NETE_OK, epoch);   /* an answer came: the network works */
+        t_last = NETE_OTHER;
         return -1;
     }
     if (rc != CURLE_OK) {
-        if (cancel && *cancel) out->status = 0;   /* aborted: no answer counts */
-        return -1;                  /* log_request wrote it */
+        if (cancel && *cancel) {    /* aborted: no answer counts, and it says nothing about the network */
+            out->status = 0;
+            t_last = NETE_CANCEL;
+            return -1;
+        }
+        return ended(-1, net_classify((int)rc, 0), epoch);   /* log_request wrote it */
     }
     netreplay_store(url, o, out);
-    return 0;
+    return ended(0, net_classify(0, out->status), epoch);
 }
 
 int net_request_ex(const char *url, const NetOpts *o, Buf *out)

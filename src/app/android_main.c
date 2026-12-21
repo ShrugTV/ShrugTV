@@ -7,6 +7,8 @@
 #ifdef __ANDROID__
 #include "app.h"
 #include "events.h"
+#include "netstat.h"
+#include "keys.h"
 
 #include <SDL2/SDL.h>
 #include <errno.h>
@@ -126,6 +128,21 @@ JNIEXPORT void JNICALL Java_com_shrug_shrugtv_c_ShrugActivity_nativeLaunch(JNIEn
     char *copy = strdup(p);
     (*e)->ReleaseStringUTFChars(e, params, p);
     if (copy) app_emit(EV_LAUNCH, 0, copy, free);
+}
+
+/* ShrugActivity's default-network callback, on a binder thread: the link for the status service */
+JNIEXPORT void JNICALL Java_com_shrug_shrugtv_c_ShrugActivity_nativeNetwork(JNIEnv *e, jclass c, jint up)
+{
+    (void)e; (void)c;
+    netstat_link(up ? 1 : 0);
+}
+
+/* ShrugActivity.dispatchKeyEvent, on Java's UI thread: a remote key SDL does not map (keys.h) */
+JNIEXPORT jboolean JNICALL Java_com_shrug_shrugtv_c_ShrugActivity_nativeKey(JNIEnv *e, jclass c, jint code, jint down,
+                                                                            jint repeat)
+{
+    (void)e; (void)c;
+    return keys_feed_android((int)code, (int)down, (int)repeat) ? JNI_TRUE : JNI_FALSE;
 }
 
 int SDL_main(int argc, char **argv)

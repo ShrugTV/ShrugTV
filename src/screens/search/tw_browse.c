@@ -193,9 +193,56 @@ static int gql_stream(Item *it, const Sj *n)
     return 0;
 }
 
-#define GQL_STREAM_FIELDS \
-    "pageInfo{hasNextPage} edges{cursor node{id title viewersCount createdAt type broadcaster{id login displayName " \
-    "profileImageURL(width:70) broadcastSettings{language}} game{id displayName}}}"
+#define GQL_NODE_FIELDS \
+    "id title viewersCount createdAt type broadcaster{id login displayName profileImageURL(width:70) " \
+    "broadcastSettings{language}} game{id displayName}"
+#define GQL_STREAM_FIELDS "pageInfo{hasNextPage} edges{cursor node{" GQL_NODE_FIELDS "}}"
+
+/* digits only (a user id) or a login's letters, digits and "_": nothing else goes into a query text */
+static int gql_safe(const char *s, int digits)
+{
+    if (!s || !*s || strlen(s) > 40) return 0;
+    for (; *s; s++)
+        if (!((*s >= '0' && *s <= '9') ||
+              (!digits && ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '_')))) return 0;
+    return 1;
+}
+
+int twb_gql_channel(const char *user_id, const char *login, Item *user, Item *stream)
+{
+    char arg[64], body[900];
+    if (gql_safe(user_id, 1)) snprintf(arg, sizeof arg, "id:\\\"%s\\\"", user_id);
+    else if (gql_safe(login, 0)) snprintf(arg, sizeof arg, "login:\\\"%s\\\"", login);
+    else return -1;
+    snprintf(body, sizeof body, "{\"query\":\"query{user(%s){id login displayName profileImageURL(width:300) "
+             "stream{" GQL_NODE_FIELDS "}}}\"}", arg);
+    Sj *root;
+    if (gql(body, &root)) return -1;
+    const Sj *u = sj_get(sj_get(root, "data"), "user");
+    if (!u || u->type != SJ_OBJ || !sj_str(u, "id") || !sj_str(u, "login")) { sj_free(root); return -1; }
+    if (user) {
+        memset(user, 0, sizeof *user);
+        user->kind = IT_CHANNEL;
+        cp(user->id, sizeof user->id, sj_str(u, "id"));
+        cp(user->user_id, sizeof user->user_id, sj_str(u, "id"));
+        cp(user->login, sizeof user->login, sj_str(u, "login"));
+        cp(user->name, sizeof user->name, sj_str(u, "displayName"));
+        cp(user->avatar, sizeof user->avatar, sj_str(u, "profileImageURL"));
+        cp(user->thumb, sizeof user->thumb, user->avatar);
+    }
+    const Sj *n = sj_get(u, "stream");
+    int live = 0;
+    if (n && n->type == SJ_OBJ && stream) {
+        memset(stream, 0, sizeof *stream);
+        stream->offset_s = -1;
+        stream->progress_pct = -1;
+        live = gql_stream(stream, n) == 0;
+    } else if (n && n->type == SJ_OBJ) {
+        live = 1;
+    }
+    sj_free(root);
+    return live;
+}
 
 int twb_streams_sorted(const char *game_id, const char *language, int sort, const char *cursor, ItemList *out)
 {
@@ -204,8 +251,20 @@ int twb_streams_sorted(const char *game_id, const char *language, int sort, cons
      * so signed out it asks GQL like the other orders; all of Twitch always asks GQL */
     if (sort == TWB_SORT_VIEWERS && game_id && *game_id && acc_signed_in())
         return twb_category_streams(game_id, language, cursor, out);
-    char opt[96], body[1400];
-    if (language && *language) snprintf(opt, sizeof opt, "sort:%s, languages:[\\\"%s\\\"]", SORT_GQL[sort], language);
+    char opt[96], body[1400], lang[16];
+    /* The two connections differ (measured 2026-12-21): a category's streams take languages as
+     * strings ("en"), all of Twitch's streams as the enum Language, written bare (EN, ZH_HK); each refuses the other
+     * form ("cannot represent non-enum value" / "non string value"). Only letters, digits, "_" and "-" go in. */
+    int all = !(game_id && *game_id);
+    size_t li = 0;
+    for (const char *p = language; p && *p && li + 1 < sizeof lang; p++) {
+        char ch = all ? (*p == '-' ? '_' : (char)toupper((unsigned char)*p)) : *p;
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')
+            lang[li++] = ch;
+    }
+    lang[li] = 0;
+    if (lang[0] && all) snprintf(opt, sizeof opt, "sort:%s, languages:[%s]", SORT_GQL[sort], lang);
+    else if (lang[0]) snprintf(opt, sizeof opt, "sort:%s, languages:[\\\"%s\\\"]", SORT_GQL[sort], lang);
     else snprintf(opt, sizeof opt, "sort:%s", SORT_GQL[sort]);
     if (game_id && *game_id)
         snprintf(body, sizeof body, "{\"query\":\"query{game(id:\\\"%s\\\"){streams(first:30, after:\\\"%s\\\", options:{%s}){"
@@ -274,8 +333,119 @@ int twb_category_clips(const char *game_id, const char *cursor, ItemList *out)
     return rc < 0 ? -1 : 0;
 }
 
+/* ---- channel page signed out: recordings and clips over GQL ----
+ * Helix answers 401 without a user token, so signed out the rows came back empty. The fields map onto what
+ * tapi_item_video / tapi_item_clip make from Helix (measured against gql.twitch.tv on 2026-12-21). */
+
+/* a page cursor goes into the query text: Twitch's are digits, letters, "|", ":", "=", "-", "+", "/", "." */
+static int gql_cursor_safe(const char *c)
+{
+    if (!c || !*c) return 1;
+    if (strlen(c) > 200) return 0;
+    for (; *c; c++)
+        if (!((*c >= '0' && *c <= '9') || (*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
+              strchr("|:=-+/._", *c))) return 0;
+    return 1;
+}
+
+static void gql_after(char *dst, size_t n, const char *cursor)
+{
+    if (cursor && *cursor) snprintf(dst, n, ",after:\\\"%s\\\"", cursor);
+    else dst[0] = 0;
+}
+
+static int gql_channel_videos(const char *user_id, const char *type, const char *cursor, const char *avatar, ItemList *out)
+{
+    const char *bt = !strcmp(type, "highlight") ? "HIGHLIGHT" : !strcmp(type, "upload") ? "UPLOAD" : "ARCHIVE";
+    char aft[260], body[1200];
+    if (!gql_safe(user_id, 1) || !gql_cursor_safe(cursor)) { out->cursor[0] = 0; return -1; }
+    gql_after(aft, sizeof aft, cursor);
+    snprintf(body, sizeof body, "{\"query\":\"query{user(id:\\\"%s\\\"){videos(first:50,type:%s,sort:TIME%s){"
+             "pageInfo{hasNextPage} edges{cursor node{id title lengthSeconds viewCount createdAt publishedAt "
+             "previewThumbnailURL(width:640,height:360) language owner{id login displayName}}}}}}\"}", user_id, bt, aft);
+    Sj *root;
+    if (gql(body, &root)) { out->cursor[0] = 0; return -1; }
+    const Sj *conn = sj_get(sj_get(sj_get(root, "data"), "user"), "videos");
+    const Sj *edges = sj_get(conn, "edges");
+    for (int i = 0; i < sj_len(edges); i++) {
+        const Sj *n = sj_get(sj_at(edges, i), "node"), *o = sj_get(n, "owner");
+        if (!sj_str(n, "id")) continue;
+        Item *it = items_add(out);
+        if (!it) break;
+        it->kind = IT_VOD;
+        it->row = ROW_CHANNEL_VIDEOS;
+        it->offset_s = -1;
+        it->progress_pct = -1;
+        cp(it->id, sizeof it->id, sj_str(n, "id"));
+        cp(it->user_id, sizeof it->user_id, sj_str(o, "id"));
+        cp(it->login, sizeof it->login, sj_str(o, "login"));
+        cp(it->name, sizeof it->name, sj_str(o, "displayName"));
+        cp(it->title, sizeof it->title, sj_str(n, "title"));
+        cp(it->thumb, sizeof it->thumb, sj_str(n, "previewThumbnailURL"));
+        lower_cp(it->language, sizeof it->language, sj_str(n, "language"));
+        it->vod_type = bt[0] == 'H' ? VOD_HIGHLIGHT : bt[0] == 'U' ? VOD_UPLOAD : VOD_ARCHIVE;
+        it->views = (long long)sj_dbl(n, "viewCount", 0);
+        const char *pub = sj_str(n, "publishedAt");
+        it->published_ms = parse_rfc3339_ms(pub && *pub ? pub : sj_str(n, "createdAt"));
+        if (it->published_ms < 0) it->published_ms = 0;
+        it->vod_id = atoll(it->id);
+        it->duration_s = (int)sj_dbl(n, "lengthSeconds", -1);
+        cp(it->avatar, sizeof it->avatar, avatar);
+    }
+    gql_cursor(conn, out);
+    sj_free(root);
+    return 0;
+}
+
+static int gql_channel_clips(const char *user_id, const char *cursor, const char *avatar, ItemList *out)
+{
+    char aft[260], body[1200];
+    if (!gql_safe(user_id, 1) || !gql_cursor_safe(cursor)) { out->cursor[0] = 0; return -1; }
+    gql_after(aft, sizeof aft, cursor);
+    /* LAST_WEEK = the 7 days of twb_started_at, most viewed first like Helix's clips */
+    snprintf(body, sizeof body, "{\"query\":\"query{user(id:\\\"%s\\\"){clips(first:50,criteria:{period:LAST_WEEK,"
+             "sort:VIEWS_DESC}%s){pageInfo{hasNextPage} edges{cursor node{slug title viewCount durationSeconds createdAt "
+             "thumbnailURL language videoOffsetSeconds video{id} game{id} broadcaster{id login displayName} "
+             "curator{displayName}}}}}}\"}", user_id, aft);
+    Sj *root;
+    if (gql(body, &root)) { out->cursor[0] = 0; return -1; }
+    const Sj *conn = sj_get(sj_get(sj_get(root, "data"), "user"), "clips");
+    const Sj *edges = sj_get(conn, "edges");
+    for (int i = 0; i < sj_len(edges); i++) {
+        const Sj *n = sj_get(sj_at(edges, i), "node"), *b = sj_get(n, "broadcaster");
+        if (!sj_str(n, "slug")) continue;
+        Item *it = items_add(out);
+        if (!it) break;
+        it->kind = IT_CLIP;
+        it->row = ROW_CHANNEL_CLIPS;
+        it->progress_pct = -1;
+        cp(it->id, sizeof it->id, sj_str(n, "slug"));          /* Helix's clip id is the slug */
+        cp(it->user_id, sizeof it->user_id, sj_str(b, "id"));
+        cp(it->login, sizeof it->login, sj_str(b, "login"));
+        cp(it->name, sizeof it->name, sj_str(b, "displayName"));
+        cp(it->creator, sizeof it->creator, sj_str(sj_get(n, "curator"), "displayName"));
+        cp(it->title, sizeof it->title, sj_str(n, "title"));
+        cp(it->game_id, sizeof it->game_id, sj_str(sj_get(n, "game"), "id"));
+        lower_cp(it->language, sizeof it->language, sj_str(n, "language"));
+        cp(it->thumb, sizeof it->thumb, sj_str(n, "thumbnailURL"));
+        it->views = (long long)sj_dbl(n, "viewCount", 0);
+        it->duration_s = (int)(sj_dbl(n, "durationSeconds", 1) + 0.5);
+        if (it->duration_s < 1) it->duration_s = 1;
+        it->published_ms = parse_rfc3339_ms(sj_str(n, "createdAt"));
+        if (it->published_ms < 0) it->published_ms = 0;
+        it->vod_id = atoll(sj_str(sj_get(n, "video"), "id") ? sj_str(sj_get(n, "video"), "id") : "");
+        const Sj *off = sj_get(n, "videoOffsetSeconds");
+        it->offset_s = off && off->type == SJ_NUM ? (int)off->num : -1;
+        cp(it->avatar, sizeof it->avatar, avatar);
+    }
+    gql_cursor(conn, out);
+    sj_free(root);
+    return 0;
+}
+
 int twb_channel_videos(const char *user_id, const char *type, const char *cursor, const char *avatar, ItemList *out)
 {
+    if (!acc_signed_in()) return gql_channel_videos(user_id, type, cursor, avatar, out);
     char q[512];
     snprintf(q, sizeof q, "videos?user_id=%s&first=50&type=%s", user_id, type);
     after(q, sizeof q, cursor);
@@ -296,6 +466,7 @@ int twb_channel_videos(const char *user_id, const char *type, const char *cursor
 
 int twb_channel_clips(const char *user_id, const char *cursor, const char *avatar, ItemList *out)
 {
+    if (!acc_signed_in()) return gql_channel_clips(user_id, cursor, avatar, out);
     char q[512], since[32];
     twb_started_at(wall_ms(), since);
     snprintf(q, sizeof q, "clips?broadcaster_id=%s&first=50&started_at=%s", user_id, since);
@@ -311,6 +482,12 @@ int twb_channel_clips(const char *user_id, const char *cursor, const char *avata
 
 int twb_live_stream(const char *user_id, Item *out)
 {
+    /* signed out Helix answers 401: the same over GQL */
+    if (!acc_signed_in()) {
+        int live = twb_gql_channel(user_id, NULL, NULL, out);
+        if (live > 0) out->row = ROW_CHANNEL_VIDEOS;
+        return live;
+    }
     char q[96];
     snprintf(q, sizeof q, "streams?user_id=%s", user_id);
     Sj *root;
@@ -482,6 +659,22 @@ void browse_open(const Item *it)
         nav_go(NAV_PLAYER, &a);
         break;
     }
+}
+
+void browse_open_in(const ItemList *list, int index, int fixed)
+{
+    if (!list || index < 0 || index >= list->n) return;
+    const Item *it = &list->v[index];
+    if (it->kind != IT_STREAM) { browse_open(it); return; }
+    NavArg a;
+    memset(&a, 0, sizeof a);
+    a.item = it;
+    a.row = it->row;
+    a.queue = list;
+    a.index = index;
+    a.start_ms = -1;
+    a.flags = fixed ? NAVF_ROW_FIXED : 0;
+    nav_go(NAV_PLAYER, &a);
 }
 
 void browse_context_menu(const Item *it)

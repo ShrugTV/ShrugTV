@@ -5,7 +5,8 @@
  * URLs (max_bytes, the reused handle, GET/POST options), the pool of warm handles (host key, same host first, else the
  * oldest that is not a kept playback handle, the cap; a request on a new thread takes the parked handle instead of a cold one),
  * net_request_cancel (an abort before the request and while a silent server keeps it waiting),
- * and net_escape.
+ * net_escape, and the failure kinds (net_classify, net_last_error, the report to the status service,
+ *).
  */
 #define SDL_MAIN_HANDLED
 #include "net.h"
@@ -37,6 +38,7 @@ static unsigned long now_ms(void)
 #define SOCKET int
 #define closesocket close
 #endif
+#include "log_stub.h"   /* the area log as no-ops */
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -58,6 +60,12 @@ int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
     return 1;
 }
 void netreplay_store(const char *url, const NetOpts *o, const Buf *in) { (void)url; (void)o; (void)in; stores++; }
+NetErr netreplay_miss_kind(void) { return NETE_OFFLINE; }
+/* the status service (netstat.c) as a recorder */
+static int reports;
+static NetErr last_report = NETE_CANCEL;
+void netstat_report(NetErr k, unsigned epoch) { (void)epoch; reports++; last_report = k; }
+unsigned netstat_epoch(void) { return 7; }
 
 /* hooks of net.c that are not in net.h */
 int  net_gate_enter(NetPrio prio);
@@ -416,6 +424,33 @@ static void *request_on_thread(void *url)
 }
 
 /* ---- real libcurl on file:// (no network) ---- */
+static void test_classify(void)
+{
+    CHECK(net_classify(0, 200) == NETE_OK);
+    CHECK(net_classify(0, 304) == NETE_OK);
+    CHECK(net_classify(0, 404) == NETE_HTTP);
+    CHECK(net_classify(0, 503) == NETE_SERVER);
+    CHECK(net_classify(0, 0) == NETE_OTHER);
+    CHECK(net_classify(6, 0) == NETE_DNS);
+    CHECK(net_classify(7, 0) == NETE_OFFLINE);
+    CHECK(net_classify(28, 0) == NETE_TIMEOUT);
+    CHECK(net_classify(56, 0) == NETE_UNSTABLE);
+    CHECK(net_classify(52, 0) == NETE_UNSTABLE);
+    CHECK(net_classify(60, 0) == NETE_TLS);
+    CHECK(net_classify(35, 0) == NETE_TLS);
+    CHECK(net_classify(42, 0) == NETE_CANCEL);
+    CHECK(net_classify(37, 0) == NETE_OTHER);
+    CHECK(!strcmp(net_err_name(NETE_DNS), "dns") && !strcmp(net_err_name(NETE_OTHER), "other"));
+    /* a replay answer reports its kind: 203 is an answer */
+    replay_on = 1;
+    int before = reports;
+    Buf b;
+    CHECK(net_request_ex("https://example.test/x", NULL, &b) == 0);
+    buf_free(&b);
+    CHECK(reports == before + 1 && last_report == NETE_OK && net_last_error() == NETE_OK);
+    replay_on = 0;
+}
+
 static void test_curl_file(void)
 {
     char path[512], url[600];
@@ -457,6 +492,8 @@ static void test_curl_file(void)
     buf_free(&b);
     CHECK(net_request_ex("file:///no/such/file/here.txt", NULL, &b) == -1);
     buf_free(&b);
+    CHECK(net_last_error() == NETE_OTHER);                  /* curl 37: no network kind */
+    CHECK(last_report == NETE_OTHER);
     CHECK(perf.net_requests == before + 5);
     CHECK(stores - stores_before == 3);          /* only complete answers are recorded */
     /* one handle served all of them (parked after each), and a short-lived thread takes it instead of a cold one */
@@ -505,6 +542,7 @@ int main(void)
     test_log_url();
     test_pool();
     test_format();
+    test_classify();
     test_curl_file();
     printf("test_net: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;

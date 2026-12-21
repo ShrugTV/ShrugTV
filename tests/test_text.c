@@ -46,7 +46,20 @@ void gfx_tex(SDL_Texture *t, const SDL_Rect *src, Rectf dst, Argb tint)
     last_dst = dst;
     last_tint = tint;
 }
-void gfx_destroy_texture(SDL_Texture *t, size_t bytes) { (void)t; (void)bytes; }
+/* the window scale (Windows app): textures composed at it are drawn with gfx_tex_px */
+static float px_scale = 1;
+static int tex_px_draws;
+float gfx_px_scale(void) { return px_scale; }
+void gfx_tex_px(SDL_Texture *t, Rectf dst, Argb tint)
+{
+    (void)t;
+    tex_draws++;
+    tex_px_draws++;
+    last_dst = dst;
+    last_tint = tint;
+}
+static int destroys;
+void gfx_destroy_texture(SDL_Texture *t, size_t bytes) { (void)t; (void)bytes; destroys++; }
 void gfx_drawlog_note(const char *kind, Rectf r, Argb c, const char *text) { (void)kind; (void)r; (void)c; (void)text; }
 static int warming;
 int gfx_warming(void) { return warming; }
@@ -103,6 +116,7 @@ int fonts_order_key(void) { return order_key; }
 int fonts_family_available(int family) { return family == FONT_INTER; }
 static TxGlyph composed[256];
 static int n_composed, composes;
+static float compose_scale;
 static unsigned long long compose_us;    /* a slow device: each compose takes this long */
 static unsigned long long test_us(void)
 {
@@ -117,9 +131,10 @@ static unsigned long long test_us(void)
     return (unsigned long long)ts.tv_sec * 1000000ULL + (unsigned long long)ts.tv_nsec / 1000ULL;
 #endif
 }
-SDL_Texture *fonts_compose(const TxLayout *L, int *ox, int *oy, int *tw, int *th, size_t *bytes)
+SDL_Texture *fonts_compose(const TxLayout *L, float scale, int *ox, int *oy, int *tw, int *th, size_t *bytes)
 {
     composes++;
+    compose_scale = scale;
     if (compose_us) {
         unsigned long long t0 = test_us();
         while (test_us() - t0 < compose_us) {}
@@ -128,12 +143,12 @@ SDL_Texture *fonts_compose(const TxLayout *L, int *ox, int *oy, int *tw, int *th
     memcpy(composed, L->g, (size_t)n_composed * sizeof *composed);
     *ox = 0;
     *oy = 0;
-    *tw = (int)L->w;
-    *th = (int)L->h;
+    *tw = (int)lroundf(L->w * scale);
+    *th = (int)lroundf(L->h * scale);
     *bytes = 100;
     return (SDL_Texture *)&latin;
 }
-void fonts_trim(void) {}
+void fonts_trim_to(size_t budget) { (void)budget; }
 void fonts_clear(void) {}
 
 /* ---- fake emoji: U+1F600 is emoji 0, '#' + U+20E3 emoji 1, U+00A9 emoji 2 (text default) ---- */
@@ -318,6 +333,23 @@ int main(void)
     text_trim();
     CHECK(dirties == dirty0 + 1);
     compose_us = 0;
+
+    /* window scale: composed at the scale, drawn at the layout size; a new scale composes again,
+     * the metrics stay */
+    text_cache_clear();
+    TextMetrics m1 = text_draw("scaled", &st, NULL, 100, 50, 0xFFFFFFFF);
+    int c0 = composes, px0 = tex_px_draws;
+    CHECK(compose_scale == 1.0f && NEAR(last_dst.w, m1.w));
+    px_scale = 1.5f;
+    int d0 = destroys;
+    TextMetrics m2 = text_draw("scaled", &st, NULL, 100, 50, 0xFFFFFFFF);
+    CHECK(composes == c0 + 1 && compose_scale == 1.5f && destroys == d0 + 1 && tex_px_draws == px0 + 1);
+    CHECK(NEAR(m2.w, m1.w) && NEAR(m2.h, m1.h) && fabsf(last_dst.w - m1.w) < 0.5f && NEAR(last_dst.x, 100));
+    text_draw("scaled", &st, NULL, 100, 50, 0xFFFFFFFF);
+    CHECK(composes == c0 + 1);                                     /* steady: a cache hit */
+    px_scale = 1;
+    text_draw("scaled", &st, NULL, 100, 50, 0xFFFFFFFF);
+    CHECK(composes == c0 + 2 && compose_scale == 1.0f && tex_px_draws == px0 + 2);
 
     if (fails) { printf("test_text: %d failure(s)\n", fails); return 1; }
     printf("test_text: ok\n");

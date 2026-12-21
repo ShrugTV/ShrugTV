@@ -23,6 +23,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef SHRUG_ANDROID
+#include <sys/system_properties.h>
+#endif
 
 extern const SetNode gen_set_nodes[];
 extern const int gen_set_n;
@@ -39,9 +42,12 @@ const char *sm_skin_name_in(Lang l, const char *id);
 int  sm_extra(int i, char *out, size_t n);
 const char *sm_hashed_user_id(char out[16]);
 
-static SetNode *nodes;            /* gen_set_nodes with the icon ids resolved */
+static SetNode *nodes;            /* gen_set_nodes with the icon ids resolved, the device page's title set */
 static int *dep_node;             /* node index of each node's dependency switch, -1 none */
 static int ready;
+static int device = -1;            /* SD_*: set once on the main thread (sm_ready); sm_set_device for tests */
+static int build_device(void);
+static void device_apply(void);
 
 /* HomeRowOrder.DEFAULT */
 static const char *const ROWS[] = {
@@ -68,6 +74,8 @@ static void sm_ready(void)
     ready = 1;
     for (int i = 0; i < gen_set_n; i++)
         if (dep_node[i] == -2) dep_node[i] = sm_find(nodes[i].dependency);
+    if (device < 0) device = build_device();
+    device_apply();
 }
 
 int sm_settings_init(void);
@@ -203,12 +211,77 @@ int sm_pending(const char *key)
     return 0;
 }
 
+/* ---------------------------------------------------------------- the device page */
+
+/* The device this build runs on. "This device" (pref_device_screen) holds the rows only one device has; it carries the
+ * device's name as its title and is shown only where at least one of its rows is (keep: empty pages go). Rows of a
+ * device are recognised by their key prefix: pref_win_ = the Windows app ("Interface size"). The
+ * LG, Android TV and Fire TV have no row of their own yet, so the page is hidden there; a new device row gets its
+ * prefix in device_of_key and its place on that page in settings.xml. The PC test build counts as no device. */
+static int build_device(void)
+{
+#if defined(SHRUG_WINDOWS)
+    return SD_WINDOWS;
+#elif defined(SHRUG_ANDROID)
+    char man[PROP_VALUE_MAX] = "";
+    __system_property_get("ro.product.manufacturer", man);           /* Build.MANUFACTURER */
+    return !strcmp(man, "Amazon") ? SD_FIRE_TV : SD_ANDROID_TV;
+#elif defined(SHRUG_DESKTOP)
+    return SD_PC;
+#else
+    return SD_WEBOS;
+#endif
+}
+
+static int device_of_key(const char *key)
+{
+    return key && !strncmp(key, "pref_win_", 9) ? SD_WINDOWS : -1;
+}
+
+/* a row of another device: never shown, on the TV or in the browser. pref_request_draw_over_permission asks for
+ * Android's overlay permission, which no build of the port needs (it draws its own toasts, also on Android TV and Fire
+ * TV): its action could only ever answer "already granted", so the row belongs to no device (settings-20,
+ *). An import still stores it. */
+static int platform_hidden(const char *key)
+{
+    if (key && !strcmp(key, "pref_request_draw_over_permission")) return 1;
+    int d = device_of_key(key);
+    return d >= 0 && d != device;
+}
+
+static int device_title(int d)
+{
+    switch (d) {
+    case SD_WINDOWS: return S_settings_device_windows;
+    case SD_WEBOS: return S_settings_device_webos;
+    case SD_FIRE_TV: return S_settings_device_firetv;
+    case SD_ANDROID_TV: return S_settings_device_androidtv;
+    default: return S_settings_device_title;
+    }
+}
+
+static void device_apply(void)
+{
+    int i = sm_find("pref_device_screen");
+    if (i >= 0) nodes[i].title = device_title(device);
+}
+
+int sm_device(void) { sm_ready(); return device; }
+
+/* tests and the testdrive word "device": another device's view of the tree (visibility and the page title) */
+void sm_set_device(int d)
+{
+    sm_ready();
+    device = d;
+    device_apply();
+}
+
 static int keep(int i, int adv, int dev, unsigned char *vis)
 {
     const SetNode *n = &gen_set_nodes[i];
     int k;
     if (n->flags & SNF_EDITION) k = 0;                      /* hiddenPages / hiddenKeys: never loaded */
-    else if (sm_pending(n->key)) k = 0;
+    else if (sm_pending(n->key) || platform_hidden(n->key)) k = 0;
     else if (n->kind == SN_SCREEN || n->kind == SN_CATEGORY) {
         int page = n->kind == SN_SCREEN, any = 0;
         if (page && !strcmp(n->key, "pref_developer") && !dev) k = 0;
@@ -244,6 +317,7 @@ int sm_vis_compute(int advanced, int developer, unsigned char *vis)
 /* TV: advanced = "Show advanced settings", developer mode; recomputed when a preference changes */
 static unsigned char *tv_vis;
 static unsigned tv_prefs_ver = ~0u, structure_ver = 1;
+static int tv_device = -2;
 static char tv_rows[256];
 
 static const unsigned char *tv(void)
@@ -253,7 +327,7 @@ static const unsigned char *tv(void)
         tv_vis = calloc((size_t)(gen_set_n > 0 ? gen_set_n : 1), 1);
         if (!tv_vis) abort();
     }
-    if (tv_prefs_ver != prefs_version()) {
+    if (tv_prefs_ver != prefs_version() || tv_device != device) {
         static unsigned char *next;
         if (!next && !(next = calloc((size_t)(gen_set_n > 0 ? gen_set_n : 1), 1))) abort();
         sm_vis_compute(pref_bool(PREF_pref_show_advanced), pref_bool(PREF_pref_developer_mode), next);
@@ -263,6 +337,7 @@ static const unsigned char *tv(void)
         memcpy(tv_vis, next, (size_t)gen_set_n);
         snprintf(tv_rows, sizeof tv_rows, "%s", rows);
         tv_prefs_ver = prefs_version();
+        tv_device = device;
     }
     return tv_vis;
 }
@@ -472,7 +547,11 @@ int sm_extra(int i, char *out, size_t n)
     if (!strcmp(k, "pref_version_code")) { snprintf(out, n, "%d", SHRUG_VERSION_CODE); return 1; }
 #endif
     if (!strcmp(k, "pref_user_id")) { snprintf(out, n, "%s", sm_hashed_user_id(buf)); return 1; }
+#ifdef SHRUG_WINDOWS
+    if (!strcmp(k, "pref_buildType")) { snprintf(out, n, "release"); return 1; }   /* the shipped app (#540) */
+#else
     if (!strcmp(k, "pref_buildType")) { snprintf(out, n, "%s", app_is_tv() ? "release" : "debug"); return 1; }
+#endif
     if (!strcmp(k, "pref_theme_reset")) {
         int c = theme_override_count();
         if (c == 0) snprintf(out, n, "%s", tr(S_theme_reset_none));

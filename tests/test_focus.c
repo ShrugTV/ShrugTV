@@ -109,12 +109,16 @@ static void test_kinds(void)
                             f = focus_fx(fid(NULL, kind, 9), kind, foc, 0), focus_gc(), f)
     f = SETTLED(FX_CARD, 1);
     CHECK(f.scale == 1.08f && f.border_w == 4 && f.border_inset == 0 && f.glow_blur == 0 && f.border == 0xFFABCDEF);
+    /* buttons B: 1.10, no frame, a soft shadow instead */
     f = SETTLED(FX_BUTTON, 1);
-    CHECK(f.scale == 1.06f && f.border_w == 4 && f.border_inset == 4 && f.glow_blur == 0);
+    CHECK(f.scale == 1.10f && f.border_w == 0 && f.glow_blur == 0);
+    CHECK(f.shadow_blur == 28 && f.shadow_dy == 8 && f.shadow == 0x73000000u);
+    f = SETTLED(FX_BUTTON, 0);
+    CHECK(f.scale == 1.0f && f.shadow_blur == 0);
     f = SETTLED(FX_NAV, 1);
     CHECK(f.scale == 1.1f && f.border_w == 0 && f.glow_blur == 0);
     f = SETTLED(FX_LIST, 1);
-    CHECK(f.scale == 1.0f && f.border_w == 4 && f.glow_blur == 0);
+    CHECK(f.scale == 1.0f && f.border_w == 0 && f.glow_blur == 0 && f.shadow_blur == 0);
     f = SETTLED(FX_LIB_BUTTON, 1);
     CHECK(f.scale == 1.1f && f.border_w == 0);
     f = SETTLED(FX_SWATCH, 1);
@@ -126,7 +130,7 @@ static void test_kinds(void)
     f = SETTLED(FX_CARD, 1);
     CHECK(f.border_w == 4 && f.glow_blur == 28 && f.glow == argb_fade(0xFFFFFFFF, 0.55f));
     f = SETTLED(FX_BUTTON, 1);
-    CHECK(f.glow_blur == 20);
+    CHECK(f.glow_blur == 0 && f.border_w == 0);
     f = SETTLED(FX_LIST, 1);
     CHECK(f.glow_blur == 0);
     f = focus_fx(fid(NULL, FX_CARD, 9), FX_CARD, 1, 1);
@@ -137,7 +141,11 @@ static void test_kinds(void)
     f = SETTLED(FX_CARD, 1);
     CHECK(f.scale == 1.03f && f.border_w == 0);
     f = SETTLED(FX_BUTTON, 1);
-    CHECK(f.scale == 1.03f && f.border_w == 0);
+    CHECK(f.scale == 1.10f && f.border_w == 0);
+    set_theme(FOCUS_SCALE, 1.0f, 2.0f);   /* the theme's zoom off: buttons do not grow either */
+    f = SETTLED(FX_BUTTON, 1);
+    CHECK(f.scale == 1.0f);
+    set_theme(FOCUS_SCALE, 1.03f, 2.0f);
     f = SETTLED(FX_SWATCH, 1);
     CHECK(f.border_w == 6);
     set_theme(FOCUS_BORDER, 1.1f, 4.0f);
@@ -153,7 +161,34 @@ static void test_kinds(void)
     CHECK(near_f(f.scale, 1.12f, 1e-6f));
     focus_gc();
     f = SETTLED(FX_BUTTON, 1);
-    CHECK(f.scale == 1.06f);
+    CHECK(f.scale == 1.10f);
+}
+
+/* no focus under a dialog: while the probe says covered, elements look unfocused until the
+ * overlay's draw calls focus_cover_drawn; the next frame mutes again */
+static int fake_covered;
+static int probe(void) { return fake_covered; }
+
+static void test_cover(void)
+{
+    FocusLook f;
+    fake_now = 90000;
+    set_theme(FOCUS_BORDER, 1.08f, 2.0f);
+    FocusId page = fid(NULL, 77, 1), dlg = fid(NULL, 77, 2);
+    focus_cover(probe);
+    fake_covered = 1;
+    f = focus_fx(page, FX_BUTTON, 1, 0);
+    CHECK(f.t == 0 && f.shadow_blur == 0 && !focus_lit(page, 1) && focus_covered());
+    focus_cover_drawn();
+    f = focus_fx(dlg, FX_BUTTON, 1, 0);
+    CHECK(f.t == 1 && focus_lit(dlg, 1) && !focus_covered());
+    focus_gc();
+    CHECK(focus_covered() && !focus_lit(page, 1));
+    fake_covered = 0;
+    focus_gc();
+    CHECK(!focus_covered() && focus_lit(page, 1));
+    focus_cover(NULL);
+    focus_gc();
 }
 
 static void test_ring_and_order(void)
@@ -218,12 +253,49 @@ static void test_hits(void)
     CHECK(!focus_hit_at(10, 10, NULL, NULL) && !focus_hit_focused(NULL, NULL));
 }
 
+/* desktop mouse mode: the hover gets half the focus scale and a thin frame, the focused element
+ * neither frame nor glow nor scale, the hit list keeps the real focus; outside mouse mode nothing changes */
+static void test_mouse_mode(void)
+{
+    set_theme(FOCUS_GLOW, 1.1f, 2.0f);
+    focus_gc();
+    focus_gc();
+    FocusId a = fid(&T, 8, 1), b = fid(&T, 8, 2);
+    fake_mouse_mode = 1;
+    for (int frame = 0; frame < 2; frame++) {
+        FocusLook f = focus_fx(a, FX_CARD, 1, 0);          /* a: the screen's focus */
+        focus_ring(rectf(0, 0, 100, 50), 0, &f);
+        f = focus_fx(b, FX_CARD, 0, 0);
+        focus_ring(rectf(120, 0, 100, 50), 0, &f);
+        focus_gc();
+        if (!frame) focus_pointer_at(130, 10);               /* over b */
+    }
+    FocusId id = 0;
+    CHECK(focus_hovered(&id) && id == b);
+    CHECK(focus_lit(b, 0) && !focus_lit(a, 1));
+    CHECK(focus_hit_focused(&id, NULL) && id == a);          /* the steering still sees the real focus */
+    fake_now += 1000;
+    FocusLook fa = focus_fx(a, FX_CARD, 1, 0), fb = focus_fx(b, FX_CARD, 0, 0);
+    CHECK(fa.border_w == 0 && fa.glow_blur == 0 && fa.scale < 1.0001f && fa.t == 0);
+    CHECK(fb.border_w > 0 && fb.border_w < dp(2.0f) && fb.glow_blur == 0 && fb.t == 1);
+    CHECK(fb.scale > 1.04f && fb.scale < 1.06f);             /* half of 1.1 */
+    focus_pointer_leave();
+    CHECK(!focus_hovered(NULL));
+    /* mouse mode off: the focus look again, the hover forgotten */
+    fake_mouse_mode = 0;
+    fa = focus_fx(a, FX_CARD, 1, 0);
+    CHECK(fa.border_w > 0 && fa.glow_blur > 0 && fa.t == 1 && focus_lit(a, 1) && !focus_lit(b, 0));
+    focus_gc();
+}
+
 int main(void)
 {
     test_curve();
     test_kinds();
+    test_cover();
     test_ring_and_order();
     test_hits();
+    test_mouse_mode();
     if (failures) printf("test_focus: %d failure(s)\n", failures);
     else printf("test_focus: ok\n");
     return failures != 0;

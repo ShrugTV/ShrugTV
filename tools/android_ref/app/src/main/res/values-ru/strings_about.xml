@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_about.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="info_about_1">Неофициальный клиент Twitch для Android TV: трансляции, видео, чат и каналы, управление с пульта.</string>
+    <string name="info_about_footer">Версия %1$s · неофициальный клиент, не связан с Twitch</string>
+    <string name="info_privacy_controller">Провайдер, указанный в выходных данных. Само приложение ничего ему не отправляет.</string>
+</resources>

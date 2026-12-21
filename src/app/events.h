@@ -28,6 +28,10 @@ enum {
                           2; emitted once P37 has measured how webOS hands them over) */
     EV_HOME_READY,     /* the home screen has rows or finished loading (start splash, SplashRules ready; cr_P19.md
                           1); also when the load failed or found the user signed out */
+    EV_UI_RESIZE,      /* SCREEN_W/SCREEN_H changed (Windows app only: window size, "Interface size", the title bar's
+                          strip coming or going); pages with a kept layout lay out anew */
+    EV_NET,            /* the network status changed (netstat.h): a = 1 back online after an
+                          outage, 0 offline */
     EV_USER = 1000
 };
 

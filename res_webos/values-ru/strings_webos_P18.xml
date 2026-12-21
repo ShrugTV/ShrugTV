@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the quality notes after repeated stalls. Translated by Claude, review. -->
+<resources>
+    <string name="webos_quality_auto_lowered">Медленное соединение: качество снижено до %1$s</string>
+    <string name="webos_quality_auto_raised">Соединение снова стабильно: качество %1$s</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_perr_network">Нет подключения к интернету. Проверь сеть и попробуй снова.</string>
+    <string name="webos_perr_refused">Twitch сейчас не разрешает воспроизведение.</string>
+    <string name="webos_perr_geo">Это недоступно в твоём регионе.</string>
+    <string name="webos_perr_subs">Смотреть это могут только подписчики этого канала.</string>
+    <string name="webos_perr_restricted">Доступ к этой записи ограничен.</string>
+    <string name="webos_perr_offline">Канал не в эфире.</string>
+    <string name="webos_perr_gone">Это видео больше недоступно.</string>
+    <string name="webos_perr_slow">Соединение слишком медленное для этого качества.</string>
+    <string name="webos_perr_decoder">Это устройство не может воспроизвести этот формат видео.</string>
+    <string name="webos_perr_generic">Не удалось загрузить видео.</string>
+    <string name="webos_perr_hint_lower">OK: смотреть в %1$s · Назад: выйти</string>
+    <string name="webos_perr_hint_last_vod">OK: смотреть последнюю запись · Назад: выйти</string>
+    <string name="webos_perr_hint_back">OK или Назад: выйти</string>
+    <string name="webos_perr_lowered">Качество: %1$s</string>
+</resources>

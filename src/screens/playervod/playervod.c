@@ -37,6 +37,7 @@
 #include "strings_ids.h"
 #include "theme.h"
 #include "tr.h"
+#include "volume.h"
 #ifdef SHRUG_DESKTOP
 #include "testdrive.h"
 #endif
@@ -628,15 +629,15 @@ void pv_speed_open(void)
     app_dirty();
 }
 
-/* the strip scrolls minimally so the focused card is whole inside the video area's 32 dp margins (lazy row
+/* the strip scrolls minimally so the focused card is whole inside the bar's 48 dp edges (lazy row
  * bring-into-view) */
 static void chapters_scroll(void)
 {
     Rectf va = player_video_rect();
     float cw = dp(116), gap = dp(16);
-    float x = dp(32) + (float)pv.ch_focus * (cw + gap) - pv.ch_scroll;
-    if (x < dp(32)) pv.ch_scroll -= dp(32) - x;
-    else if (x + cw > va.w - dp(32)) pv.ch_scroll += x + cw - (va.w - dp(32));
+    float x = PV_CH_EDGE + (float)pv.ch_focus * (cw + gap) - pv.ch_scroll;
+    if (x < PV_CH_EDGE) pv.ch_scroll -= PV_CH_EDGE - x;
+    else if (x + cw > va.w - PV_CH_EDGE) pv.ch_scroll += x + cw - (va.w - PV_CH_EDGE);
     if (pv.ch_scroll < 0) pv.ch_scroll = 0;
 }
 
@@ -746,18 +747,19 @@ int pv_cause_text(void)
     return perr_text(pv_cause());
 }
 
-void pv_cause_hint(char *out, size_t n)
+/* the label of the error card's first pill, OK's action; 0 = OK leaves like Back (one pill) */
+int pv_card_action_label(char *out, size_t n)
 {
     int cap = pv_lower_cap();
     switch (perr_action(pv_cause(), cap, 0)) {
     case PERR_ACT_LOWER: {
         char hd[16];
         snprintf(hd, sizeof hd, "%dp", cap);
-        TRF(out, n, S_webos_perr_hint_lower, TA_S(hd));
-        break;
+        TRF(out, n, S_webos_card_lower, TA_S(hd));
+        return 1;
     }
-    case PERR_ACT_BACK: snprintf(out, n, "%s", tr(S_webos_perr_hint_back)); break;
-    default: snprintf(out, n, "%s", tr(S_player_status_hint)); break;
+    case PERR_ACT_BACK: return 0;
+    default: snprintf(out, n, "%s", tr(S_status_retry)); return 1;
     }
 }
 
@@ -914,7 +916,7 @@ static void vod_open(const Item *it, const ItemList *queue, int index, long star
     pv.resume_pos = at;
     pv.resume_note = pv.resume_check;
     pv.resume_offer = 0;
-    media_set_volume(100);
+    vol_main(100);
     ps_play_vod(&pv.cur, at > 0 ? at : -1);
     if (pv.rate != 1.0f) media_set_rate(pv.rate);
     tween_set(&pv.title_fade, 0);
@@ -1298,7 +1300,7 @@ static void row_draw(Rectf area, int focused)
 }
 
 static const PlayerExt vod_ext = {
-    "vod", 40, NULL, NULL, NULL, NULL, bar_buttons, row_height, row_draw
+    "vod", 40, NULL, NULL, pv_card_dim, NULL, bar_buttons, row_height, row_draw
 };
 static const PlayerExt vodsave_ext = {
     "vodsave", 41, NULL, NULL, NULL, NULL, save_buttons, NULL, NULL

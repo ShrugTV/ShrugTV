@@ -9,21 +9,27 @@
  *                   on the checked row, 10 dp gap, label 13 sp, Bold when checked or focused; colour focused
  *                   Background, checked AccentLight, else Text.
  *  glass = 0: the clips ChoiceMenu popup (browse.md 4.3, ClipsCommon.kt ChoiceMenu): 230 dp column, r 14 dp, Panel,
- *     padding 6 dp, 2 dp apart, one full-width ShrugChip per entry (12 sp, Bold + accent frame when selected).
+ *     padding 6 dp, 2 dp apart, one ShrugChip per entry (12 sp, Bold + accent text when selected), inset so the
+ *     lit chip at 1.10 stays inside the panel; the panel is opaque.
  * Keys (both): Up/Down move without wrap (consumed at the ends), Left/Right consumed, OK picks (click = key up),
  * Back (key down) leaves. A list taller than max_h scrolls with the focus (pivot scrolling of scroll.h).
  * The context menu's list (home.md 3.10) is a ListItem list with switches: the context menu screen (P22) draws it
  * with w_list_row, not with this menu.
  */
 #include "menu.h"
+#include "focus.h"
 #include "gfx.h"
+#include "keys.h"
 #include "text.h"
 #include "theme.h"
 #include "widgets.h"
 
 #include <string.h>
 
-#define PANEL_FILL 0xF017171Cu
+/* opaque: Android's #F017171C let the card text behind the popup show through */
+#define PANEL_FILL 0xFF17171Cu
+/* the chip's focus scale (focus.c FX_BUTTON): the popup's chips are inset so the lit one stays inside the panel */
+#define CHIP_SCALE 1.10f
 
 void menu_init(Menu *m, const char *title, int selected)
 {
@@ -112,7 +118,9 @@ float menu_draw(Menu *m, float x, float y, float max_h)
     m->nav.vert.viewport = view;
     m->nav.vert.content = list_h;
     float off = view < list_h ? scroller_offset(&m->nav.vert) : 0;
-    gfx_push_clip(rectf(x, ly, w, view));
+    /* a list that does not scroll may draw the lit first / last chip's growth into the panel padding */
+    float grow = !m->glass && view >= list_h ? rh * (CHIP_SCALE - 1) / 2 : 0;
+    gfx_push_clip(rectf(x, ly - grow, w, view + 2 * grow));
     for (int i = 0; i < m->n; i++) {
         float ry = ly + i * (rh + g) - off;
         if (ry + rh < ly || ry > ly + view) continue;
@@ -128,13 +136,18 @@ float menu_draw(Menu *m, float x, float y, float max_h)
             b.sp = 12;
             b.pad_h_dp = 12;
             b.pad_v_dp = 5;
-            b.min_w_dp = (w - 2 * p) / 2;
+            float cw = (w - 2 * p) / CHIP_SCALE;   /* lit at 1.10 it fills exactly the padded width */
+            b.min_w_dp = cw / 2;
             b.bold = sel;
             b.disabled = m->disabled[i];
             b.start = 1;                          /* full-width chip, label at the start (ref 39) */
-            w_button(fid(m, 1, i), &b, x + p, ry, f, 0);
+            w_button(fid(m, 1, i), &b, x + p + (w - 2 * p - cw) / 2, ry, f, 0);
         } else {
             float rx = x + p, rw = w - 2 * p;
+            if (keys_profile() == KP_KEYBOARD) {   /* the Windows mouse: hit and hover */
+                focus_hit_rect(fid(m, 1, i), rectf(rx, ry, rw, rh), f);
+                f = focus_lit(fid(m, 1, i), f);
+            }
             if (f) gfx_rrect(rectf(rx, ry, rw, rh), rad(8), 0xFFFFFFFFu);
             Argb fg;
             float cx = rx + dp(10);

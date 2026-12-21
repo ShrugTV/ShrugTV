@@ -12,6 +12,8 @@
  *   5 (?i)(/p/)[A-Za-z0-9_-]{16,}                                                                          -> $1***
  * ICU details kept: (?i) compares full case foldings (so U+017F and U+212A match 's' and 'k'), and a case-insensitive
  * [A-Za-z] class also holds U+017F and U+212A; \s is White_Space; \b is ICU's word boundary (utf.c).
+ * Areas and levels: log_area writes "<L>/<area> [<s>.<ms> <thread>] <msg>" when the area's level
+ * lets it through (log.h LOGA checks before anything is formatted); debug and trace lines count against a budget per run.
  * Backtracking: in 2 and 3 only the greedy choice of the optional quote and the \s* runs can lead to a match, because
  * every shorter choice leaves a quote or a space in front of the value, which the value class excludes.
  */
@@ -34,7 +36,7 @@
 #endif
 
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.3.0"          /* the builds pass pkg/appinfo.json's version */
+#define SHRUG_VERSION "3.6.0"          /* the builds pass pkg/appinfo.json's version */
 #endif
 
 /* from utf.c (cr_P06.md 1) */
@@ -321,24 +323,9 @@ static int thread_id(void)
 #endif
 }
 
-void log_write(int level, const char *tag, const char *fmt, ...)
+/* Into the ring (takes red and t, frees what falls out) */
+static void ring_add(char lv, char *t, char *red)
 {
-    static const char L[] = "DIWE";
-    char msg[LOG_MAX_MSG];
-    va_list ap;
-    msg[0] = 0;
-    if (fmt) {
-        va_start(ap, fmt);
-        vsnprintf(msg, sizeof msg, fmt, ap);
-        va_end(ap);
-    }
-    char lv = level >= 0 && level <= 3 ? L[level] : 'I';
-    char *red = redact_dup(msg);
-    if (!red) return;
-    fprintf(stderr, "%c/%s: %s\n", lv, tag ? tag : "", red);
-    char *t = malloc(strlen(tag ? tag : "") + 1);
-    if (!t) { free(red); return; }
-    strcpy(t, tag ? tag : "");
     Line l = { 0, wall_ms(), lv, (int)getpid(), thread_id(), t, red };
     Line old = { 0 };
     lock();
@@ -354,6 +341,181 @@ void log_write(int level, const char *tag, const char *fmt, ...)
     unlock();
     free(old.tag);
     free(old.msg);
+}
+
+static char *dup_str(const char *s)
+{
+    char *t = malloc(strlen(s) + 1);
+    if (t) strcpy(t, s);
+    return t;
+}
+
+void log_write(int level, const char *tag, const char *fmt, ...)
+{
+    static const char L[] = "DIWE";
+    char msg[LOG_MAX_MSG];
+    va_list ap;
+    msg[0] = 0;
+    if (fmt) {
+        va_start(ap, fmt);
+        vsnprintf(msg, sizeof msg, fmt, ap);
+        va_end(ap);
+    }
+    char lv = level >= 0 && level <= 3 ? L[level] : level == LOG_TRACE ? 'V' : 'I';
+    char *red = redact_dup(msg);
+    if (!red) return;
+    fprintf(stderr, "%c/%s: %s\n", lv, tag ? tag : "", red);
+    char *t = dup_str(tag ? tag : "");
+    if (!t) { free(red); return; }
+    ring_add(lv, t, red);
+}
+
+/* ---- areas and levels ---- */
+
+#define LOG_BUDGET_DEFAULT (64LL << 20)
+
+signed char log_min[LA__N] = { [0 ... LA__N - 1] = LOG_INFO };   /* GNU range: every area, however many */
+static const char *const AREA[LA__N] = { "app", "nav", "draw", "input", "media", "net", "chat", "img", "window", "mem" };
+static long long budget = LOG_BUDGET_DEFAULT, verbose_bytes;
+static int main_tid;
+
+const char *log_area_name(int area) { return area >= 0 && area < LA__N ? AREA[area] : "?"; }
+
+void log_set_main_thread(void) { main_tid = thread_id(); }
+
+void log_reset_levels(void)
+{
+    for (int i = 0; i < LA__N; i++) log_min[i] = LOG_INFO;
+    lock();
+    budget = LOG_BUDGET_DEFAULT;
+    unlock();
+}
+
+static int level_by_name(const char *s, size_t n)
+{
+    static const struct { const char *name; int level; } T[] = {
+        { "trace", LOG_TRACE }, { "verbose", LOG_TRACE }, { "debug", LOG_DEBUG }, { "on", LOG_DEBUG },
+        { "1", LOG_DEBUG }, { "info", LOG_INFO }, { "off", LOG_INFO }, { "0", LOG_INFO }, { "warn", LOG_WARN },
+        { "error", LOG_ERROR },
+    };
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++)
+        if (strlen(T[i].name) == n && !strncmp(T[i].name, s, n)) return T[i].level;
+    return -9;
+}
+
+static int area_by_name(const char *s, size_t n)
+{
+    for (int i = 0; i < LA__N; i++)
+        if (strlen(AREA[i]) == n && !strncmp(AREA[i], s, n)) return i;
+    return -1;
+}
+
+int log_configure(const char *spec)
+{
+    int bad = 0;
+    const char *p = spec ? spec : "";
+    while (*p) {
+        while (*p == ',' || *p == ' ' || *p == ';') p++;
+        if (!*p) break;
+        size_t len = strcspn(p, ", ;");
+        const char *eq = memchr(p, '=', len);
+        size_t klen = eq ? (size_t)(eq - p) : len;
+        const char *v = eq ? eq + 1 : NULL;
+        size_t vlen = eq ? len - klen - 1 : 0;
+        if (eq && klen == 6 && !strncmp(p, "budget", 6)) {
+            long mb = strtol(v, NULL, 10);
+            if (mb > 0 && vlen) { lock(); budget = (long long)mb << 20; unlock(); }
+            else bad++;
+        } else if (!eq && level_by_name(p, len) != -9) {
+            int lv = level_by_name(p, len);
+            for (int i = 0; i < LA__N; i++) log_min[i] = (signed char)lv;
+        } else {
+            int lv = eq ? level_by_name(v, vlen) : LOG_DEBUG;
+            int a = klen == 3 && !strncmp(p, "all", 3) ? LA__N : area_by_name(p, klen);
+            if (lv == -9 || a < 0) bad++;
+            else if (a == LA__N) for (int i = 0; i < LA__N; i++) log_min[i] = (signed char)lv;
+            else log_min[a] = (signed char)lv;
+        }
+        p += len;
+    }
+    return bad;
+}
+
+static const char *level_name(int lv)
+{
+    return lv <= LOG_TRACE ? "trace" : lv == LOG_DEBUG ? "debug" : lv == LOG_INFO ? "info" : lv == LOG_WARN ? "warn"
+                                                                                                          : "error";
+}
+
+int log_levels_text(char *out, size_t n)
+{
+    if (!n) return 0;
+    /* the most common level first, then the areas that differ */
+    int count[5] = { 0 }, best = LOG_INFO;
+    for (int i = 0; i < LA__N; i++) count[log_min[i] - LOG_TRACE]++;
+    for (int lv = LOG_TRACE; lv <= LOG_ERROR; lv++)
+        if (count[lv - LOG_TRACE] > count[best - LOG_TRACE]) best = lv;
+    int len = snprintf(out, n, "%s", level_name(best));
+    for (int i = 0; i < LA__N && len >= 0 && (size_t)len < n; i++)
+        if (log_min[i] != best) len += snprintf(out + len, n - (size_t)len, " %s=%s", AREA[i], level_name(log_min[i]));
+    return len;
+}
+
+void log_area(int area, int level, const char *fmt, ...)
+{
+    static const char L[] = "VDIWE";
+    if (area < 0 || area >= LA__N) area = LA_APP;
+    if (level < LOG_TRACE) level = LOG_TRACE;
+    if (level > LOG_ERROR) level = LOG_ERROR;
+    char msg[LOG_MAX_MSG];
+    va_list ap;
+    msg[0] = 0;
+    if (fmt) {
+        va_start(ap, fmt);
+        vsnprintf(msg, sizeof msg, fmt, ap);
+        va_end(ap);
+    }
+    char *red = redact_dup(msg);
+    if (!red) return;
+    int tid = thread_id();
+    char who[16];
+    if (tid == main_tid) snprintf(who, sizeof who, "main");
+    else snprintf(who, sizeof who, "t%d", tid);
+    Uint32 ms = now_ms();
+    char lv = L[level - LOG_TRACE];
+    int over = 0;
+    if (level <= LOG_DEBUG) {
+        lock();
+        verbose_bytes += (long long)strlen(red) + 32;
+        over = verbose_bytes > budget;
+        unlock();
+    }
+    if (over) {
+        free(red);
+        int was = 0;
+        for (int i = 0; i < LA__N; i++)
+            if (log_min[i] < LOG_INFO) { log_min[i] = LOG_INFO; was = 1; }
+        if (was)
+            fprintf(stderr, "W/app [%u.%03u %s] log: the detailed log passed %lld MB in this run, back to info\n",
+                    (unsigned)(ms / 1000), (unsigned)(ms % 1000), who, budget >> 20);
+        return;
+    }
+    fprintf(stderr, "%c/%s [%u.%03u %s] %s\n", lv, AREA[area], (unsigned)(ms / 1000), (unsigned)(ms % 1000), who, red);
+    char *t = dup_str(AREA[area]);
+    if (!t) { free(red); return; }
+    ring_add(lv, t, red);
+}
+
+void log_short_url(const char *url, char *out, size_t n)
+{
+    if (!n) return;
+    const char *s = url ? strstr(url, "://") : NULL;
+    s = s ? s + 3 : url ? url : "";
+    size_t len = strcspn(s, "?#");
+    if (len > 60) len = 60;
+    if (len >= n) len = n - 1;
+    memcpy(out, s, len);
+    out[len] = 0;
 }
 
 /* Declared in log.h once cr_P06.md 2 is applied: the /api/log answer of CompanionServer.log() - lines after `after`
@@ -399,7 +561,9 @@ int log_since_json(struct JsonW *w, long long after, int limit, const char *vers
 
 int log_snapshot_json(struct JsonW *w, int max_lines)
 {
-#ifdef SHRUG_DESKTOP
+#ifdef SHRUG_WINDOWS
+    const char *device = "Windows";
+#elif defined(SHRUG_DESKTOP)
     const char *device = "PC";
 #else
     const char *device = "webOS";
@@ -419,4 +583,41 @@ void log_clear(void)
     ring_start = ring_count = 0;
     next_seq = 1;
     unlock();
+}
+
+void log_media_call(const char *what, const char *url, int slot, long arg)
+{
+    char u[64] = "", sl[16] = "", a[24] = "";
+    if (url) log_short_url(url, u, sizeof u);
+    if (slot >= 0) snprintf(sl, sizeof sl, " slot %d", slot);
+    if (arg >= 0) snprintf(a, sizeof a, " %ld", arg);
+    log_area(LA_MEDIA, LOG_DEBUG, "media %s%s%s%s%s", what ? what : "?", sl, a, u[0] ? " " : "", u);
+}
+
+/* An animated window (the chat panel sliding in) moves the rectangle every frame: the first change is logged at once,
+ * changes within MEDIA_WIN_QUIET_MS of the last line wait, and log_media_flush writes the rectangle it settled on */
+#define MEDIA_WIN_QUIET_MS 150
+static float win_logged[4] = { -1, -1, -1, -1 }, win_pending[4] = { -1, -1, -1, -1 };
+static Uint32 win_logged_at, win_pending_at;
+
+static void win_write(void)
+{
+    memcpy(win_logged, win_pending, sizeof win_logged);
+    win_logged_at = now_ms();
+    log_area(LA_MEDIA, LOG_DEBUG, "media window %.0f,%.0f %.0fx%.0f", win_pending[0], win_pending[1], win_pending[2],
+             win_pending[3]);
+}
+
+void log_media_window(float x, float y, float w, float h)
+{
+    float r[4] = { x, y, w, h };
+    if (!memcmp(r, win_pending, sizeof r)) return;
+    memcpy(win_pending, r, sizeof r);
+    win_pending_at = now_ms();
+    if (win_pending_at - win_logged_at >= MEDIA_WIN_QUIET_MS) win_write();
+}
+
+void log_media_flush(void)
+{
+    if (memcmp(win_pending, win_logged, sizeof win_logged) && now_ms() - win_pending_at >= MEDIA_WIN_QUIET_MS) win_write();
 }

@@ -195,6 +195,9 @@
     <string name="companion_devices_hint">Эти телефоны и компьютеры подключаются без кода. OK на устройстве и ещё раз OK удаляет его; потом ему снова понадобится QR-код или PIN.</string>
     <string name="companion_devices_empty">Пока нет запомненных устройств. Подключите одно через «Подключить телефон».</string>
     <string name="companion_devices_seen">Использовалось: %1$s · сопряжено: %2$s</string>
+    <string name="companion_devices_last_used">Использовалось: %1$s</string>
+    <string name="companion_devices_paired">Сопряжено: %1$s</string>
+    <string name="companion_devices_just_now">только что</string>
     <string name="companion_devices_confirm">Нажмите OK ещё раз, чтобы удалить это устройство</string>
     <string name="settings_chat_look_category">Внешний вид</string>
     <string name="settings_chat_look_tip">Делает чат удобнее для чтения с дивана (как расширение 7TV для браузера): цвета имён (как выбрано, с улучшенной читаемостью или все акцентным цветом), чередующийся фон строк, тонкая линия между сообщениями, компактные отступы для большего числа сообщений на экране и значки вкл/выкл. Изменения применяются при открытии следующего канала.</string>
@@ -379,6 +382,7 @@
     <string name="player_press_back_again">Нажмите «Назад» ещё раз, чтобы выйти из трансляции</string>
     <string name="player_audio_only_hint">Только звук · OK возвращает изображение · чат остаётся</string>
     <string name="player_rest_hint">Пауза · нажмите любую кнопку, чтобы продолжить</string>
+    <string name="player_pause_no_recording">Здесь нельзя поставить на паузу: у трансляции нет записи</string>
     <string name="player_btn_prev_category">Пред. категория</string>
     <string name="player_btn_next_category">След. категория</string>
     <string name="player_panel_speed">Скорость</string>
@@ -445,6 +449,9 @@
     <string name="settings_player_vod_next_summary">Когда запись заканчивается, после отсчёта запускается следующая запись канала</string>
     <string name="settings_recordings_tip" formatted="false">После окончания записи через 15 секунд начинается следующая запись того же канала: сначала более новая трансляция, после самой новой — предыдущая. Записи, просмотренные на 90 %, пропускаются. OK запускает её сразу, «Назад» остаётся на месте. Пока идёт отсчёт, следующая запись уже загружается.</string>
     <string name="companion_qr_steps">1. Телефон в той же сети Wi-Fi. 2. Отсканируйте код камерой. Или откройте этот адрес в браузере телефона или компьютера и введите PIN:</string>
+    <string name="companion_pair_step_1">Телефон в той же сети Wi-Fi</string>
+    <string name="companion_pair_step_2">Отсканируйте код камерой</string>
+    <string name="companion_pair_step_3">Или откройте этот адрес в браузере и введите PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Действует 2 минуты и для одного телефона. «Назад» закрывает.</string>
     <string name="companion_no_network">Нет сети: подключите телевизор к Wi-Fi или Ethernet и включите «Телефон-компаньон» в настройках.</string>
@@ -626,6 +633,8 @@
     <string name="cat_events">События и сообщения</string>
     <string name="settings_show_advanced">Показывать расширенные настройки</string>
     <string name="settings_show_advanced_summary">Показывает редко нужные настройки (тайминги, подробности 7TV, топики MQTT, вид уведомлений) и страницу «Дополнительно». Скрытие ничего не отключает.</string>
+    <string name="settings_verbose_log">Подробный журнал</string>
+    <string name="settings_verbose_log_summary">Записывает в журнал страницы, клавиши, переходы плеера, события окна и сети для поиска ошибок. Никогда не пишет токены, пароли и то, что вы вводите. Пока он включён, журнал растёт быстрее.</string>
     <string name="settings_home_tip" formatted="false">Главная — то, что ты видишь первым: запуск, ряды, что скрывать, обновление и размер карточек; предпросмотр справа показывает карточки и стартовый экран. Записи, просмотренные на 90 %, затемняются или скрываются. Клавиша меню (≡) открывает меню карточки, канала или клипа, как долгое нажатие OK; в других местах меняет вид или открывает «Ещё» в плеере.</string>
     <string name="settings_quality_tip">Качество по умолчанию для прямых трансляций и записей, низкая задержка и подстройка частоты кадров. В плеере кнопка «Качество» меняет его для текущей трансляции.</string>
     <string name="settings_live_tip">Что плеер делает с прямой трансляцией: кнопка «Вернуться в эфир», перемотка прямого эфира, самостоятельный перезапуск зависшей трансляции, кнопка повтора и что происходит, когда трансляция заканчивается или начинается рейд.</string>
@@ -837,7 +846,12 @@
     <string name="stats_grid_less">меньше</string>
     <string name="stats_grid_more">больше</string>
     <string name="stats_mag_time">Время перед телевизором</string>
-    <string name="stats_mag_films">Примерно как %1$d фильмов</string>
+    <plurals name="stats_mag_films">
+        <item quantity="one">Примерно как %1$d фильм</item>
+        <item quantity="few">Примерно как %1$d фильма</item>
+        <item quantity="many">Примерно как %1$d фильмов</item>
+        <item quantity="other">Примерно как %1$d фильма</item>
+    </plurals>
     <string name="stats_mag_channel">Ваш канал</string>
     <string name="stats_mag_share">%1$d %% вашего времени</string>
     <string name="stats_mag_hour">Ваш час</string>

@@ -1,4 +1,5 @@
 #include "hlsbridge.h"
+#include "crash.h"
 #include "net.h"
 #include "playerr.h"
 #include "playlist.h"
@@ -322,6 +323,7 @@ static int pool_threads;
 static void *pool_main(void *arg)
 {
     (void)arg;
+    crash_thread_enter();   /* */
     for (;;) {
         pthread_mutex_lock(&pool_lock);
         while (!pool_head) pthread_cond_wait(&pool_work, &pool_lock);
@@ -1344,6 +1346,20 @@ static int open_server(void)
     return -1;
 }
 
+size_t bridge_mem_bytes(void)
+{
+    pthread_once(&bridges_once, setup_bridges);
+    size_t sum = 0;
+    for (int i = 0; i < BRIDGES; i++) {
+        Bridge *b = &bridges[i];
+        pthread_mutex_lock(&b->lock_);
+        sum += b->ts_in_.cap + b->init_segment_.cap;
+        for (int k = 0; k < RING; k++) sum += b->ring_[k].bytes.cap;
+        pthread_mutex_unlock(&b->lock_);
+    }
+    return sum;
+}
+
 void bridge_halt(int slot)
 {
     pick(slot);
@@ -1598,6 +1614,7 @@ int bridge_resolve(const char *master_url, char *out, int n, int ahead, int slot
 /* ---- v1 additions ---------------------------------------------------------------------------------------------- */
 
 void bridge_set_playlist_hook(BridgePlaylistHook hook) { playlist_hook = hook; }
+const volatile int *bridge_cancel_flag(void) { return t_cancel; }
 void bridge_set_master_hook(BridgeMasterHook hook) { master_hook = hook; }
 
 /*

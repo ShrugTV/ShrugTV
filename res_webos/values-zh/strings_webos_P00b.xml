@@ -3,4 +3,15 @@
 <resources>
     <!-- nav_go() for a route no package registered yet (notported.c); %1$s = route name -->
     <string name="webos_not_ported_yet">尚未移植：%1$s</string>
+    <!-- key legend on the PC (keyhints.c, keyboard profile): the Enter key cap, the F1 chip's action -->
+    <string name="webos_keyhint_enter">回车</string>
+    <string name="webos_keyhint_menu">菜单</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_keyhint_ok">确定</string>
+    <string name="webos_keyhint_watch">观看</string>
+    <string name="webos_keyhint_open">打开</string>
+    <string name="webos_keyhint_hold_menu">长按：菜单</string>
+    <string name="webos_keyhint_favorite">收藏</string>
+    <string name="webos_keyhint_search">搜索</string>
+    <string name="webos_keyhint_settings">设置</string>
 </resources>

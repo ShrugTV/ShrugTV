@@ -401,6 +401,9 @@ static void fill_row(int node, ListRow *lr, RowText *t)
     memset(lr, 0, sizeof *lr);
     lr->icon = IC_NONE;
     lr->toggle = -1;
+    /* the actions that delete at once, without asking: red */
+    lr->danger = n->key && (!strcmp(n->key, "pref_clear_caches") || !strcmp(n->key, "pref_clear_vod_history") ||
+                            !strcmp(n->key, "pref_live_channel_history_clear_history"));
     t->value[0] = t->desc[0] = t->own_hex[0] = 0;
     if (!n) return;
     lr->title = title_of(node);
@@ -1131,7 +1134,7 @@ static void draw_rail(St *st, const Geo *g)
     TextStyle ls = st_font(13, FW_SEMIBOLD, 0.2f), ss = st_font(10, FW_MEDIUM, 0.2f), fl = st_font(14, FW_BOLD, 0.2f);
     int gl[MAX_RAIL], gn = groups(gl, MAX_RAIL);
     int total = 1 + gn + INFO__N;
-    char label[160], sub[160];
+    char sub[160];
     for (int idx = 0; idx < total; idx++) {
         float y, h;
         rail_item_geo(st, idx, &y, &h, g->compact);
@@ -1139,11 +1142,24 @@ static void draw_rail(St *st, const Geo *g)
         if (y > SCREEN_H || y + h < top) continue;
         int entry = idx - 1;
         int selected = entry >= 0 && entry == st->sel;
-        int focused = !st->in_list && idx == st->rail_focus;
-        Argb fill = focused ? T.c.ink : selected ? T.c.accent : 0;
-        Argb fg = focused ? T.c.background : selected ? T.c.onAccent : T.c.textMedium;
+        int focused = !st->in_list && idx == st->rail_focus && !focus_covered();
         Rectf r = rectf(g->pad_s, y, g->item_w, h);
-        if (fill) gfx_rrect(r, dp(8), fill);
+        /* mouse mode: the hovered entry is the lit one, like the list rows, so the rail and a hovered row are never
+         * white at once; the hit rect also lets the pointer reach the rail */
+        FocusId rid = fid(st, 10, idx);
+        focus_hit_rect(rid, r, focused);
+        focused = focus_lit(rid, focused);
+        /* buttons B (O3): focused = ink fill; the open page while the list has the focus =
+         * accentLight text with a short accent bar at the left, not a full accent fill that read as a second focus */
+        Argb fg = focused ? T.c.background : selected ? T.c.accentLight : T.c.textMedium;
+        /* O8: rows scrolled up under the title fade out by the position of their centre instead of a hard cut */
+        float fade = off > 0.5f ? (y + h / 2 - top) / (h / 2 < dp(24) ? h / 2 : dp(24)) : 1;
+        if (fade <= 0) continue;
+        int faded = fade < 0.999f;
+        if (faded) fade *= fade;  /* ease in: a row half under the title is nearly gone */
+        if (faded) gfx_push_alpha(fade);
+        if (focused) gfx_rrect(r, dp(8), T.c.ink);
+        else if (selected) gfx_rrect(rectf(r.x, y + h / 2 - dp(10), dp(3), dp(20)), dp(1.5f), T.c.accentLight);
         IconId icon = IC_ic_baseline_info_24px;
         const char *title = "";
         int changed = 0;
@@ -1159,7 +1175,16 @@ static void draw_rail(St *st, const Geo *g)
             icon = N(gl[entry])->icon >= 0 ? N(gl[entry])->icon : IC_NONE;
             changed = sm_changed_count(gl[entry]) > 0;
         } else {
+            /* the info pages get their own symbols: five identical "i" in the narrow rail could not be told apart
+             *; existing icons only. Not the "i" for About either: the App group above already
+             * wears it (Android's pref_app_info icon) */
+            static const IconId INFO_IC[INFO__N] = {
+                [INFO_ABOUT] = IC_home_star, [INFO_CHANGES] = IC_ic_clock_outline,
+                [INFO_PRIVACY] = IC_save_vod, [INFO_LICENCES] = IC_vod_chapters,
+                [INFO_IMPRINT] = IC_ic_baseline_language_24px,
+            };
             title = ip_title(entry - gn);
+            icon = INFO_IC[entry - gn];
         }
         float cx = r.x + dp(16);
         if (g->compact) {
@@ -1174,14 +1199,24 @@ static void draw_rail(St *st, const Geo *g)
                 snprintf(first, sizeof first, "%.*s", len, title);
                 text_draw(first, &fl, NULL, cx, y + (h - text_line_height(&fl)) / 2, fg);
             }
+            if (faded) gfx_pop_alpha();
             continue;
         }
-        snprintf(label, sizeof label, "%s%s", changed ? "\xE2\x97\x8F " : "", title);
-        TextBox tb = { r.w - 2 * dp(16), 1, TXT_LEFT };
+        /* "changed" is a dot after the title, not a "● " before it: the prefix moved those titles 32 px right and the
+         * rail had two left edges */
+        float dot = changed ? dp(14) : 0;
+        TextBox tb = { r.w - 2 * dp(16) - dot, 1, TXT_LEFT };
         float lh = text_line_height(&ls), sh = sub[0] ? text_line_height(&ss) : 0;
         float ty = y + (h - lh - sh) / 2;
-        text_draw(label, &ls, &tb, cx, ty, fg);
+        text_draw(title, &ls, &tb, cx, ty, fg);
+        if (changed) {
+            float tw = text_measure(title, &ls, NULL).w;
+            if (tw > tb.max_w) tw = tb.max_w;
+            gfx_circle(cx + tw + dp(9), ty + lh / 2, dp(3.5f), fg);
+        }
+        tb.max_w = r.w - 2 * dp(16);
         if (sub[0]) text_draw(sub, &ss, &tb, cx, ty + lh, fg);
+        if (faded) gfx_pop_alpha();
     }
     gfx_pop_clip();
 }
@@ -1193,6 +1228,7 @@ static void draw_header(St *st, const DRow *r, Rectf box, int focused)
     text_draw(title_of(r->node), &hs, NULL, box.x + dp(12), cy - text_line_height(&hs) / 2, T.c.accentLight);
     if (r->guide < 0) return;
     float bx = box.x + box.w - dp(4) - dp(30), d = dp(30);
+    focused = focused && !focus_covered();
     if (focused) gfx_circle(bx + d / 2, cy, d / 2, T.c.ink);
     icon_draw(IC_ic_baseline_info_24px, bx + (d - dp(18)) / 2, cy - dp(9), dp(18),
               focused ? T.c.background : T.c.accentLight);
@@ -1203,8 +1239,9 @@ static void draw_guide_row(St *st, const DRow *r, Rectf box, int focused)
 {
     Rectf rr = rectf(box.x, box.y, box.w, r->h);
     FocusLook f = focus_fx(fid(st, 3, r->node), FX_LIST, focused, 0);
-    if (focused) gfx_rrect(rr, dp(8), T.c.surfaceHigh);
-    Argb c = focused ? T.c.text : T.c.textMedium;
+    int lit = focus_lit(fid(st, 3, r->node), focused);          /* mouse mode: the hovered row */
+    if (lit) gfx_rrect(rr, dp(8), T.c.ink);                     /* buttons B: white row, dark content (#644) */
+    Argb c = lit ? T.c.background : T.c.textMedium;
     float cy = box.y + r->h / 2;
     icon_draw(IC_ic_baseline_info_24px, box.x + dp(16) + (dp(32) - dp(16)) / 2, cy - dp(8), dp(16), c);
     TextStyle gs = ts_guide();
@@ -1218,15 +1255,16 @@ static void draw_reset_row(St *st, const DRow *r, Rectf box, int focused)
 {
     Rectf rr = rectf(box.x, box.y, box.w, r->h);
     FocusLook f = focus_fx(fid(st, 4, 0), FX_LIST, focused, 0);
-    if (focused) gfx_rrect(rr, dp(8), T.c.surfaceHigh);
+    int lit = focus_lit(fid(st, 4, 0), focused);
+    if (lit) gfx_rrect(rr, dp(8), W_DANGER);                    /* resets the page: red */
     TextStyle a = ts_reset_t(), b = ts_reset_d();
     char d[160];
     TRF(d, sizeof d, S_settings_reset_page_count, TA_D(own_changes(st, top_page(st))));
     float lh = text_line_height(&a), dh = text_line_height(&b);
     float ty = box.y + (r->h - lh - dh) / 2;
     TextBox tb = { box.w - 2 * dp(16), 1, TXT_LEFT };
-    text_draw(tr(S_settings_reset_page), &a, &tb, box.x + dp(16), ty, focused ? T.c.text : T.c.textMedium);
-    text_draw(d, &b, &tb, box.x + dp(16), ty + lh, T.c.textMuted);
+    text_draw(tr(S_settings_reset_page), &a, &tb, box.x + dp(16), ty, lit ? 0xFFFFFFFFu : W_DANGER);
+    text_draw(d, &b, &tb, box.x + dp(16), ty + lh, lit ? 0xB3FFFFFFu : T.c.textMuted);
     focus_ring(rr, rad(10), &f);
 }
 
@@ -1279,16 +1317,16 @@ static void draw_entry(St *st, const DRow *r, Rectf box, int focused)
     gfx_pop_clip();
     Rectf right = rectf(split, box.y - dp(8), box.x + box.w + dp(8) - split, r->h + dp(16));
     gfx_push_clip(right);
+    if (focus_lit(id, focused)) {
+        /* the row's dim focus fill (w_row_dim_fill, buttons B) is drawn again under the alpha below: top it up here so
+         * both halves show the same fill, 1 - (1 - k)(1 - 0.4 a) = a */
+        Argb fill = w_row_dim_fill();
+        float a = ARGB_A(fill) / 255.0f, k = (a - DISABLED_TRAIL_ALPHA * a) / (1 - DISABLED_TRAIL_ALPHA * a);
+        gfx_rrect(rectf(box.x, box.y, box.w, r->h), dp(8), argb_fade(fill | 0xFF000000u, k));
+    }
     gfx_push_alpha(DISABLED_TRAIL_ALPHA);
     w_list_row(id, &lr, box, focused);
     gfx_pop_alpha();
-    if (focused) {
-        FocusLook d = focus_fx(id, FX_LIST, 1, 0);
-        d.border_w = dp(2);
-        d.border = T.c.focus;
-        d.border_inset = 0;
-        focus_ring(rectf(box.x, box.y, box.w, r->h), dp(8), &d);
-    }
     gfx_pop_clip();
 }
 
@@ -1357,12 +1395,17 @@ static void ss_draw(Screen *s)
         return;
     }
     draw_list(st, &g);
-    if (g.pinned) {
+    /* the preview belongs to the narrow rail: beside the wide one it ran 300 px off the right edge (ref 62,
+     *). It fades in with the shrink and slides in with the list; nothing drawn while wide. */
+    float pa = g.shrink * g.shrink;
+    if (g.pinned && pa > 0.01f) {
+        if (pa < 0.99f) gfx_push_alpha(pa);
         int page = top_page(st);
         int pv = preview_node(st, page);
         const char *key = st->focus_key_node >= 0 ? N(st->focus_key_node)->key : NULL;
         int scene = sp_scene_for(key, sp_page_scene(N(page)->key));
         sp_draw(scene, pv >= 0 ? title_of(pv) : tr(S_theme_preview), g.preview_x, g.panel_y);
+        if (pa < 0.99f) gfx_pop_alpha();
     }
 }
 

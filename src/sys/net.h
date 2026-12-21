@@ -47,6 +47,12 @@ int  net_replaying(void);
  * store: called after a real answer while recording. Both return/do nothing unless net_set_replay() was called. */
 int  netreplay_lookup(const char *url, const NetOpts *o, Buf *out);
 void netreplay_store(const char *url, const NetOpts *o, const Buf *in);
+/* v1 append: while replaying, every picture answer (NETP_IMAGE) waits delay_ms, and a picture
+ * without a recording is answered with the bytes of fill_path (status 200). 0/NULL = off. No-op on the TV. */
+void net_replay_images(int delay_ms, const char *fill_path);
+/* v1 append: while replaying, every other answer (not NETP_IMAGE) waits delay_ms, a slow
+ * line for page loads (time to the first cards). 0 = off. No-op on the TV. */
+void net_replay_delay(int delay_ms);
 /* v1 append: a URL as it may stand in the log, host and the start of the path without scheme,
  * query or fragment, at most 60 characters (playlist and segment paths are signed). Any thread. */
 void net_log_url(const char *url, char *out, size_t n);
@@ -54,5 +60,24 @@ void net_log_url(const char *url, char *out, size_t n);
  * net_request_ex. Once *cancel != 0 the request ends early: before the gate, right after it, on every received block
  * and from libcurl's progress callback (at least once a second while it waits). Returns -1 with status 0 then. */
 int  net_request_cancel(const char *url, const NetOpts *o, const volatile int *cancel, Buf *out);
+
+/* v1 append: what kind of failure the last request of the calling thread had, from its
+ * CURLcode and HTTP status (net_classify). NETE_OK = an answer with a status below 400. A worker reads it right after
+ * its request and carries it to the main thread itself; the main thread's own value means nothing. */
+typedef enum {
+    NETE_OK = 0,
+    NETE_OFFLINE,       /* no route, connection refused (curl 7) - the network is gone */
+    NETE_DNS,           /* the name did not resolve (curl 5, 6) */
+    NETE_TIMEOUT,       /* no answer in time (curl 28) */
+    NETE_UNSTABLE,      /* the line broke mid-way (curl 18, 52, 55, 56, 16) */
+    NETE_TLS,           /* certificate or handshake (curl 35, 51, 58, 60, 77): often the TV's clock; never retried */
+    NETE_HTTP,          /* an answer 400..499 */
+    NETE_SERVER,        /* an answer 500 and up */
+    NETE_CANCEL,        /* aborted by the caller (net_request_cancel) */
+    NETE_OTHER          /* anything else (too large, no library, no answer in a replay recording) */
+} NetErr;
+NetErr net_classify(int curl_rc, long status);
+NetErr net_last_error(void);
+const char *net_err_name(NetErr e);                 /* "offline", "dns", ... for the log */
 
 #endif

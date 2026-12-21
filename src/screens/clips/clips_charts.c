@@ -19,11 +19,12 @@
 #include <stdio.h>
 #include <string.h>
 
-#define LX 96.0f
-#define LW 740.0f                     /* 860 - 96 - 24 */
+#define LX 160.0f                     /* Android 48 dp; 160 px make room for home's icon rail */
+#define LW 676.0f                     /* 860 - 160 - 24 */
 #define TOP 48.0f
 #define RX 884.0f                     /* 860 + 12 dp */
-#define RW 956.0f                     /* 1920 - 884 - 80 */
+/* 1920 - 884 - 80 on the TV; a wider frame widens the picture as far as the frame's height keeps it whole */
+#define RW SHRUG_MIN(SCREEN_W - 964.0f, 956.0f * SCREEN_H / 1080.0f)
 #define ROW_H 92.0f
 #define ROW_GAP 4.0f
 #define LIST_PAD_T 8.0f

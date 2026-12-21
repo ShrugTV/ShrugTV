@@ -102,6 +102,8 @@ object Prefs {
     val themeTextMuted = StringPref("pref_theme_text_muted", "skin")
     val themeLive = StringPref("pref_theme_live", "skin")
     val themeFocus = StringPref("pref_theme_focus", "skin")
+    val accentSource = StringPref("pref_accent_source", "skin")
+    val tintNeutrals = BoolPref("pref_tint_neutrals", true)
     val themeCorners = StringPref("pref_theme_corners", "skin")
     val themeFocusStyle = StringPref("pref_theme_focus_style", "skin")
     val themeFocusScale = StringPref("pref_theme_focus_scale", "skin")
@@ -109,6 +111,9 @@ object Prefs {
     val themeGlass = StringPref("pref_theme_glass", "skin")
     val themeHeroDim = StringPref("pref_theme_hero_dim", "skin")
     val themeBackgroundStyle = StringPref("pref_theme_background_style", "skin")
+    val placeholderArt = BoolPref("pref_placeholder_art", true)
+    val winUiScale = IntListPref("pref_win_ui_scale", 80)
+    val winZapWarm = BoolPref("pref_win_zap_warm", true)
     val themeFont = StringPref("pref_theme_font", "skin")
     val themeTextScale = StringPref("pref_theme_text_scale", "skin")
     val themeAnimations = StringPref("pref_theme_animations", "skin")
@@ -123,7 +128,7 @@ object Prefs {
     val playerVodNext = BoolPref("pref_player_vod_next", true)
     val playerControlsTimeout = IntListPref("pref_player_controls_timeout", 8)
     val playerInfoCorner = BoolPref("pref_player_info_corner", true)
-    val playerBarLabels = StringPref("pref_player_bar_labels", "highlighted")
+    val playerBarLabels = StringPref("pref_player_bar_labels", "focus")
     /** The "Highlights" button in the player bar of a live stream: its top clips since the start. */
     val playerHighlights = BoolPref("pref_player_highlights", true)
     val streamDoubleTapBack = BoolPref("pref_stream_double_tap_back", false)
@@ -252,6 +257,7 @@ object Prefs {
     val updateCheck = BoolPref("pref_update_check", true)
     val updateInstall = BoolPref("pref_update_install", false)
     val showAdvanced = BoolPref("pref_show_advanced", false)
+    val verboseLog = BoolPref("pref_verbose_log", false)
 
     // Not in settings.xml: an action on the settings screen switches it (SettingsActions.developerMode)
     val developerMode = BoolPref("pref_developer_mode", false)
@@ -329,6 +335,8 @@ object Prefs {
         themeTextMuted,
         themeLive,
         themeFocus,
+        accentSource,
+        tintNeutrals,
         themeCorners,
         themeFocusStyle,
         themeFocusScale,
@@ -336,6 +344,9 @@ object Prefs {
         themeGlass,
         themeHeroDim,
         themeBackgroundStyle,
+        placeholderArt,
+        winUiScale,
+        winZapWarm,
         themeFont,
         themeTextScale,
         themeAnimations,
@@ -453,6 +464,7 @@ object Prefs {
         updateCheck,
         updateInstall,
         showAdvanced,
+        verboseLog,
     )
 
     val ALL: List<Pref<*>> get() = FROM_XML + CODE_ONLY

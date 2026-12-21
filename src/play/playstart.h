@@ -94,5 +94,25 @@ void ps_second_stop(void);
 int  ps_second_state(void);                   /* MEDIA_* */
 void ps_second_window(Rectf r);
 void ps_second_volume(int pct);
+void ps_second_volume_apply(void);         /* the listener's level changed (volume.c) */
+
+/* ---- appended 2026-12-21 (P18,; append-only) ---- */
+/* The player paused the live stream (ps_note_pause) and resumes it in the live stream, not in the recording
+ * (rewind.c's plan "in the live stream", or rewind.c did not take it): on a pipeline without a seek window (the TV's
+ * bridge) after a pause longer than the bridge's ring the stream goes on at the live edge (1), else the caller
+ * resumes (0). Main thread. */
+void ps_note_pause(void);
+int  ps_resume_live(void);
+/* After the second stall within a minute of the live item that plays, step(-1, cap, login) asks the player for one
+ * quality step lower than cap; after ten calm minutes step(1, ...) for one back up. The player refuses (0) a quality
+ * chosen in the menu, its lowest step or another item; -1 = not now (not in the full player, e.g. the mini player):
+ * a step up stays due and is asked again; 1 = it set the cap and started the quality change. Main thread; NULL =
+ * none. */
+void ps_set_quality_step(int (*step)(int dir, int cap, const char *login));
+
+/* ---- appended 2026-12-21 (append-only) ---- */
+/* The kept playback token of login is dropped, so the next start of it asks Twitch for a new one (the mini player's one
+ * retry: the token may be what failed). Main thread. */
+void ps_forget_token(const char *login);
 
 #endif

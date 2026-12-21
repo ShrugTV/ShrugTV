@@ -63,11 +63,15 @@ SIZES = {
     'home_heart': (32,), 'home_star': (32,),         # PlayerStreamInfo.kt:112-115 16 dp
     'home_play': (28,),                              # HomeScreen.kt:315, ChannelActivity.kt:264 14 dp
 }
+# the symbol of a page's empty or error state, 96 px (src/ui/emptystate.c, H8)
+for _n in ('home_clips', 'home_grid', 'home_stats', 'ic_baseline_refresh_24px'):
+    SIZES[_n] = tuple(sorted(set(SIZES.get(_n, ())) | {96}))
 BAR_ICONS = ('exo_icon_fastforward', 'exo_icon_rewind', 'exo_icon_play', 'exo_icon_pause', 'exo_icon_previous',
              'exo_icon_next', 'exo_ic_speed', 'vod_chapters', 'ic_baseline_high_quality_24px', 'ic_baseline_chat_24px',
              'ic_baseline_aspect_ratio_24px', 'ic_follow_fill', 'ic_follow_outline', 'ic_highlights',
              'speaker_wireless', 'ic_resize_chat', 'ic_resize_multiview', 'ic_emotes_reload', 'save_vod',
-             'stat4nerds', 'ic_remote', 'ic_clip_live', 'ic_clip_source', 'ic_more')   # :89-99, :212-278
+             'stat4nerds', 'ic_stats_24px', 'ic_remote', 'ic_clip_live', 'ic_clip_source', 'ic_more',   # :89-99, :212-278
+             'volume_up', 'volume_down', 'volume_off')   # the Windows app's volume button
 BADGES = ('broadcaster', 'ic_moderator', 'prime', 'verified', 'vip', 'default_subicon')   # + VodChatClient.kt:167
 NO_PNG = {
     'notice_card': 'shape drawable (toast card), drawn with gfx primitives by the toast package',

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of net (English and notes in values/). Translated by Claude, review. -->
+<resources>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_net_offline">인터넷 연결 없음</string>
+    <string name="webos_net_dns">이름 확인 실패 (DNS) – 네트워크를 확인하세요</string>
+    <string name="webos_net_timeout">Twitch가 응답하지 않습니다 (시간 초과)</string>
+    <string name="webos_net_unstable">연결이 계속 끊깁니다</string>
+    <string name="webos_net_tls">보안 연결 실패 – 날짜와 시간을 확인하세요</string>
+    <string name="webos_net_server">Twitch에 문제가 있습니다 (서버 오류)</string>
+</resources>

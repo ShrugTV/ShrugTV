@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_card_join">따라가기</string>
+    <string name="webos_card_stay">머무르기</string>
+    <string name="webos_card_lower">%1$s로 재생</string>
+    <string name="webos_card_last_vod">최근 녹화</string>
+    <string name="webos_card_leave">나가기</string>
+    <string name="webos_card_switch">지금 전환</string>
+</resources>

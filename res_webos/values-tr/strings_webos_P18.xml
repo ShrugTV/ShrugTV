@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P18 (media engine): the quality notes after repeated stalls. Translated by Claude, review. -->
+<resources>
+    <string name="webos_quality_auto_lowered">Bağlantı yavaş: kalite %1$s seviyesine düşürüldü</string>
+    <string name="webos_quality_auto_raised">Bağlantı yeniden kararlı: kalite %1$s</string>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_perr_network">İnternet bağlantısı yok. Ağı kontrol et ve tekrar dene.</string>
+    <string name="webos_perr_refused">Twitch şu anda oynatmaya izin vermiyor.</string>
+    <string name="webos_perr_geo">Bu, bölgende kullanılamıyor.</string>
+    <string name="webos_perr_subs">Bunu yalnızca bu kanalın aboneleri izleyebilir.</string>
+    <string name="webos_perr_restricted">Bu kayda erişim kısıtlı.</string>
+    <string name="webos_perr_offline">Kanal çevrimdışı.</string>
+    <string name="webos_perr_gone">Bu video artık mevcut değil.</string>
+    <string name="webos_perr_slow">Bağlantı bu kalite için çok yavaş.</string>
+    <string name="webos_perr_decoder">Bu cihaz bu video biçimini oynatamıyor.</string>
+    <string name="webos_perr_generic">Video yüklenemedi.</string>
+    <string name="webos_perr_hint_lower">OK: %1$s ile oynat · Geri: çık</string>
+    <string name="webos_perr_hint_last_vod">OK: son kaydı izle · Geri: çık</string>
+    <string name="webos_perr_hint_back">OK ya da Geri: çık</string>
+    <string name="webos_perr_lowered">Kalite: %1$s</string>
+</resources>

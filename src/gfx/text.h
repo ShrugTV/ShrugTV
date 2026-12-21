@@ -11,6 +11,10 @@
  *  - One WHITE texture per (string, style, box, theme_font_gen()); colour and alpha are applied at draw time, so a
  *    skin change re-renders nothing. LRU by bytes within BUDGET_TEXT; glyph bitmaps cached per (face, code point).
  *  - text_draw on a cache hit costs one texture copy. PerfStats.text_renders must stay 0 in a steady screen.
+ *  - Windows app: the texture is rasterised at gfx_px_scale() (window px per frame px, glyphs at
+ *    px * scale) and drawn at the layout size on whole window pixels (gfx_tex_px), so text stays sharp when SDL scales
+ *    the 1920x1080 frame to the window. Layout and metrics stay in frame px; a new scale composes again on the next
+ *    draw. Scale 1 everywhere else (TV, Android), where nothing changes.
  *  - Emoji are never baked into the white texture (the tint would colour them): a cache entry keeps the emoji
  *    positions and text_draw adds them as untinted atlas quads (alpha only), so the key stays colour-free.
  * Main thread only. */

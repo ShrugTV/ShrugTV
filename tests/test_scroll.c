@@ -8,6 +8,8 @@
 #include "fixtures/P08/fakes.h"
 #include "scroll.h"
 
+void focus_scroll_note(void *scroller) { (void)scroller; }   /* focus.c: the desktop wheel (#630) */
+
 static KeyEv key(KeyCode c, KeyAction a)
 {
     KeyEv k;

@@ -195,6 +195,9 @@
     <string name="companion_devices_hint">这些手机和电脑无需验证码即可连接。在某台设备上按确定键,再按一次确定键即可移除;之后需要重新使用二维码或 PIN。</string>
     <string name="companion_devices_empty">尚未记住任何设备。请通过“连接手机”连接一台。</string>
     <string name="companion_devices_seen">上次使用 %1$s · 配对于 %2$s</string>
+    <string name="companion_devices_last_used">上次使用 %1$s</string>
+    <string name="companion_devices_paired">配对于 %1$s</string>
+    <string name="companion_devices_just_now">刚刚</string>
     <string name="companion_devices_confirm">再按一次确定键以移除此设备</string>
     <string name="settings_chat_look_category">外观</string>
     <string name="settings_chat_look_tip">让聊天在沙发上也更易阅读(类似 7TV 浏览器扩展):名称颜色(按用户所选、优化为易读,或全部使用强调色)、交替的行背景、消息之间的细线、让屏幕显示更多消息的紧凑间距,以及徽章的开关。更改在下次打开的频道生效。</string>
@@ -379,6 +382,7 @@
     <string name="player_press_back_again">再按一次返回键退出直播</string>
     <string name="player_audio_only_hint">仅音频 · 按确定键恢复画面 · 聊天保持开启</string>
     <string name="player_rest_hint">已暂停 · 按任意键继续</string>
+    <string name="player_pause_no_recording">此直播没有录像，无法暂停</string>
     <string name="player_btn_prev_category">上一分类</string>
     <string name="player_btn_next_category">下一分类</string>
     <string name="player_panel_speed">速度</string>
@@ -445,6 +449,9 @@
     <string name="settings_player_vod_next_summary">录像结束后,倒计时结束时开始播放该频道的下一个录像</string>
     <string name="settings_recordings_tip" formatted="false">录像结束 15 秒后,会接着播放同一频道的下一个录像:先是更新的一场直播,看完最新的一场之后则是它之前的一场。已看到 90 % 的录像会被跳过。按确定键立即开始,按返回键留在原处。倒计时期间,下一个录像已在加载。</string>
     <string name="companion_qr_steps">1. 手机连接同一 Wi-Fi。2. 用相机扫描二维码。或在手机或电脑的浏览器中打开此地址并输入 PIN:</string>
+    <string name="companion_pair_step_1">手机连接同一 Wi-Fi</string>
+    <string name="companion_pair_step_2">用相机扫描二维码</string>
+    <string name="companion_pair_step_3">或在浏览器中打开此地址并输入 PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">2 分钟内有效,仅限一部手机。按返回键关闭。</string>
     <string name="companion_no_network">无网络:请将电视连接到 Wi-Fi 或以太网,并在设置中开启“手机连接”。</string>
@@ -626,6 +633,8 @@
     <string name="cat_events">事件与消息</string>
     <string name="settings_show_advanced">显示高级设置</string>
     <string name="settings_show_advanced_summary">显示很少用到的设置(时间参数、7TV 细节、MQTT 主题、通知外观)以及“高级”页面。隐藏不会关闭任何功能。</string>
+    <string name="settings_verbose_log">详细日志</string>
+    <string name="settings_verbose_log_summary">为排查问题，把页面、按键、播放器切换以及窗口和网络事件写入日志。绝不记录令牌、密码或你输入的内容。开启期间日志增长更快。</string>
     <string name="settings_home_tip" formatted="false">主页包含你最先看到的内容：启动、各行、要隐藏的内容、刷新和卡片大小；右侧预览显示卡片和启动画面。看到 90 % 的录像会变暗或隐藏。菜单键（≡）打开卡片、频道或剪辑的菜单，与长按 OK 相同；其他地方则切换页面视图或在播放器中打开“更多”。</string>
     <string name="settings_quality_tip">直播和录像(VOD)的默认画质、低延迟和帧率匹配。在播放器中,画质按钮可更改当前观看的直播的画质。</string>
     <string name="settings_live_tip">播放器如何处理直播:“回到直播”按钮、直播回退、自动重启卡住的直播、重播按钮,以及直播结束或突袭开始时的行为。</string>
@@ -837,7 +846,9 @@
     <string name="stats_grid_less">少</string>
     <string name="stats_grid_more">多</string>
     <string name="stats_mag_time">守在电视前的时间</string>
-    <string name="stats_mag_films">约相当于 %1$d 部电影</string>
+    <plurals name="stats_mag_films">
+        <item quantity="other">约相当于 %1$d 部电影</item>
+    </plurals>
     <string name="stats_mag_channel">你的频道</string>
     <string name="stats_mag_share">占你时间的 %1$d %%</string>
     <string name="stats_mag_hour">你的时段</string>

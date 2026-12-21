@@ -9,6 +9,10 @@
  *                                                                    frame time; the hero is P21's)
  *   home_row_alpha <row-id> <op> <v>                                 the row's alpha in the last frame (row_alpha;
  *                                                                    -1 = not drawn at all), op < <= = >= >
+ *   home_age <ms>                                                    the data on screen are that much older
+ *   home_loads_mark                                                  remember the count of full network loads
+ *   home_loads_is <n>                                                full loads that went to the network since the
+ *                                                                    mark
  *   home_perf [mark]                                                 mark: remember the PerfStats counters; without:
  *                                                                    log what rose since the mark (the work of a key)
  */
@@ -27,6 +31,8 @@ int home_dbg_focus(char *out, size_t n);
 int home_dbg_rows(char *out, size_t n);
 int home_dbg_state(char *out, size_t n);
 extern int home_dbg_no_hero;
+extern int home_dbg_net_loads;
+int home_dbg_age(Uint32 ms);
 
 static int expect(const char *what, const char *got, const char *want)
 {
@@ -49,6 +55,31 @@ int td_home_rows_is(const char *args)
     char got[1024];
     if (home_dbg_rows(got, sizeof got)) { td_fail("home_rows_is: no home screen"); return 0; }
     return expect("home rows", got[0] ? got : "-", args);
+}
+
+REGISTER_TD("home_age", td_home_age);
+int td_home_age(const char *args)
+{
+    if (home_dbg_age((Uint32)strtoul(args, NULL, 10))) td_fail("home_age: no home screen");
+    return 0;
+}
+
+static int loads_mark;
+
+REGISTER_TD("home_loads_mark", td_home_loads_mark);
+int td_home_loads_mark(const char *args)
+{
+    (void)args;
+    loads_mark = home_dbg_net_loads;
+    return 0;
+}
+
+REGISTER_TD("home_loads_is", td_home_loads_is);
+int td_home_loads_is(const char *args)
+{
+    char got[16];
+    snprintf(got, sizeof got, "%d", home_dbg_net_loads - loads_mark);
+    return expect("home network loads", got, args);
 }
 
 REGISTER_TD("home_state", td_home_state);

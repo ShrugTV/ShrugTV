@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the names of values/strings_player.xml that this language lacked. Translated by Claude, review. -->
+<resources>
+    <string name="player_mini_ask">Смотреть дальше в мини-плеере?</string>
+    <string name="player_mini_ask_keys">OK: мини-плеер · НАЗАД: выйти</string>
+    <string name="player_mini_full">Весь экран</string>
+    <string name="player_mini_close">Закрыть</string>
+    <string name="colorkey_favorite_added">Добавлено в избранное</string>
+    <string name="colorkey_favorite_removed">Удалено из избранного</string>
+</resources>

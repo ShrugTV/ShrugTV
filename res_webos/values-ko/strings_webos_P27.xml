@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P27 (English and notes in values/). Translated by Claude, review. -->
+<resources>
+    <!-- added for 3.6.0, translated by Claude, review -->
+    <string name="webos_vod_left_ends">−%1$s · %2$s에 종료</string>
+    <string name="webos_vod_resumed">%1$s부터 이어 보기 · OK: 처음부터</string>
+</resources>

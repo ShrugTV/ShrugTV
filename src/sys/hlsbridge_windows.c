@@ -2,7 +2,17 @@
  * is remuxed here as on the TV; but mpv also fetches the playlists itself, and then the playlist hook of the edition
  * never sees one. So a live stream's media playlist goes through a small server on 127.0.0.1: every request
  * of the player fetches Twitch's playlist, rewrites it (unmute, the hook) and answers. The segments keep their own
- * URLs, mpv gets them from Twitch directly. Recordings are handed over as they are.
+ * URLs, mpv gets them from Twitch directly. Twitch's 401/403/404/410 go to mpv as they are (mpvw_bridge_status), so
+ * its failure text names the cause.
+ *
+ * Recordings are handed over as they are, unless the variant lists muted parts: then it is rewritten once as on the
+ * TV (pl_vod_serveable: "-unmuted.ts" -> "-muted.ts", absolute URLs) and served as a fixed text at
+ * /<slot>/<gen>/vod.m3u8. A recording usher refuses returns -status, its error_code in out, as on the TV
+ *; so does a refused live master, and media_prepare makes "!http <status> <code>" of it.
+ *
+ * The live start lead is kept per resolve: media_windows.c gives FFmpeg the matching live_start_index, and
+ * mpvw_start_pdt takes the date of that segment as mpv's time 0. It is fixed at WIN_LIVE_LEAD (FFmpeg's own start);
+ * the TV's bridge_set_live_lead is measured worse here (see WIN_LIVE_LEAD).
  *
  * The first answer of a stream waits until the playlist has a segment: the playlist hook of the edition may leave none,
  * and FFmpeg gives up on an empty first playlist, while a later empty one only lets it ask again.
@@ -15,6 +25,7 @@
 
 #include "clock.h"
 #include "hlsbridge.h"
+#include "media_windows.h"
 #include "net.h"
 #include "playerr.h"
 #include "playlist.h"
@@ -34,7 +45,14 @@ static BridgeMasterHook master_hook;
 static SDL_mutex *mx;
 static SOCKET listener = INVALID_SOCKET;
 static int port;
-static struct { int gen; char url[2048]; int served; Uint32 t0; double pdt0; } slots[2];
+/* FFmpeg's own start, 3 entries before the end. The local playlist carries Twitch's low-latency segments as normal
+ * entries, so this already joins about 5 s behind live (README "Windows app"). Measured 2026-12-20, bonjwa 1080p60,
+ * 3 starts each: with the TV's lead (2 or 4 entries) mpv rebuffered once or twice after the start and fell back to
+ * software decoding; with 3 it played without a stall on d3d11va-copy. So the TV's lead (bridge_set_live_lead,
+ *) does not apply here. */
+#define WIN_LIVE_LEAD 3
+static int live_lead = WIN_LIVE_LEAD;
+static struct { int gen; char url[2048]; char *vod; int served, lead; Uint32 t0; double pdt0; } slots[2];
 
 static int slot_gen(int slot)
 {
@@ -44,28 +62,6 @@ static int slot_gen(int slot)
     return g;
 }
 
-
-/* FFmpeg starts a live playlist at the third segment from its end; the date of that segment is mpv's time 0. */
-static double start_pdt(const char *text)
-{
-    double last[3] = { 0 }, at = 0;
-    int n = 0;
-    for (const char *p = text; *p; ) {
-        const char *e = strchr(p, '\n');
-        if (!strncmp(p, "#EXT-X-PROGRAM-DATE-TIME:", 25)) {
-            char d[48];
-            snprintf(d, sizeof d, "%.*s", (int)strcspn(p + 25, "\r\n"), p + 25);
-            long long ms = parse_rfc3339_ms(d);
-            if (ms > 0) at = ms / 1000.0;
-        } else if (!strncmp(p, "#EXTINF:", 8)) {
-            last[n++ % 3] = at;
-            if (at > 0) at += atof(p + 8);       /* a segment without a date of its own follows the one before */
-        }
-        if (!e) break;
-        p = e + 1;
-    }
-    return n >= 3 ? last[n % 3] : last[0];
-}
 
 int bridge__slot_of(const char *url)
 {
@@ -80,6 +76,15 @@ void bridge__set_playing(int slot)
     slots[slot].served = 0;
     slots[slot].pdt0 = 0;
     SDL_UnlockMutex(mx);
+}
+
+int bridge__win_lead(int slot)
+{
+    if (!mx || slot < 0 || slot > 1) return live_lead;
+    SDL_LockMutex(mx);
+    int l = slots[slot].lead ? slots[slot].lead : live_lead;
+    SDL_UnlockMutex(mx);
+    return l;
 }
 
 double bridge__pdt_at_zero(int slot)
@@ -120,12 +125,24 @@ static int SDLCALL serve(void *ud)
     char url[2048] = "";
     int served = 1;
     if (sscanf(rq, "GET /%d/%d/", &slot, &gen) == 2 && slot >= 0 && slot < 2) {
+        size_t line = strcspn(rq, "\r\n");
+        const char *v = strstr(rq, "/vod.m3u8");
+        char *vod = NULL;
         SDL_LockMutex(mx);
         if (slots[slot].gen == gen) {
-            snprintf(url, sizeof url, "%s", slots[slot].url);
+            if (v && v < rq + line) vod = slots[slot].vod ? strdup(slots[slot].vod) : NULL;
+            else snprintf(url, sizeof url, "%s", slots[slot].url);
             served = slots[slot].served;
         }
         SDL_UnlockMutex(mx);
+        if (v && v < rq + line) {
+            /* a recording with muted parts: the text bridge_resolve rewrote, the same at every request */
+            answer(c, vod ? "200 OK" : "404 Not Found", vod ? vod : "", vod ? strlen(vod) : 0);
+            free(vod);
+            shutdown(c, SD_SEND);
+            closesocket(c);
+            return 0;
+        }
     }
     char *text = url[0] ? malloc(PL_CAP) : NULL;
     const char *status = "404 Not Found";
@@ -147,7 +164,7 @@ static int SDLCALL serve(void *ud)
         }
         buf_free(&b);
         if (!ok) {
-            status = st == 404 ? "404 Not Found" : "502 Bad Gateway";
+            status = mpvw_bridge_status(st, !rc);
             fprintf(stderr, "bridge (win): playlist HTTP %ld\n", st);
             n = 0;
             break;
@@ -162,7 +179,7 @@ static int SDLCALL serve(void *ud)
         SDL_LockMutex(mx);
         if (slots[slot].gen == gen && !slots[slot].served) {
             slots[slot].served = 1;
-            slots[slot].pdt0 = start_pdt(text);
+            slots[slot].pdt0 = mpvw_start_pdt(text, slots[slot].lead);
         }
         SDL_UnlockMutex(mx);
     }
@@ -206,48 +223,86 @@ int bridge_init(void)
     return t ? 0 : -1;
 }
 
+/* A recording's variant (slot's generation already counted up): its text, rewritten where parts are muted and with
+ * absolute segment URLs, on the local server, so mpv's only playlist request stays on this PC and a recording costs
+ * no more round trips to Twitch than before. 0; when the variant could not be read in 4 s, out keeps its URL. */
+static int vod_variant(const char *variant, int slot, char *out, int n)
+{
+    snprintf(out, (size_t)n, "%s", variant);
+    if (!port) return 0;
+    Buf v;
+    NetOpts o = { .prio = NETP_PLAY, .timeout_ms = 4000 };
+    net_request_ex(variant, &o, &v);
+    int muted = v.status == 200 && v.data && strstr(v.data, "unmuted");
+    char *text = v.status == 200 && v.data ? pl_vod_serveable(v.data, variant) : NULL;
+    long st = v.status;
+    buf_free(&v);
+    if (!text) {
+        if (st != 200) fprintf(stderr, "bridge (win): recording variant HTTP %ld, handed over as it is\n", st);
+        return 0;
+    }
+    SDL_LockMutex(mx);
+    free(slots[slot].vod);
+    slots[slot].vod = text;
+    slots[slot].url[0] = 0;
+    int g = slots[slot].gen;
+    SDL_UnlockMutex(mx);
+    snprintf(out, (size_t)n, "http://127.0.0.1:%d/%d/%d/vod.m3u8", port, slot, g);
+    fprintf(stderr, "bridge (win): recording%s, served as %s\n", muted ? " with muted parts" : "", out);
+    return 0;
+}
+
+/* 0 = out is the URL to play; -status when usher refused the master (live 4xx/5xx, a recording 4xx, as hlsbridge.c),
+ * out = its error_code or empty; -1 otherwise, out = the master. */
 int bridge_resolve(const char *master_url, char *out, int n, int ahead, int slot)
 {
     (void)ahead;
     snprintf(out, (size_t)n, "%s", master_url);
     if (pl_is_file_url(master_url)) return 0;
     slot = slot == 1;
+    int live = !strstr(master_url, "/vod/");
     Buf b;
     NetOpts o = { .prio = NETP_PLAY };
     net_request_ex(master_url, &o, &b);
     QVariant *q = b.status == 200 && b.data ? calloc(QUALITY_MAX, sizeof *q) : NULL;
-    int ok = 0;
+    int rc = -1;
     if (q) {
         int nq = quality_from_master(b.data, master_url, q, QUALITY_MAX);
         int k = nq > 1 ? quality_pick(q, nq, quality_current()) : -1;
         if (k > 0 && q[k].url[0]) {
-            ok = 1;
-            int live = !strstr(master_url, "/vod/");
+            rc = 0;
             snprintf(out, (size_t)n, "%s", q[k].url);
-            if (live && port) {
-                if (master_hook) master_hook(slot, master_url, b.data, q[k].url);
+            if (mx) {
                 SDL_LockMutex(mx);
                 int g = ++slots[slot].gen;
-                snprintf(slots[slot].url, sizeof slots[slot].url, "%s", q[k].url);
+                free(slots[slot].vod);
+                slots[slot].vod = NULL;
+                snprintf(slots[slot].url, sizeof slots[slot].url, "%s", live ? q[k].url : "");
                 slots[slot].served = 0;
+                slots[slot].lead = live_lead;
                 slots[slot].t0 = SDL_GetTicks();
                 SDL_UnlockMutex(mx);
-                snprintf(out, (size_t)n, "http://127.0.0.1:%d/%d/%d/live.m3u8", port, slot, g);
+                if (live && port) {
+                    if (master_hook) master_hook(slot, master_url, b.data, q[k].url);
+                    snprintf(out, (size_t)n, "http://127.0.0.1:%d/%d/%d/live.m3u8", port, slot, g);
+                } else if (!live) {
+                    vod_variant(q[k].url, slot, out, n);
+                }
             }
             fprintf(stderr, "bridge (win): variant %s%s\n", q[k].name, live && port ? ", over the local server" : "");
         }
         free(q);
     } else {
-        fprintf(stderr, "bridge (win): master playlist HTTP %ld\n", b.status);
-        if (b.status) {
-            /* playstart.c: offline, sub-only ...; usher's error_code goes on */
-            char code[48] = "";
-            perr_usher_code(b.data, code, sizeof code);
-            snprintf(out, (size_t)n, "!http %ld%s%s", b.status, code[0] ? " " : "", code);
+        long st = b.status;
+        fprintf(stderr, "bridge (win): %s master playlist HTTP %ld\n", live ? "live" : "recording", st);
+        if (st >= 400 && st < (live ? 600 : 500)) {
+            /* playstart.c: offline, sub-only, gone ...; usher's error_code goes on */
+            perr_usher_code(b.data, out, (size_t)n);
+            rc = -(int)st;
         }
     }
     buf_free(&b);
-    return ok ? 0 : -1;
+    return rc;
 }
 
 void bridge_halt(int slot)
@@ -261,6 +316,8 @@ void bridge_halt(int slot)
 void bridge_stop(int slot) { bridge_halt(slot); }
 void bridge_set_quality(int max_height) { quality_set_current(max_height); }
 void bridge_set_playlist_hook(BridgePlaylistHook h) { hook = h; }
+/* the hook runs on the server thread of one request, and bridge_stop does not wait for it */
+const volatile int *bridge_cancel_flag(void) { return NULL; }
 void bridge_set_master_hook(BridgeMasterHook h) { master_hook = h; }
 
 int bridge_resolve_vod(const char *master_url, char *out, int n, long start_ms, int slot)
@@ -272,6 +329,7 @@ int bridge_resolve_vod(const char *master_url, char *out, int n, long start_ms, 
 int bridge_prepare_vod(const char *key, const char *master_url) { (void)key; (void)master_url; return -1; }
 int bridge_refresh_prepared_vod(const char *key) { (void)key; return -1; }
 int bridge_halts(int slot) { (void)slot; return 0; }
+size_t bridge_mem_bytes(void) { return 0; }
 void bridge_expect_halts(int n) { (void)n; }
 int bridge_prepare_vod_cap(const char *key, const char *master_url, int cap) { (void)cap; return bridge_prepare_vod(key, master_url); }
 
@@ -281,7 +339,8 @@ int bridge_resolve_prepared_vod(const char *key, long start_ms, int slot, char *
     return -1;
 }
 
+void bridge_set_live_lead(int n) { (void)n; live_lead = WIN_LIVE_LEAD; }   /* see WIN_LIVE_LEAD */
+
 #else
 typedef int hlsbridge_windows_unused;   /* ISO C: no empty translation unit */
 #endif
-void bridge_set_live_lead(int n) { (void)n; }

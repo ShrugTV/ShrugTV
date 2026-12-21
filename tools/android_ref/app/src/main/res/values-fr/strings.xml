@@ -195,6 +195,9 @@
     <string name="companion_devices_hint">Ces téléphones et ordinateurs se connectent sans code. OK sur un appareil puis OK à nouveau le supprime ; il aura ensuite de nouveau besoin du code QR ou du code PIN.</string>
     <string name="companion_devices_empty">Aucun appareil mémorisé pour l\'instant. Connectez-en un avec « Connecter un téléphone ».</string>
     <string name="companion_devices_seen">Dernière utilisation %1$s · associé %2$s</string>
+    <string name="companion_devices_last_used">Dernière utilisation %1$s</string>
+    <string name="companion_devices_paired">Associé %1$s</string>
+    <string name="companion_devices_just_now">à l\'instant</string>
     <string name="companion_devices_confirm">Appuyez de nouveau sur OK pour supprimer cet appareil</string>
     <string name="settings_chat_look_category">Aspect</string>
     <string name="settings_chat_look_tip">Rend le chat plus lisible depuis le canapé (comme l\'extension de navigateur 7TV) : couleurs des noms (au choix de l\'utilisateur, rendues lisibles, ou toutes dans la couleur d\'accent), fonds de lignes alternés, un trait fin entre les messages, espacement compact pour plus de messages à l\'écran, et badges activés ou non. Les changements s\'appliquent à la prochaine chaîne ouverte.</string>
@@ -379,6 +382,7 @@
     <string name="player_press_back_again">Appuyez encore une fois sur RETOUR pour quitter le live</string>
     <string name="player_audio_only_hint">Audio seul · OK rétablit l\'image · le chat reste actif</string>
     <string name="player_rest_hint">En pause · appuyez sur une touche pour reprendre</string>
+    <string name="player_pause_no_recording">Pause impossible ici : ce live n\'a pas d\'enregistrement</string>
     <string name="player_btn_prev_category">Catég. préc.</string>
     <string name="player_btn_next_category">Catég. suiv.</string>
     <string name="player_panel_speed">Vitesse</string>
@@ -445,6 +449,9 @@
     <string name="settings_player_vod_next_summary">À la fin d\'un enregistrement, le suivant de la chaîne démarre après un compte à rebours</string>
     <string name="settings_recordings_tip" formatted="false">À la fin d\'un enregistrement, le suivant de la même chaîne démarre après 15 secondes : la diffusion suivante plus récente et, après la plus récente, celle d\'avant. Les enregistrements regardés à 90 % sont ignorés. OK le lance aussitôt, Retour reste sur place. Pendant le compte à rebours, l\'enregistrement suivant se charge déjà.</string>
     <string name="companion_qr_steps">1. Téléphone sur le même Wi-Fi. 2. Scannez le code avec l\'appareil photo. Ou ouvrez cette adresse dans le navigateur d\'un téléphone ou d\'un ordinateur et saisissez le code PIN :</string>
+    <string name="companion_pair_step_1">Téléphone sur le même Wi-Fi</string>
+    <string name="companion_pair_step_2">Scannez le code avec l\'appareil photo</string>
+    <string name="companion_pair_step_3">Ou ouvrez cette adresse dans un navigateur et saisissez le code PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Valable 2 minutes et pour un seul téléphone. Retour ferme.</string>
     <string name="companion_no_network">Pas de réseau : connectez la TV au Wi-Fi ou à l\'Ethernet, et activez « Téléphone compagnon » dans les réglages.</string>
@@ -626,6 +633,8 @@
     <string name="cat_events">Événements et messages</string>
     <string name="settings_show_advanced">Afficher les réglages avancés</string>
     <string name="settings_show_advanced_summary">Affiche les réglages rarement utiles (durées, détails 7TV, topics MQTT, aspect des notifications) et la page « Avancé ». Les masquer ne désactive rien.</string>
+    <string name="settings_verbose_log">Journal détaillé</string>
+    <string name="settings_verbose_log_summary">Écrit dans le journal les pages, touches, passages du lecteur et événements de fenêtre et de réseau pour le dépannage. Jamais de jetons, de mots de passe ni ce que vous tapez. Le journal grossit plus vite tant qu\'il est activé.</string>
     <string name="settings_home_tip" formatted="false">L’accueil réunit ce que tu vois en premier : démarrage, rangées, ce qui est masqué, actualisation et taille des cartes ; l’aperçu à droite montre cartes et écran de démarrage. Les enregistrements vus à 90 % sont grisés ou masqués. La touche menu (≡) ouvre le menu d’une carte, chaîne ou d’un clip, comme un appui long sur OK ; ailleurs elle change la vue ou ouvre « Plus » dans le lecteur.</string>
     <string name="settings_quality_tip">La qualité par défaut des directs et des enregistrements (VOD), la faible latence et l\'adaptation de la fréquence d\'images. Dans le lecteur, le bouton Qualité la modifie pour le stream en cours.</string>
     <string name="settings_live_tip">Ce que fait le lecteur avec un direct : le bouton Retour au direct, le retour en arrière dans le direct, le redémarrage automatique d\'un stream bloqué, le bouton replay et ce qui se passe à la fin d\'un stream ou au début d\'un raid.</string>
@@ -837,7 +846,11 @@
     <string name="stats_grid_less">moins</string>
     <string name="stats_grid_more">plus</string>
     <string name="stats_mag_time">Temps devant la TV</string>
-    <string name="stats_mag_films">Environ %1$d films</string>
+    <plurals name="stats_mag_films">
+        <item quantity="one">Environ %1$d film</item>
+        <item quantity="many">Environ %1$d films</item>
+        <item quantity="other">Environ %1$d films</item>
+    </plurals>
     <string name="stats_mag_channel">Votre chaîne</string>
     <string name="stats_mag_share">%1$d %% de votre temps</string>
     <string name="stats_mag_hour">Votre heure</string>

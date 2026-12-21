@@ -27,6 +27,7 @@
  */
 #include "emotes.h"
 #include "chat.h"
+#include "account.h"
 #include "app.h"
 #include "clock.h"
 #include "events.h"
@@ -39,6 +40,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef SHRUG_WINDOWS
+#include "winapp.h"
+#define CACHE_DIR winapp_cache_dir   /* %LOCALAPPDATA%, not the roaming data folder */
+#else
+#define CACHE_DIR app_data_dir
+#endif
 
 #ifdef _WIN32
 #include <windows.h>
@@ -407,7 +414,14 @@ static Table *build(const EmoteList *lists, const Table *skip)
 typedef struct {
     char user[24];
     Table *t;
+    unsigned long long used;    /* personal_tick of the last message that looked it up (the least recent goes first) */
 } Personal;
+
+/* Personal sets kept: one table per chatter who wrote with a 7TV personal set; a big chat over an
+ * evening meets thousands of them. Beyond this the least recently used chatter's table goes (sevenws.c applies it again
+ * when the chatter writes once more). */
+#define PERSONAL_MAX 1024
+static unsigned long long personal_tick;
 
 static Table *tables[2];        /* [0] global, [1] channel; under the lock */
 static EmoteList global_lists[EMOTES_PROVIDERS], channel_lists[EMOTES_PROVIDERS];   /* as loaded; under the lock */
@@ -739,11 +753,22 @@ void emotes_personal_set(const char *user, const EmoteList *l)
         } else {
             personal[i] = personal[--npersonal];
         }
+    } else if (t && npersonal >= PERSONAL_MAX) {
+        int lru = 0;
+        for (int k = 1; k < npersonal; k++)
+            if (personal[k].used < personal[lru].used)
+                lru = k;
+        old = personal[lru].t;
+        snprintf(personal[lru].user, sizeof personal[lru].user, "%s", user);
+        personal[lru].t = t;
+        personal[lru].used = ++personal_tick;
+        t = NULL;
     } else if (t) {
         Personal *v = realloc(personal, (size_t)(npersonal + 1) * sizeof *v);
         if (v) {
             personal = v;
             snprintf(personal[npersonal].user, sizeof personal[npersonal].user, "%s", user);
+            personal[npersonal].used = ++personal_tick;
             personal[npersonal++].t = t;
             t = NULL;
         }
@@ -752,6 +777,49 @@ void emotes_personal_set(const char *user, const EmoteList *l)
     unlock();
     table_free(old);
     table_free(t);
+}
+
+int emotes_personal_known(const char *user)
+{
+    int known = 0;
+    lock();
+    for (int i = 0; user && *user && i < npersonal && !known; i++)
+        known = !strcmp(personal[i].user, user);
+    unlock();
+    return known;
+}
+
+static size_t table_bytes(const Table *t)
+{
+    if (!t)
+        return 0;
+    unsigned size = 16;
+    while (size < (unsigned)t->n * 2)
+        size *= 2;
+    return sizeof *t + (size_t)t->n * (sizeof *t->e + 2 * sizeof(int)) + size * sizeof(int);
+}
+
+void emotes_mem(EmotesMem *out)
+{
+    memset(out, 0, sizeof *out);
+    lock();
+    out->personal = npersonal;
+    for (int i = 0; i < npersonal; i++)
+        out->bytes += table_bytes(personal[i].t);
+    out->bytes += (size_t)npersonal * sizeof *personal;
+    for (int i = 0; i < 2; i++)
+        out->bytes += table_bytes(tables[i]) + (size_t)badges[i].n * sizeof(Badge);
+    for (int p = 0; p < EMOTES_PROVIDERS; p++)
+        out->bytes += (size_t)(global_lists[p].cap + channel_lists[p].cap) * sizeof(Emote);
+    for (int c = 0; c < CACHE_ENTRIES; c++) {
+        if (!cache[c].at)
+            continue;
+        out->cached++;
+        for (int p = 0; p < EMOTES_PROVIDERS; p++)
+            out->bytes += (size_t)cache[c].lists[p].cap * sizeof(Emote);
+        out->bytes += (size_t)cache[c].badges.n * sizeof(Badge);
+    }
+    unlock();
 }
 
 /* ---- Matching ------------------------------------------------------------------------------------------------- */
@@ -853,8 +921,11 @@ static int collect(const char *text, const char *user_id, unsigned providers, Ca
     lock();
     const Table *pt = NULL;
     for (int i = 0; user_id && *user_id && i < npersonal; i++)
-        if (!strcmp(personal[i].user, user_id))
+        if (!strcmp(personal[i].user, user_id)) {
             pt = personal[i].t;
+            personal[i].used = ++personal_tick;
+            break;
+        }
     if (pt) {
         /* personal 7TV emotes count whatever the provider switches say (they come with the 7TV cosmetics) */
         n = scan(pt, text, EMOTES_ALL, 0, NULL, 0, cand, n, max);
@@ -1046,6 +1117,10 @@ static void load_badges(Job *j)
     if (cached)
         copy_badges(&badges[1], &c->badges);
     unlock();
+    /* Helix's badge lists need the user token: signed out they are not asked (before, both
+     * answered 401 at every stream); the chat then shows no badge pictures, as it did with the 401 */
+    if (!acc_signed_in())
+        return;
     if (!fresh && current(j) && tapi_helix(&o, "chat/badges/global", &root) == 200 && root) {
         BadgeMap m = { 0 }, old;
         if (parse_badges_sj(root, &m) > 0) {
@@ -1103,7 +1178,7 @@ static void seven_ids(const char *json)
 static char *disk_path(char *out, size_t n, const char *provider, const char *id)
 {
     char dir[512], name[96];
-    fs_join(dir, sizeof dir, app_data_dir(), "emotes");
+    fs_join(dir, sizeof dir, CACHE_DIR(), "emotes");
     static int made;
     if (!made) { fs_mkdirs(dir); made = 1; }
     snprintf(name, sizeof name, "%s_%s.json", provider, id[0] ? id : "global");

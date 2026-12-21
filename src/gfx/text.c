@@ -12,7 +12,8 @@
  *    height with the extra space split in proportion to ascent and descent;
  *  - emoji (Noto Color Emoji, emoji.c) are clusters with their own advance, drawn untinted over the white texture.
  * The white texture is keyed on (string, style, box, theme_font_gen(), fallback order), so colours and skins never
- * re-render text and a language change does (CJK glyph forms follow the UI language).
+ * re-render text and a language change does (CJK glyph forms follow the UI language). The texture is composed at the
+ * window scale (gfx_px_scale, Windows only); an entry composed at another scale composes again.
  *
  * The font backend (fonts.c) and the emoji atlas (emoji.c) are reached through the private interface below. There
  * is no private header in P04's file set, so fonts.c and emoji.c include this file with TEXT_PRIVATE_ONLY defined
@@ -73,9 +74,10 @@ int     fonts_family_available(int family);
 /* Changes whenever the fallback order changes (the UI language orders the CJK faces): part of the text cache key, so
  * a language change composes CJK text again in the glyph forms of the new language. */
 int     fonts_order_key(void);
-/* Rasterises the glyphs of L into one white texture; ox, oy = texture top-left relative to the layout origin. */
-SDL_Texture *fonts_compose(const TxLayout *L, int *ox, int *oy, int *tw, int *th, size_t *bytes);
-void    fonts_trim(void);
+/* Rasterises the glyphs of L into one white texture at `scale` device px per layout px (gfx_px_scale; the glyphs at
+ * px * scale, positions scaled): ox, oy = texture top-left relative to the layout origin, ox, oy, tw, th in device px. */
+SDL_Texture *fonts_compose(const TxLayout *L, float scale, int *ox, int *oy, int *tw, int *th, size_t *bytes);
+void    fonts_trim_to(size_t glyph_budget);
 void    fonts_clear(void);
 
 /* emoji.c */
@@ -460,7 +462,8 @@ typedef struct Entry {
     uint64_t hash;
     char *s; int len;
     unsigned char key[48];
-    SDL_Texture *tex; int ox, oy, tw, th, composed, warm_queued;
+    SDL_Texture *tex; int ox, oy, tw, th, composed, warm_queued;   /* ox..th in device px of scale rs */
+    float rs;                     /* gfx_px_scale the texture was composed at */
     TextMetrics m;
     EmojiQuad *em; int n_em;
     size_t bytes;
@@ -512,6 +515,19 @@ static void drop(Entry *e)
     n_entries--;
 }
 
+/* Gives the texture back (the window scale changed): the metrics stay, the next draw composes again. */
+static void uncompose(Entry *e)
+{
+    if (e->tex) gfx_destroy_texture(e->tex, e->bytes);
+    total_bytes -= e->bytes;
+    free(e->em);
+    e->tex = NULL;
+    e->em = NULL;
+    e->n_em = 0;
+    e->bytes = 0;
+    e->composed = 0;
+}
+
 /* Removes the entry at slot i and re-inserts the cluster after it (linear probing deletion). */
 static void remove_at(int i)
 {
@@ -553,6 +569,7 @@ static Entry *find(const char *s, int len, const TextStyle *st, const TextBox *b
         Entry *e = &tab[i];
         if (e->hash == h && e->len == len && !memcmp(e->key, key, 48) && !memcmp(e->s, s, (size_t)len)) {
             e->used = ++use_clock;
+            if (compose && e->composed && e->rs != gfx_px_scale()) uncompose(e);
             if (!compose || e->composed) {
                 if (compose) app_perf_mut()->text_cache_hits++;
                 return e;
@@ -599,7 +616,8 @@ static Entry *find(const char *s, int len, const TextStyle *st, const TextBox *b
             }
         }
         size_t bytes = 0;
-        e->tex = fonts_compose(&lay, &e->ox, &e->oy, &e->tw, &e->th, &bytes);
+        e->rs = gfx_px_scale();
+        e->tex = fonts_compose(&lay, e->rs, &e->ox, &e->oy, &e->tw, &e->th, &bytes);
         e->bytes = bytes;
         total_bytes += bytes;
         e->composed = 1;
@@ -739,6 +757,7 @@ TextMetrics text_draw(const char *utf8, const TextStyle *st, const TextBox *box,
         warm_queue(w, utf8, len, st, box);
         return w->m;
     }
+    Entry *e = NULL;
     if (budget_spent() || gfx_deferring()) {
         Entry *w = find(utf8, len, st, box, 0);
         if (!w) return none;
@@ -747,14 +766,26 @@ TextMetrics text_draw(const char *utf8, const TextStyle *st, const TextBox *box,
             frame_deferred++;
             return w->m;
         }
+        if (w->rs != gfx_px_scale()) {   /* composed at the old window scale: drawn scaled now, again next frame */
+            e = w;
+            frame_deferred++;
+        }
     }
-    Uint64 renders = app_perf_mut()->text_renders;
-    unsigned long long t0 = warm_us();
-    Entry *e = find(utf8, len, st, box, 1);
-    if (app_perf_mut()->text_renders != renders) frame_us += warm_us() - t0;
-    if (!e) return none;
+    if (!e) {
+        Uint64 renders = app_perf_mut()->text_renders;
+        unsigned long long t0 = warm_us();
+        e = find(utf8, len, st, box, 1);
+        if (app_perf_mut()->text_renders != renders) frame_us += warm_us() - t0;
+        if (!e) return none;
+    }
     float bx = x + block_dx(box, e->m.w);
-    if (e->tex) gfx_tex(e->tex, NULL, rectf(bx + (float)e->ox, y + (float)e->oy, (float)e->tw, (float)e->th), color);
+    if (e->tex) {
+        if (e->rs == 1.0f || e->rs <= 0)
+            gfx_tex(e->tex, NULL, rectf(bx + (float)e->ox, y + (float)e->oy, (float)e->tw, (float)e->th), color);
+        else
+            gfx_tex_px(e->tex, rectf(bx + (float)e->ox / e->rs, y + (float)e->oy / e->rs, (float)e->tw / e->rs,
+                                     (float)e->th / e->rs), color);
+    }
     for (int i = 0; i < e->n_em; i++) {
         EmojiQuad *q = &e->em[i];
         emoji_draw(q->id, rectf(bx + q->x, y + q->y, q->w, q->h), ARGB_A(color));
@@ -786,13 +817,17 @@ void text_trim(void)
     if (frame_deferred) app_dirty();    /* the texts left out of this frame come in the next one */
     frame_us = 0;
     frame_deferred = 0;
-    while (total_bytes > BUDGET_TEXT && n_entries) {
+    /* textures and glyphs at the window scale take scale^2 the bytes: the budgets grow with it (Windows only) */
+    float s = gfx_px_scale();
+    double grow = s > 1.0f ? (double)s * s : 1.0;
+    size_t budget = (size_t)(BUDGET_TEXT * grow);
+    while (total_bytes > budget && n_entries) {
         size_t before = total_bytes;
         evict_lru(1);
         if (total_bytes == before) break;
     }
     app_perf_mut()->text_bytes = total_bytes;
-    fonts_trim();
+    fonts_trim_to((size_t)(BUDGET_GLYPH * grow));
     emoji_trim();
 }
 

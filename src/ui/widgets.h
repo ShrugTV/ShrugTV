@@ -10,15 +10,22 @@
 #include "icons.h"
 
 /* ---- ShrugButton / ShrugChip and the player's round buttons ---- */
+/* "Buttons B" (the author's choice), the app's one focus language: unfocused every kind but WHITE
+ * is dark glass (w_glass) with text-coloured content; focused (or hovered, focus_lit) a white pill (ink / background)
+ * at 1.10 with a soft shadow and no frame. "Selected but not focused" is accent text, never a frame. */
 typedef enum {
-    BTN_PLAIN,          /* surfaceHigh glass pill */
-    BTN_SELECTED,       /* selected frame (category tabs, settings choice) */
-    BTN_PRIMARY,        /* accent fill, onAccent text ("Watch", "Sign in") */
-    BTN_GLASS,          /* player bar: glass over video (TV theme) */
+    BTN_PLAIN,          /* glass pill */
+    BTN_SELECTED,       /* selected: accentLight text (category tabs, settings choice, "★ Favorite") */
+    BTN_PRIMARY,        /* the page's main action ("Watch", "Sign in"): glass like the others, set bold and an icon;
+                           at least 150 dp wide unless min_w_dp says otherwise */
+    BTN_GLASS,          /* player bar: dark glass over video (TV theme) */
     BTN_WHITE,          /* ink fill, background-coloured content in every state (Widgets.kt whiteButton) */
-    BTN_DIALOG          /* plain tv-material Buttons of the settings dialogs (settings.md 4: glass 0.14 / text,
-                           focused ink / background, scale 1.1, no frame); the confirmations of 4.7 are BTN_PLAIN */
+    BTN_DIALOG,         /* plain tv-material Buttons of the settings dialogs (library scale 1.1); the confirmations of
+                           4.7 are BTN_PLAIN; a dialog's main action is bold */
+    BTN_DANGER          /* v1 append: an action that deletes or signs out: glass with a 1.5 dp
+                           #E5484D edge, focused #E5484D fill with white content */
 } BtnKind;
+#define W_DANGER 0xFFE5484Du
 
 typedef struct {
     const char *label;            /* NULL = icon only */
@@ -41,6 +48,14 @@ float w_chip(FocusId id, const char *label, int selected, float x, float y, int 
 float w_round_button(FocusId id, IconId icon, float x, float y, float diameter_px, int focused, int active,
                      int disabled);
 
+/* v1 append: the unfocused surface of buttons B for elements outside widgets.c - dark glass
+ * (black 45 %; white 60 % on a light skin) with a 1.5 dp edge (white 18 %; black 12 % on a light skin), drawn inside
+ * r. video = 1 keeps the dark glass of the video theme on any skin (player). Two draws, both cached shapes. */
+void  w_glass(Rectf r, float radius_px, int video);
+Argb  w_glass_fill(int video);
+Argb  w_glass_edge(int video);
+Argb  w_row_dim_fill(void);       /* the fill of a focused disabled list row (ink at 0.3) */
+
 /* ---- badges, pills, progress, status ---- */
 float w_live_badge(float x, float y, int grey);            /* tr(S_home_live_badge) measured; grey = #5C5C66 when behind
                                                               live (PlayerStreamInfo.kt L133) */
@@ -54,12 +69,13 @@ float w_status_note(FocusId retry_id, NoteKind kind, const char *empty_text, flo
 /* ---- settings list rows (ListItem look, settings.md 3) ---- */
 typedef struct {
     const char *title, *desc, *value;   /* value right-aligned, capped at 340 px */
-    IconId icon;
+    IconId icon;                        /* not drawn (one text start per list); keeps 56 dp */
     int chevron;                        /* page rows: "›" */
     int changed_n;                      /* "● n" for every n > 0 (SettingsScreen.kt Text("● $n")), 0 = none */
     int toggle;                         /* -1 = no switch, 0/1 = switch state */
     int disabled;                       /* dependency off: greyed, still focusable */
     int selected;                       /* choice lists: check mark */
+    int danger;                         /* deletes something: red title, red focus fill */
 } ListRow;
 float w_list_row(FocusId id, const ListRow *r, Rectf box, int focused);   /* returns height used */
 void  w_switch(float x, float y, int on, int focused, int disabled);
@@ -83,5 +99,14 @@ float w_color_row(FocusId id, const ListRow *r, const char *own_hex, Argb curren
 float w_choice_row(FocusId id, const char *label, int selected, Rectf box, int focused);
 /* QrCode.generate(text, bitmap_px, margin) shown at size_px (login card: dp(150), 4; w_qr: 512, 1). */
 void  w_qr_ex(const char *text, float x, float y, float size_px, int bitmap_px, int margin);
+
+/* v1 append: a page's error state and the network. w_net_mark when a load starts (it notes the
+ * network's state); w_net_retry in the page's event handler returns 1 on EV_NET 1 when the page is in front, shows
+ * its error (in_error) and that load may have failed on the network (it started offline, or the network went away
+ * after it started); then the page loads again as its "Try again" does and marks anew. One retry per return of the
+ * network: a load that fails again online waits for the next outage or the user's "Try again". */
+typedef struct { unsigned epoch; int offline, set; } NetMark;
+void w_net_mark(NetMark *m);
+int  w_net_retry(NetMark *m, const void *screen, int ev, int a, int in_error);
 
 #endif

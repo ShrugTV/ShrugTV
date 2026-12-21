@@ -6,18 +6,28 @@
  *                                                 followed, category, history, language, search, link, none) index
  *   player_top [index]                            the top streams row from Helix (net replay), opened at index
  *   player_quality <name> [<name> ...]            the master's list without the network ("Auto" first)
+ *   player_qselect <index>                        that entry of the list chosen in the quality menu
  *   player_raid <user id> <name>                  a raid of the playing channel
  *   player_notice <title> <text> [seconds]        a hub notice card
  *   player_follow <0|1>                           the follow state of the info corner
+ *   player_volume_drag <from> <to>                a left-button drag on the bar's volume slider from one fraction
+ *                                                 of its rail to another (0..1), as mouse events
  *   player_is <what> <value>                      overlay (none, controls, switcher, quality, stats, chat), status
  *                                                 (idle, buffering, playing, paused, ended, error), login, bar (index),
- *                                                 more (0/1), hud (text), quality (label), chat (0/1), rest (0/1),
- *                                                 qi (row index), open (0/1), cause (none, network, geo, ...:
- *                                                 the error card's), cap (height cap)
+ *                                                 more (0/1), bar_visible (buttons in the row, "More" not
+ *                                                 counted, #611), hud (text), quality (label), chat (0/1), rest (0/1),
+ *                                                 pause_offered (0/1, the bar's Pause button, #623),
+ *                                                 qi (row index), qn (row length), qn_min2 (1 = a row to
+ *                                                 zap in), fixed (NAVF_ROW_FIXED, #637), open (0/1), cause (none,
+ *                                                 network, geo, ...:
+ *                                                 the error card's), cap (height cap),
+ *                                                 volume (the listener's level), muted (0/1), media_volume (what
+ *                                                 the player got), volume_sign (0/1)
  */
 #include "player_int.h"
 #include "media.h"
 #include "playerr.h"
+#include "volume.h"
 
 #include "clock.h"
 #include "jobs.h"
@@ -52,6 +62,16 @@ static void td_item_init(Item *it, const char *login)
     it->offset_s = it->progress_pct = -1;
     snprintf(it->login, sizeof it->login, "%s", login);
     snprintf(it->name, sizeof it->name, "%s", login);
+}
+
+/* player_bar_pause <none|pause|play>: the bar's Pause button */
+REGISTER_TD("player_bar_pause", td_player_bar_pause);
+int td_player_bar_pause(const char *td_args_)
+{
+    static const char *names[] = { "none", "pause", "play" };
+    int have = pl_bar_pause_button();
+    if (strcmp(td_args_, names[have])) { td_fail("player_bar_pause: %s, expected %s", names[have], td_args_); return 1; }
+    return 0;
 }
 
 REGISTER_TD("player_row", td_player_row);
@@ -151,6 +171,15 @@ int td_player_quality(const char *td_args_)
     return 0;
 }
 
+REGISTER_TD("player_qselect", td_player_qselect);
+int td_player_qselect(const char *td_args_)
+{
+    int i = td_args_ ? atoi(td_args_) : -1;
+    if (i < 0 || i >= pl.nq) return 1;
+    pl_quality_select(i);
+    return 0;
+}
+
 REGISTER_TD("player_raid", td_player_raid);
 int td_player_raid(const char *td_args_)
 {
@@ -190,6 +219,39 @@ static const char *status_name(PlStatus s)
     return s >= 0 && s <= PS_ERROR ? n[s] : "?";
 }
 
+REGISTER_TD("player_volume_drag", td_player_volume_drag);
+int td_player_volume_drag(const char *td_args_)
+{
+    char buf[64], *argv[2];
+    if (td_args(td_args_, argv, 2, buf, sizeof buf) != 2) { td_fail("player_volume_drag <from> <to>"); return 1; }
+    Rectf r;
+    if (!pl_bar_volume_hit(-1, -1, &r)) { td_fail("player_volume_drag: no volume slider on the screen"); return 0; }
+    float from = (float)atof(argv[0]), to = (float)atof(argv[1]), y = r.y + r.h / 2;
+    SDL_Event e;
+    memset(&e, 0, sizeof e);
+    e.type = SDL_MOUSEBUTTONDOWN;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.state = SDL_PRESSED;
+    e.button.x = (int)(r.x + r.w * from);
+    e.button.y = (int)y;
+    keys_feed_sdl(&e);
+    for (int i = 1; i <= 4; i++) {
+        memset(&e, 0, sizeof e);
+        e.type = SDL_MOUSEMOTION;
+        e.motion.x = (int)(r.x + r.w * (from + (to - from) * (float)i / 4.0f));
+        e.motion.y = (int)y;
+        keys_feed_sdl(&e);
+    }
+    memset(&e, 0, sizeof e);
+    e.type = SDL_MOUSEBUTTONUP;
+    e.button.button = SDL_BUTTON_LEFT;
+    e.button.state = SDL_RELEASED;
+    e.button.x = (int)(r.x + r.w * to);
+    e.button.y = (int)y;
+    keys_feed_sdl(&e);
+    return 0;
+}
+
 REGISTER_TD("player_is", td_player_is);
 int td_player_is(const char *td_args_)
 {
@@ -208,16 +270,25 @@ int td_player_is(const char *td_args_)
     else if (!strcmp(w, "started")) snprintf(have, sizeof have, "%d", pl.cur.started_ms > 0);
     else if (!strcmp(w, "bar")) snprintf(have, sizeof have, "%d", pl.bar_idx);
     else if (!strcmp(w, "more")) snprintf(have, sizeof have, "%d", pl.more_open);
+    else if (!strcmp(w, "bar_visible")) snprintf(have, sizeof have, "%d", pl_bar_visible());
     else if (!strcmp(w, "hud")) snprintf(have, sizeof have, "%s", pl.hud_until ? pl.hud : "");
     else if (!strcmp(w, "quality")) snprintf(have, sizeof have, "%s", pl_quality_label(q, sizeof q));
     else if (!strcmp(w, "chat")) snprintf(have, sizeof have, "%d", pl.chat_on);
     else if (!strcmp(w, "rest")) snprintf(have, sizeof have, "%d", pl.rest);
+    else if (!strcmp(w, "pause_offered")) snprintf(have, sizeof have, "%d", pl_pause_offered());
     else if (!strcmp(w, "qi")) snprintf(have, sizeof have, "%d", pl.qi);
+    else if (!strcmp(w, "qn")) snprintf(have, sizeof have, "%d", pl.queue.n);
+    else if (!strcmp(w, "qn_min2")) snprintf(have, sizeof have, "%d", pl.queue.n >= 2);
+    else if (!strcmp(w, "fixed")) snprintf(have, sizeof have, "%d", pl.row_fixed);
     else if (!strcmp(w, "multi")) snprintf(have, sizeof have, "%d", pl_multi_on());
     else if (!strcmp(w, "heard")) snprintf(have, sizeof have, "%d", media_volume() ? 1 : 2);
     else if (!strcmp(w, "open")) snprintf(have, sizeof have, "%d", pl.open);
     else if (!strcmp(w, "cause")) snprintf(have, sizeof have, "%s", pl.perr ? perr_name((PerrCause)pl.perr) : "none");
     else if (!strcmp(w, "cap")) snprintf(have, sizeof have, "%d", pl_quality_cap());
+    else if (!strcmp(w, "volume")) snprintf(have, sizeof have, "%d", vol_level());
+    else if (!strcmp(w, "muted")) snprintf(have, sizeof have, "%d", vol_muted());
+    else if (!strcmp(w, "media_volume")) snprintf(have, sizeof have, "%d", media_volume());
+    else if (!strcmp(w, "volume_sign")) snprintf(have, sizeof have, "%d", pl_volume_sign_shown());
     else return 1;
     if (strcmp(have, v)) { td_fail("player_is %s: \"%s\", expected \"%s\"", w, have, v); return 0; }
     td_log("player_is %s %s ok", w, v);

@@ -5,8 +5,10 @@
  * at most 1000 ms, so an idle screen costs 0 frames (the 109 % CPU lesson of 0.6.x, theme-G19).
  */
 #include "app.h"
+#include "accent.h"
 #include "anim.h"
 #include "clock.h"
+#include "crash.h"
 #include "events.h"
 #include "focus.h"
 #include "fsutil.h"
@@ -21,6 +23,7 @@
 #include "playstart.h"
 #include "preview.h"
 #include "prefs.h"
+#include "prefs_ids.h"
 #include "reg.h"
 #include "scr.h"
 #include "store.h"
@@ -41,17 +44,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
 #else
 #include <unistd.h>
-#include <time.h>
 #endif
 
 #define APP_ID "com.shrug.shrugtv.webos"
 #ifndef SHRUG_VERSION
-#define SHRUG_VERSION "3.3.0"          /* the builds pass pkg/appinfo.json's version */
+#define SHRUG_VERSION "3.6.0"          /* the builds pass pkg/appinfo.json's version */
 #endif
 static SDL_Window *app_win;
 #define MAX_SLEEP_MS 1000
@@ -99,6 +102,12 @@ const char *app_data_dir(void)
         return dir;
     }
 #ifdef SHRUG_WINDOWS
+    /* portable.txt beside shrugtv.exe: <exe folder>\data\ */
+    const char *portable = winapp_portable_dir();
+    if (portable) {
+        snprintf(dir, sizeof dir, "%s", portable);
+        return dir;
+    }
     /* not the PC test build's folder: two programs on one sign-in would use up each other's refresh token */
     char *p = SDL_GetPrefPath("ShrugTV", "ShrugTV");
 #else
@@ -465,6 +474,12 @@ static void run_posts(void)
 
 /* ---- lifecycle ---- */
 
+#ifdef SHRUG_WINDOWS
+/* Minimised: on a desktop that is a covered window, not the TV's background. The app stays in
+ * the foreground (stream and sound go on, MQTT, companion and remote stay up); only nothing is drawn. */
+static int win_hidden;
+#endif
+
 int    app_foreground(void) { return foreground; }
 Uint32 app_background_since(void) { return foreground ? 0 : hidden_since; }
 
@@ -473,6 +488,7 @@ static void set_foreground(int on)
     if (on == foreground) return;
     foreground = on;
     hidden_since = on ? 0 : app_now();
+    if (!on) keys_reset_all();   /* a release in the background never arrives */
     app_emit(EV_FOREGROUND, on, NULL, NULL);
     app_dirty();
 }
@@ -558,6 +574,100 @@ static void stall_check(Uint64 *t, const char *step)
     *t = now;
 }
 
+#ifdef SHRUG_WINDOWS
+/* The player's screen is on top: a video, not a page with a preview or the mini player */
+static int video_on_top(void)
+{
+    Screen *t = nav_top();
+    return t && t->def && (t->def->flags & SCR_VIDEO);
+}
+
+/* A double click on the picture in the player, beside its buttons: full screen on or off.
+ * The first click went on as OK (the bar), the second one goes nowhere else. */
+static int double_click_video(const SDL_Event *e)
+{
+    if (e->button.button != SDL_BUTTON_LEFT || e->button.clicks != 2 || e->button.which == SDL_TOUCH_MOUSEID) return 0;
+    return video_on_top() && !focus_hit_at((float)e->button.x, (float)e->button.y, NULL, NULL);
+}
+#endif
+
+/* ---- the diagnostic log ----
+ * The setting "Detailed log" switches every area to debug; SHRUG_LOG goes on top ("trace", "media=trace,net=debug",
+ * log.h log_configure). While an area is at debug: memory once a minute (mem), the media state and picture of both
+ * players on change (media), every window event (window). Off, none of this runs: one byte compare per loop pass. */
+static AppTimer mem_timer;
+
+static void mem_line(void *ud)
+{
+    (void)ud;
+    const PerfStats *p = app_perf();
+    LOGAD(LA_MEM, "rss %lu kB, textures %lu kB, texts %lu kB, pictures %lu kB, layers %lu kB, glyphs %lu kB, frames %llu",
+          (unsigned long)(p->rss_bytes >> 10), (unsigned long)(p->tex_bytes >> 10), (unsigned long)(p->text_bytes >> 10),
+          (unsigned long)(p->img_bytes >> 10), (unsigned long)(p->layer_bytes >> 10),
+          (unsigned long)(p->glyph_bytes >> 10), (unsigned long long)p->frames);
+}
+
+static void log_apply_settings(void)
+{
+    log_reset_levels();
+    if (pref_bool(PREF_pref_verbose_log)) log_configure("debug");
+    const char *env = getenv("SHRUG_LOG");
+    int bad = env && *env ? log_configure(env) : 0;
+    char lv[160];
+    log_levels_text(lv, sizeof lv);
+    fprintf(stderr, "log: %s%s%s\n", lv, env && *env ? " (SHRUG_LOG)" : "", bad ? ", SHRUG_LOG had words not understood" : "");
+    int want = LOG_ON(LA_MEM, LOG_DEBUG);
+    if (want && !mem_timer) mem_timer = app_every(60000, mem_line, NULL);
+    else if (!want && mem_timer) { app_timer_cancel(mem_timer); mem_timer = 0; }
+}
+
+static void on_log_pref(const char *key, void *ud)
+{
+    (void)key;
+    (void)ud;
+    log_apply_settings();
+}
+
+static const char *media_state_name(int st)
+{
+    static const char *const N[] = { "idle", "loading", "playing", "error", "paused", "ended" };
+    return st >= 0 && st < (int)(sizeof N / sizeof N[0]) ? N[st] : "?";
+}
+
+/* Media state and picture of both players, logged when they change (all platforms, one place) */
+static void media_watch(void)
+{
+    static int st1 = -1, pic1 = -1, st2 = -1;
+    log_media_flush();
+    int a = media_state(), p = media_has_picture(), b = media2_supported() ? media2_state() : MEDIA_IDLE;
+    if (a == st1 && p == pic1 && b == st2) return;
+    const char *err = a == MEDIA_ERROR ? media_error() : NULL;
+    LOGAD(LA_MEDIA, "player 1 %s%s%s, picture %s, slot %d; player 2 %s", media_state_name(a), err ? ": " : "",
+          err ? err : "", p ? "yes" : "no", ps_current_slot(), media_state_name(b));
+    st1 = a;
+    pic1 = p;
+    st2 = b;
+}
+
+static void window_log(const SDL_Event *e)
+{
+    static const char *const N[] = { "none", "shown", "hidden", "exposed", "moved", "resized", "size changed",
+                                     "minimized", "maximized", "restored", "mouse in", "mouse out", "focus gained",
+                                     "focus lost", "close", "take focus", "hit test" };
+    int ev = e->window.event;
+    const char *name = ev >= 0 && ev < (int)(sizeof N / sizeof N[0]) ? N[ev] : "?";
+    /* exposed and the mouse crossing come in bursts: trace */
+    int lv = ev == SDL_WINDOWEVENT_EXPOSED || ev == SDL_WINDOWEVENT_ENTER || ev == SDL_WINDOWEVENT_LEAVE ||
+             ev == SDL_WINDOWEVENT_MOVED ? LOG_TRACE : LOG_DEBUG;
+    if (!LOG_ON(LA_WINDOW, lv)) return;
+    int w = 0, h = 0, ow = 0, oh = 0;
+    if (app_win) SDL_GetWindowSize(app_win, &w, &h);
+    if (renderer) SDL_GetRendererOutputSize(renderer, &ow, &oh);
+    Screen *t = nav_top();
+    log_area(LA_WINDOW, lv, "%s (%d, %d), window %dx%d, output %dx%d, page %s", name, (int)e->window.data1,
+             (int)e->window.data2, w, h, ow, oh, t && t->def ? t->def->name : "-");
+}
+
 static void handle_event(const SDL_Event *e)
 {
 #ifdef SHRUG_WINDOWS
@@ -577,35 +687,111 @@ static void handle_event(const SDL_Event *e)
         break;
     case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
     case SDL_MOUSEMOTION:
+        if (e->type == SDL_MOUSEBUTTONDOWN)
+            LOGAT(LA_INPUT, "mouse button %d down at %d,%d, clicks %d", (int)e->button.button, (int)e->button.x,
+                  (int)e->button.y, (int)e->button.clicks);
+#ifdef SHRUG_WINDOWS
+        if (winapp_mouse(app_win, e)) break;   /* the own title bar */
+        if (e->type == SDL_MOUSEBUTTONDOWN && double_click_video(e)) {
+            winapp_toggle_fullscreen(app_win);
+            break;
+        }
+#endif
         keys_feed_sdl(e);
         break;
-    case SDL_TEXTINPUT: nav_text(e->text.text); break;
+    case SDL_TEXTINPUT: {
+        unsigned bytes = (unsigned)strlen(e->text.text);
+        LOGAT(LA_INPUT, "text input, %u bytes", bytes);   /* never the text itself */
+        nav_text(e->text.text);
+        break;
+    }
     case SDL_WINDOWEVENT:
+        window_log(e);
+        /* the releases of keys held now go to another window */
+        if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST || e->window.event == SDL_WINDOWEVENT_HIDDEN ||
+            e->window.event == SDL_WINDOWEVENT_MINIMIZED)
+            keys_reset_all();
+#ifdef SHRUG_WINDOWS
+        if (e->window.event == SDL_WINDOWEVENT_HIDDEN || e->window.event == SDL_WINDOWEVENT_MINIMIZED) win_hidden = 1;
+        else if (e->window.event == SDL_WINDOWEVENT_SHOWN || e->window.event == SDL_WINDOWEVENT_RESTORED ||
+                 e->window.event == SDL_WINDOWEVENT_MAXIMIZED) win_hidden = 0;
+        if (e->window.event == SDL_WINDOWEVENT_HIDDEN || e->window.event == SDL_WINDOWEVENT_MINIMIZED ||
+            e->window.event == SDL_WINDOWEVENT_SHOWN || e->window.event == SDL_WINDOWEVENT_RESTORED ||
+            e->window.event == SDL_WINDOWEVENT_MAXIMIZED)   /*: a standing picture began here */
+            fprintf(stderr, "window: %s\n", win_hidden ? "hidden, nothing drawn" : "shown");
+#else
         if (e->window.event == SDL_WINDOWEVENT_HIDDEN || e->window.event == SDL_WINDOWEVENT_MINIMIZED) set_foreground(0);
         else if (e->window.event == SDL_WINDOWEVENT_SHOWN || e->window.event == SDL_WINDOWEVENT_RESTORED) set_foreground(1);
+#endif
         app_dirty();
         break;
-    case SDL_APP_WILLENTERBACKGROUND: set_foreground(0); break;
-    case SDL_APP_DIDENTERFOREGROUND: set_foreground(1); break;
-    case SDL_RENDER_TARGETS_RESET: case SDL_RENDER_DEVICE_RESET: app_dirty(); break;
+    case SDL_APP_WILLENTERBACKGROUND: LOGAD(LA_WINDOW, "app goes to the background"); set_foreground(0); break;
+    case SDL_APP_DIDENTERFOREGROUND: LOGAD(LA_WINDOW, "app back in the foreground"); set_foreground(1); break;
+    case SDL_RENDER_TARGETS_RESET: case SDL_RENDER_DEVICE_RESET:
+        LOGAI(LA_WINDOW, "renderer %s reset", e->type == SDL_RENDER_DEVICE_RESET ? "device" : "targets");
+        app_dirty();
+        break;
     default: break;
     }
 }
 
+/* Frame time for the budgets of the drive scripts (frame_us, max_frame_us). With SHRUG_FRAME_CLOCK=cpu (build.py drive
+ * sets it when it runs scripts side by side) it counts only the cycles this thread ran, so the
+ * other app instances on the PC do not make a frame look slow; otherwise wall time as before. The cycles per
+ * microsecond come from the fastest of a few short busy samples, where the thread was not preempted. */
+#ifdef _WIN32
+#include <windows.h>
+static int frame_cpu = -1;
+static double cyc_per_us;
+static Uint64 frame_clock(void)
+{
+    if (frame_cpu < 0) {
+        const char *e = getenv("SHRUG_FRAME_CLOCK");
+        frame_cpu = e && !strcmp(e, "cpu");
+        for (int i = 0; frame_cpu && i < 8; i++) {
+            ULONG64 c0, c1;
+            Uint64 t0 = SDL_GetPerformanceCounter(), t1;
+            QueryThreadCycleTime(GetCurrentThread(), &c0);
+            do t1 = SDL_GetPerformanceCounter(); while ((t1 - t0) * 1000000 / SDL_GetPerformanceFrequency() < 2000);
+            QueryThreadCycleTime(GetCurrentThread(), &c1);
+            double r = (double)(c1 - c0) / ((double)(t1 - t0) * 1000000.0 / (double)SDL_GetPerformanceFrequency());
+            if (r > cyc_per_us) cyc_per_us = r;
+        }
+        if (cyc_per_us <= 0) frame_cpu = 0;
+    }
+    if (!frame_cpu) return SDL_GetPerformanceCounter() * 1000000 / SDL_GetPerformanceFrequency();
+    ULONG64 c;
+    QueryThreadCycleTime(GetCurrentThread(), &c);
+    return (Uint64)((double)c / cyc_per_us);
+}
+#else
+static Uint64 frame_clock(void) { return SDL_GetPerformanceCounter() * 1000000 / SDL_GetPerformanceFrequency(); }
+#endif
+
 static void draw_frame(void)
 {
     static Uint64 last_present;
-    Uint64 t0 = SDL_GetPerformanceCounter();
+    Uint64 t0 = SDL_GetPerformanceCounter(), f0 = frame_clock();
     PerfStats before = perf;
     in_draw = 1;
+#ifdef SHRUG_WINDOWS
+    winapp_layout(app_win, renderer, video_on_top());
+#endif
+    accent_frame();                  /* the stream accent ends with its page */
     gfx_begin_frame();
     nav_draw();
     keyhints_draw();                 /* over the page, under the mini player and the toasts */
     mini_draw();
     toast_draw();
+#ifdef SHRUG_DESKTOP
+    focus_draw_tip();                /* mouse mode: the tooltip of a symbol-only button */
+#endif
+#ifdef SHRUG_WINDOWS
+    winapp_draw_bar(renderer);
+#endif
     gfx_end_frame();
     in_draw = 0;
-    Uint32 us = (Uint32)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
+    Uint32 us = (Uint32)(frame_clock() - f0);
     perf.last_frame_us = us;
     if (us > perf.max_frame_us) perf.max_frame_us = us;
 #ifdef SHRUG_WINDOWS
@@ -675,7 +861,9 @@ static void loop(void)
         if (td_active() && timeout > 10) timeout = 10;
 #endif
         SDL_Event e;
+        crash_loop_mark(0);   /* the freeze watchdog (crashwatch.c): waiting is not hanging */
         int have = timeout ? SDL_WaitEventTimeout(&e, (int)timeout) : SDL_PollEvent(&e);
+        crash_loop_mark(1);
         perf.loops++;
         now_cached = now = now_ms();
         Uint64 st = SDL_GetPerformanceCounter();
@@ -699,11 +887,12 @@ static void loop(void)
         img_pump();
         stall_check(&st, "img_pump");
         media_pump();
+        if (LOG_ON(LA_MEDIA, LOG_DEBUG)) media_watch();
         stall_check(&st, "media_pump");
         run_timers(now);
         stall_check(&st, "timers");
 #ifdef SHRUG_WINDOWS
-        winapp_tick(app_win, now, media_state() == MEDIA_PLAYING);
+        winapp_tick(app_win, now, !win_hidden && video_on_top() && media_state() == MEDIA_PLAYING);
 #endif
         keys_tick(now);
         if (nav_tick(now)) dirty = 1;
@@ -718,6 +907,14 @@ static void loop(void)
         int want = dirty || animating;
 #ifdef SHRUG_DESKTOP
         if (td_wants_frame()) want = 1;
+#endif
+#ifdef SHRUG_WINDOWS
+        if (win_hidden && want && !quitting) {   /* nothing to see: the frame waits for the window */
+            dirty = 0;
+            anim_req = 0;
+            animating = 0;
+            want = 0;
+        }
 #endif
         if (!want || quitting) {
             page_watch(now, 0);
@@ -873,49 +1070,85 @@ static void quit_watch_start(void)
     if (t) SDL_DetachThread(t);
 }
 
+/* ---- the run's log ----
+ * stderr into <dir>/shrugtv.log; the runs before it move to <dir>/logs/shrugtv.<1..runs>.log (1 = the last one). The
+ * first line names the run: "run start <UTC time> version <v> pid <n>". */
+#if !defined(SHRUG_DESKTOP) || defined(SHRUG_WINDOWS)
+#ifdef _WIN32
+static int wide(const char *s, wchar_t *w) { return MultiByteToWideChar(CP_UTF8, 0, s, -1, w, 700) > 0; }
+static void log_move(const char *from, const char *to)
+{
+    wchar_t a[700], b[700];
+    if (wide(from, a) && wide(to, b)) MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING);
+}
+static void log_drop(const char *path)
+{
+    wchar_t a[700];
+    if (wide(path, a)) DeleteFileW(a);
+}
+#else
+static void log_move(const char *from, const char *to) { rename(from, to); }
+static void log_drop(const char *path) { remove(path); }
+#endif
+
+static void log_open(const char *dir, int runs)
+{
+    char log_path[700], a[760], b[760];
+    const char *sep = dir[0] && (dir[strlen(dir) - 1] == '/' || dir[strlen(dir) - 1] == '\\') ? "" : "/";
+    snprintf(log_path, sizeof log_path, "%s%sshrugtv.log", dir, sep);
+    snprintf(a, sizeof a, "%s%slogs", dir, sep);
+    fs_mkdirs(a);
+    for (int i = runs; i >= 1; i--) {
+        snprintf(a, sizeof a, "%s%slogs/shrugtv.%d.log", dir, sep, i);
+        if (i == runs) { log_drop(a); continue; }
+        snprintf(b, sizeof b, "%s%slogs/shrugtv.%d.log", dir, sep, i + 1);
+        log_move(a, b);
+    }
+    snprintf(a, sizeof a, "%s%slogs/shrugtv.1.log", dir, sep);
+    log_move(log_path, a);
+    time_t t = time(NULL);
+    struct tm tm;
+    char when[32];
+#ifdef _WIN32
+    wchar_t wl[700];
+    /* Windows' stdio buffers fully even when asked for lines: unbuffered, as before */
+    if (wide(log_path, wl) && _wfreopen(wl, L"w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+    gmtime_s(&tm, &t);
+    int pid = (int)GetCurrentProcessId();
+#else
+    if (freopen(log_path, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
+    gmtime_r(&t, &tm);
+    int pid = (int)getpid();
+#endif
+    strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tm);
+    fprintf(stderr, "run start %s version %s pid %d\n", when, app_version(), pid);
+}
+#endif
+
 int app_run(int argc, char **argv)
 {
     boot_t0 = SDL_GetPerformanceCounter();
     long pre_ms = since_process_start();   /* first, so the log rotation below does not count */
     launch_params = argc > 1 && argv[1] && argv[1][0] ? argv[1] : NULL;
     main_tid = SDL_ThreadID();
+    log_set_main_thread();
     SDL_SetMainReady();
 #ifndef SHRUG_DESKTOP
     /* The TV sends a native app's output to /dev/null: keep the run's in HOME/shrugtv.log, and the runs before it in
-     * HOME/logs/shrugtv.<1..LOG_RUNS>.log (1 = the last one), for tools/tvdiag.py */
+     * HOME/logs/shrugtv.<1..30>.log (1 = the last one), for tools/tvdiag.py */
     {
-        enum { LOG_RUNS = 30 };
         const char *home = getenv("HOME") ? getenv("HOME") : "/tmp";
-        char log_path[600], a[640], b[640];
-        snprintf(log_path, sizeof log_path, "%s/shrugtv.log", home);
-        snprintf(a, sizeof a, "%s/logs", home);
-        fs_mkdirs(a);
-        for (int i = LOG_RUNS; i >= 1; i--) {
-            snprintf(a, sizeof a, "%s/logs/shrugtv.%d.log", home, i);
-            if (i == LOG_RUNS) { remove(a); continue; }
-            snprintf(b, sizeof b, "%s/logs/shrugtv.%d.log", home, i + 1);
-            rename(a, b);
-        }
-        snprintf(a, sizeof a, "%s/logs/shrugtv.1.log", home);
-        rename(log_path, a);
+        log_open(home, 30);
         tvdiag_trim_logs(home);
-        if (freopen(log_path, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
-        time_t t = time(NULL);
-        struct tm tm;
-        char when[32];
-        gmtime_r(&t, &tm);
-        strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%SZ", &tm);
-        fprintf(stderr, "run start %s version %s pid %d\n", when, app_version(), (int)getpid());
     }
 #endif
 #ifdef SHRUG_WINDOWS
     if (winapp_handed_over(launch_params)) return 0;
-    /* no console (subsystem windows): keep the run's output like the TV does */
-    if (!GetStdHandle(STD_ERROR_HANDLE)) {
-        char lp[760];
-        snprintf(lp, sizeof lp, "%sshrugtv.log", app_data_dir());
-        if (freopen(lp, "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
-    }
+    /* no console (subsystem windows): keep the run's output like the TV does, the last 10 runs in <data>\logs\
+     *; a start that hands its link over (above) leaves the log alone */
+    if (!GetStdHandle(STD_ERROR_HANDLE)) log_open(app_data_dir(), 10);
+    winapp_cache_dir();             /* made once here, read by worker threads later */
+    winapp_drop_old_caches();
 #endif
     if (pre_ms >= 0) fprintf(stderr, "boot -%ld ms: process start (before app_run)\n", pre_ms);
     post_lock = SDL_CreateMutex();
@@ -924,6 +1157,8 @@ int app_run(int argc, char **argv)
     /* LG: a copy of the data outside the app folder, restored after an uninstall */
     datamirror_init(app_data_dir(), NULL);
     prefs_load(app_data_dir());
+    log_apply_settings();
+    prefs_listen("pref_verbose_log", on_log_pref, NULL);
     char ca[800];
     snprintf(ca, sizeof ca, "%scacert.pem", app_asset_dir());
     net_init(ca);

@@ -56,4 +56,10 @@ void sm_summary(int i, char *out, size_t n);
 int  sm_edition_homelab(void);    /* data-15: 1 = homelab edition (decided by the author; generator constant) */
 unsigned sm_version(void);        /* bumps when the visible structure changes (row order, advanced toggle) */
 
+/* The running device: its rows (pref_win_ = Windows) and the page "This device"
+ * (pref_device_screen, titled with the device's name) are shown on it alone; SD_PC is the PC test build. */
+enum { SD_PC, SD_WEBOS, SD_ANDROID_TV, SD_FIRE_TV, SD_WINDOWS };
+int  sm_device(void);
+void sm_set_device(int d);        /* tests and the testdrive word "device": another device's view of the tree */
+
 #endif

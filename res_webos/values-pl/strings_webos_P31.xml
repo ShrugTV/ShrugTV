@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P31: crash and freeze hint. -->
+<resources>
+    <string name="webos_crash_notice">Ostatnio ShrugTV nieoczekiwanie się zamknął. Raport jest w zakładce Dziennik w aplikacji towarzyszącej.</string>
+    <string name="webos_freeze_notice">Ostatnio ShrugTV przestał odpowiadać. Raport jest w zakładce Dziennik w aplikacji towarzyszącej.</string>
+</resources>

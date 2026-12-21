@@ -18,6 +18,13 @@
 
 static void cp(char *dst, size_t n, const char *src) { snprintf(dst, n, "%s", src ? src : ""); }
 
+/* testdrive tapi_401 in dev_tapi.c: Helix answers 401 so far, and Helix requests sent without a
+ * token so far. The second one also counts in a net replay, where a request without a recording gets status 0. */
+static int helix_401, helix_no_token;
+
+int tapi__helix_401(void) { return __atomic_load_n(&helix_401, __ATOMIC_RELAXED); }
+int tapi__helix_no_token(void) { return __atomic_load_n(&helix_no_token, __ATOMIC_RELAXED); }
+
 static NetPrio prio_of(const TapiOpts *o) { return o ? o->prio : NETP_VISIBLE; }
 static long timeout_of(const TapiOpts *o) { return o && o->timeout_ms > 0 ? o->timeout_ms : 10000; }
 
@@ -37,6 +44,7 @@ int tapi__helix_raw(const void *opts, const char *method, const char *pq, const 
     char tok[256] = "", cid[96], auth[300];
     if (!(o && o->no_auth)) acc__refresh_if_expired();
     int with_auth = !(o && o->no_auth) && acc_token(tok, sizeof tok) == 0 && tok[0];
+    if (!with_auth) __atomic_fetch_add(&helix_no_token, 1, __ATOMIC_RELAXED);
     snprintf(cid, sizeof cid, "Client-ID: %s", acc__client_id());
     const char *m = method && *method ? method : "GET";
     int is_send = !strcmp(m, "POST") || !strcmp(m, "PUT") || !strcmp(m, "PATCH");
@@ -60,6 +68,7 @@ int tapi__helix_raw(const void *opts, const char *method, const char *pq, const 
         buf_free(out);
         memset(out, 0, sizeof *out);
     }
+    if (out->status == 401) __atomic_fetch_add(&helix_401, 1, __ATOMIC_RELAXED);
     if (out->status < 200 || out->status > 299)
         LOGW(TAG, "helix %s %.80s -> HTTP %ld", m, pq ? pq : "", out->status);
     free(url);
@@ -394,3 +403,4 @@ int tapi_follows_channel(const TapiOpts *o, const char *broadcaster_id)
     sj_free(root);
     return r;
 }
+

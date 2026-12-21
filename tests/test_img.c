@@ -3,17 +3,19 @@
  * Unit test of src/gfx/img.c (P07) with fakes for SDL, SDL_image, gfx, net and the kernel (the test build links no
  * SDL): time keys and cache keys as Android's ImageTick/ImageCache, crop/scale and the rounded/circle masks, the load
  * path (image thread -> img_pump), at most 3 uploads per drawn frame, redraw only for pictures on screen, failure ->
- * placeholder (retried when it comes back on screen), the minute key with the old picture kept, queue order and group drop, LRU trim, and the hero cross-fade.
+ * placeholder (retried when it comes back on screen), the minute key with the old picture kept, queue order and group drop, LRU trim, the focused card's lead, big pictures trimmed first, and the hero cross-fade.
  * Five workers: they load at once, a sixth picture waits, no picture is fetched twice, the 5 s
  * request timeout, pictures on screen upload before preloads, and the 4 ms upload budget holds per frame over several
  * img_pump calls (only the frame's first upload is free).
  *: the float row-wise scaler matches the earlier double version (kept here as ref_scale_crop) to
  * 1 per channel and prints both times for 800x450 -> 320x180; an older minute preview is freed once the new one is
  * there; a full entry table keeps the pictures the frame just asked for.
+ *: pictures on screen that failed on the network load again once when it comes back (EV_NET 1).
  */
 #define SDL_MAIN_HANDLED
 #include "img.h"
 #include "app.h"
+#include "events.h"
 #include "gfx.h"
 #include "imgdisk.h"
 #include "net.h"
@@ -46,6 +48,7 @@ static double wall_s(void)
     return t.tv_sec + t.tv_nsec / 1e9;
 }
 #endif
+#include "log_stub.h"   /* the area log as no-ops */
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -136,6 +139,9 @@ AppTimer app_every(Uint32 ms, void (*fn)(void *), void *ud) { (void)ms; (void)ud
 void app_post(void (*fn)(void *), void *ud) { (void)fn; (void)ud; }
 void app_emit(int ev, int a, void *d, void (*f)(void *)) { (void)ev; (void)a; (void)d; (void)f; emits++; }
 int app_foreground(void) { return 1; }
+/* EV_NET is the only event img.c listens to: the test calls it as the bus would */
+static AppListener net_listener;
+int app_listen(int ev, AppListener fn, void *ud) { (void)ud; if (ev == EV_NET) net_listener = fn; return 1; }
 const PerfStats *app_perf(void) { return &perf; }
 PerfStats *app_perf_mut(void) { return &perf; }
 void app_perf_add(Uint64 *c, Uint64 n) { *c += n; }
@@ -146,6 +152,9 @@ void app_thread_violation(const char *f, int l) { printf("thread violation %s:%d
 Screen *nav_push(const ScreenDef *d, const void *a) { (void)d; (void)a; return NULL; }
 void nav_pop(void) { }
 void td_metric(const char *n, double v) { (void)n; (void)v; }
+void td_log(const char *fmt, ...) { (void)fmt; }
+int td_args(const char *a, char *argv[], int max, char *buf, size_t n) { (void)a; (void)argv; (void)max; (void)buf; (void)n; return 0; }
+void net_replay_images(int ms, const char *fill) { (void)ms; (void)fill; }
 
 /* ---- fake network: answers by URL; "fail" in the URL fails; "slow" waits while slow_hold is set; "hold<k>" waits
  * while bit k of hold_mask is set ---- */
@@ -156,9 +165,13 @@ static char fetched[256][128];
 static int n_fetched, in_flight, max_in_flight;
 static long last_timeout;
 static unsigned char picture[6 + 8 * 8 * 4];
+/* the kind of the calling worker's last failure: "netfail" in the URL = offline (curl 7), else "fail" = HTTP */
+static __thread NetErr last_kind;
+NetErr net_last_error(void) { return last_kind; }
 int net_request_ex(const char *url, const NetOpts *o, Buf *out)
 {
     memset(out, 0, sizeof *out);
+    last_kind = strstr(url, "netfail") ? NETE_OFFLINE : strstr(url, "fail") ? NETE_HTTP : NETE_OK;
     if (o->prio != NETP_IMAGE) failures++;
     pthread_mutex_lock(&net_lock);
     last_timeout = o->timeout_ms;
@@ -773,6 +786,76 @@ static void test_lru_full(void)
     frame();
 }
 
+/* The focused card's picture goes before the rest of the screen although it was asked for last:
+ * cardrow draws the focused card after the others, so without the lead it waited for every card scrolled in with it. */
+static void test_lead(void)
+{
+    ImgReq vis = { 8, 8, 0, 0, 0, IMG_TICK_NONE, 15, 1 };
+    char url[64];
+    hold_mask = 0x1F;
+    for (int k = 0; k < 5; k++) {
+        snprintf(url, sizeof url, "https://x.test/l_hold%d.jpg", k);
+        img_get(url, &vis);
+    }
+    wait_loading(5);
+    frame();
+    img_get("https://x.test/l_a.jpg", &vis);
+    img_get("https://x.test/l_b.jpg", &vis);
+    img_lead(1);
+    img_get("https://x.test/l_lead.jpg", &vis);
+    img_lead(0);
+    int mark = n_fetched;
+    hold_mask = 0x1E;                            /* one worker: it takes the lead before l_a and l_b */
+    for (int i = 0; i < 1000 && count_fetched("l_b") == 0; i++) sleep_ms(1);
+    hold_mask = 0;
+    for (int f = 0; f < 3; f++) { settle(); frame(); }
+    int pos_lead = -1, pos_a = -1, pos_b = -1;
+    for (int i = mark; i < n_fetched; i++) {
+        if (strstr(fetched[i], "l_lead")) pos_lead = i;
+        if (strstr(fetched[i], "l_a")) pos_a = i;
+        if (strstr(fetched[i], "l_b")) pos_b = i;
+    }
+    CHECK(pos_lead >= 0 && pos_a > pos_lead && pos_b > pos_lead);
+    CHECK(img_get("https://x.test/l_lead.jpg", &vis).state == IMG_READY);
+    frame();
+}
+
+/* Over the budget a picture over 1 MB goes before older small ones: plain LRU took the oldest
+ * thumbnail, so the heroes preloaded on home pushed the rows scrolled past out of the cache. */
+static void test_trim_heavy(void)
+{
+    ImgReq rq = { 8, 8, 0, 0, 0, IMG_TICK_NONE, 16, 1 };
+    ImgReq big = { 600, 600, 0, 0, 0, IMG_TICK_NONE, 16, 1 };   /* 1.44 MB */
+    char url[64];
+    img_clear_cache();
+    img_set_budget(600 * 600 * 4 + 3 * 256);
+    for (int i = 0; i < 3; i++) {
+        snprintf(url, sizeof url, "https://x.test/t_small%d.jpg", i);
+        img_get(url, &rq);
+        settle();
+        frame();
+        frame();
+    }
+    img_get("https://x.test/t_big.jpg", &big);
+    settle();
+    CHECK(img_get("https://x.test/t_big.jpg", &big).state == IMG_READY);
+    frame();
+    frame();
+    img_get("https://x.test/t_small3.jpg", &rq);   /* 256 bytes over the budget */
+    settle();
+    frame();
+    frame();
+    img_pump();
+    CHECK(perf.img_bytes <= 600 * 600 * 4 + 3 * 256);
+    CHECK(img_get("https://x.test/t_small0.jpg", &rq).state == IMG_READY);   /* the oldest small one stayed */
+    CHECK(img_get("https://x.test/t_small3.jpg", &rq).state == IMG_READY);
+    CHECK(img_get("https://x.test/t_big.jpg", &big).state == IMG_LOADING);   /* the big one went */
+    settle();
+    img_set_budget(48 << 20);
+    frame();
+    img_clear_cache();
+}
+
 static void test_crossfade(void)
 {
     ImgReq hero = { 8, 8, 0, 0, 150, IMG_TICK_NONE, 12, 1 };
@@ -903,6 +986,46 @@ static void test_disk(void)
     img_clear_cache();
 }
 
+/*: EV_NET 1 loads again the pictures on screen whose load failed on the network, once; an HTTP
+ * failure, a picture off screen and EV_NET 0 load nothing */
+static void test_net_return(void)
+{
+    ImgReq rq = { 8, 8, 0, 0, 0, IMG_TICK_NONE, 11, 1 };
+    CHECK(net_listener != NULL);
+    if (!net_listener) return;
+    img_get("https://x.test/netfail_away.jpg", &rq);  /* failed offline, then off screen */
+    settle();
+    frame();
+    frame();
+    img_get("https://x.test/netfail_on.jpg", &rq);
+    img_get("https://x.test/fail_http.jpg", &rq);
+    settle();
+    CHECK(img_get("https://x.test/netfail_on.jpg", &rq).state == IMG_FAILED);
+    CHECK(img_get("https://x.test/fail_http.jpg", &rq).state == IMG_FAILED);
+    frame();                                           /* the drawn frame asked for both */
+    net_listener(EV_NET, 0, NULL, NULL);
+    settle();
+    CHECK(count_fetched("netfail_on") == 1);
+    net_listener(EV_NET, 1, NULL, NULL);
+    settle();
+    CHECK(count_fetched("netfail_on") == 2);
+    CHECK(count_fetched("fail_http") == 1);
+    CHECK(count_fetched("netfail_away") == 1);
+    /* it failed on the network again: nothing more until the next return */
+    CHECK(img_get("https://x.test/netfail_on.jpg", &rq).state == IMG_FAILED);
+    settle();
+    frame();
+    settle();
+    CHECK(count_fetched("netfail_on") == 2);
+    img_get("https://x.test/netfail_on.jpg", &rq);
+    frame();
+    net_listener(EV_NET, 1, NULL, NULL);
+    settle();
+    CHECK(count_fetched("netfail_on") == 3);
+    frame();
+    img_clear_cache();
+}
+
 int main(void)
 {
     main_thread = pthread_self();
@@ -919,8 +1042,11 @@ int main(void)
     test_disk();
     test_lru();
     test_lru_full();
+    test_lead();
+    test_trim_heavy();
     test_crossfade();
     test_full_table();
+    test_net_return();
     printf("test_img: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;
 }

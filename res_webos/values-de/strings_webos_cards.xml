@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_card_join">Mitgehen</string>
+    <string name="webos_card_stay">Bleiben</string>
+    <string name="webos_card_lower">In %1$s abspielen</string>
+    <string name="webos_card_last_vod">Letzte Aufzeichnung</string>
+    <string name="webos_card_leave">Verlassen</string>
+    <string name="webos_card_switch">Jetzt wechseln</string>
+</resources>

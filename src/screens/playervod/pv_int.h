@@ -109,9 +109,10 @@ void pv_seek_relative(long delta_ms);
 void pv_jump_chapter(int dir);
 void pv_toggle_pause(void);
 void pv_save_progress(void);
-/* the error card: the cause's sentence id (-1 none), its hint, and OK's action */
+/* the error card: the cause's sentence id (-1 none), the label of OK's pill (0 = OK leaves,
+ *), and OK's action */
 int  pv_cause_text(void);
-void pv_cause_hint(char *out, size_t n);
+int  pv_card_action_label(char *out, size_t n);
 void pv_card_ok(void);
 void pv_hud(const char *text, int ms);
 void pv_speed_open(void);
@@ -130,6 +131,8 @@ extern const char *const PV_SPEED_LABELS[6];
 
 /* pv_draw.c */
 void  pv_draw_overlays(void);
+void  pv_card_dim(void);         /* the status card dims the picture under the bar (vod_ext draw) */
+#define PV_CH_EDGE dp(48)        /* the chapter strip's left edge: the bar's edge (pl_bar.c BAR_MARGIN) */
 float pv_timeline_height(void);
 void  pv_timeline_draw(Rectf area, int focused);
 int   pv_left_text(long pos, long dur, char *out, size_t n);   /* "-42:10 · ends at 23:15", 0 = none (a clip) */
@@ -142,6 +145,7 @@ int       pv_preview_tick(void);             /* uploads one band of a decoded sh
 void      pv_preview_reset(void);            /* frees everything (another item, player closed) */
 int       pv_preview_size(float *w, float *h);   /* 0 = nothing to draw */
 void      pv_preview_draw(float x, float y, long target_ms);
+int       pv_preview_seekline(Rectf va);       /* bar closed: seek line + preview at the target; 1 = drawn */
 PvSbState pv_preview_state(void);
 int       pv_preview_sheets(void);           /* sheets uploaded */
 

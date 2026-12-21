@@ -5,6 +5,10 @@
  *
  *   diag <UTC time> up <s> s rss <kB> kB vsz <kB> kB threads <n> fds <n> cpu <%> sys <kB> kB page <name> log <kB> kB
  *        anon <kB> kB malloc <kB> kB free <kB> kB mmap <kB> kB   (RssAnon; mallinfo2: in use, free in the arenas, mmapped)
+ *        tex <kB> kB img <kB> kB text <kB> kB layer <kB> kB glyph <kB> kB   (texture bytes of PerfStats)
+ *        texts <n> emo <kB> kB pers <n> sw <entitlements>/<sets> bridge <kB> kB
+ *          (text cache entries; emote lists and tables, personal tables, 7TV entitlements and personal sets held, the
+ *           HLS bridges' buffers: what is not a texture and could grow while a stream plays)
  *   diag fg <0|1>                       the app went to the background / came back
  *
  * cpu is the process's share of one core over the last minute (/proc/self/stat), sys is MemAvailable.
@@ -19,6 +23,12 @@
 #include "events.h"
 #include "reg.h"
 #include "scr.h"
+#include "emotes.h"
+#include "hlsbridge.h"
+#include "text.h"
+#define SEVENWS_DECLS_ONLY
+#include "sevenws.c"
+#undef SEVENWS_DECLS_ONLY
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -195,12 +205,20 @@ static void beat(void *ud)
     const char *page = top && top->def && top->def->name ? top->def->name : "-";
     utc_now(when, sizeof when);
     const PerfStats *pf = app_perf();
+    int texts = 0;
+    size_t text_b = 0;
+    text_cache_stats(&texts, &text_b);
+    EmotesMem em;
+    emotes_mem(&em);
+    SwStats sw;
+    sw_stats(&sw);
     fprintf(stderr, "diag %s up %u s rss %ld kB vsz %ld kB threads %ld fds %d cpu %.1f %% sys %ld kB page %s log %ld kB "
             "anon %ld kB malloc %ld kB free %ld kB mmap %ld kB tex %zu kB img %zu kB text %zu kB layer %zu kB "
-            "glyph %zu kB\n",
+            "glyph %zu kB texts %d emo %zu kB pers %d sw %d/%d bridge %zu kB\n",
             when, now / 1000, rss, vsz, threads, count_fds(), cpu, avail, page, ftell(stderr) / 1024,
             anon, m_used, m_free, m_map, pf->tex_bytes >> 10, pf->img_bytes >> 10, pf->text_bytes >> 10,
-            pf->layer_bytes >> 10, pf->glyph_bytes >> 10);   /* texture sizes beside malloc */
+            pf->layer_bytes >> 10, pf->glyph_bytes >> 10,   /* texture sizes beside malloc */
+            texts, em.bytes >> 10, em.personal, sw.users, sw.sets_kept, bridge_mem_bytes() >> 10);
 }
 
 static void on_foreground(int ev, int on, void *data, void *ud)

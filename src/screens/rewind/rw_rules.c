@@ -88,6 +88,18 @@ int rw_should_leave_archive(long pos_ms, long dur_ms)
     return dur_ms > 0 && dur_ms - pos_ms < RW_ARCHIVE_EXIT_MS;
 }
 
+RwPlan rw_plan_resume(long pause_pos_ms, long dur_now_ms, long window_len_ms)
+{
+    RwPlan p = { RWP_IN_WINDOW, 0, 0 };
+    long t = pause_pos_ms < 0 ? 0 : pause_pos_ms > dur_now_ms ? dur_now_ms : pause_pos_ms;
+    long behind = dur_now_ms - t;
+    if (behind < RW_EDGE_GUARD_MS) return p;
+    if (window_len_ms > 0 && behind <= window_len_ms - RW_WINDOW_MARGIN_MS) return p;
+    p.kind = RWP_INTO_ARCHIVE;
+    p.target_ms = t;
+    return p;
+}
+
 long rw_replay_length_ms(long long seconds)
 {
     if (seconds <= 0) seconds = 30;             /* InstantReplay.lengthMs: missing or odd -> 30 */

@@ -2,17 +2,18 @@
  * On-screen keyboard (osk.h). Android types into the Fire TV system IME (browse.md 3.2, settings.md 4.2); a native
  * webOS SDL app gets no system keyboard (browse-8, to be confirmed on the TV by P37), so the port draws the IME
  * itself, with the geometry and colours measured in reference shot 19 (1920 x 1080):
- *   panel 840 x 480 px, top corners ~12 px, a 96 px header strip #1C2128 (the IME's voice button is left out: voice
- *   search was dropped from the app, browse.md 3.2), body #191D23; keys 67 x 73 px on a 79.2 x 86 px grid from
- *   (29.5, 118) inside the panel, r 6 px, a 3 px #15181D shadow below; letter keys #272D34, shift / ?123 / delete #313A43, the action key #3A4B5D;
- *   labels Roboto 20 sp #BDC1C6, the digit hints of the top row 10 sp #868B8B in the top-right corner; the focused
- *   key white with dark labels, scaled 1.06 (71 x 78 px in the shot).
+ *   panel 840 x 480 px, top corners ~12 px, a 96 px header (the IME's voice button is left out: voice search was
+ *   dropped from the app, browse.md 3.2); keys 67 x 73 px on a 79.2 x 86 px grid from (29.5, 118) inside the panel;
+ *   labels Roboto 20 sp, the digit hints of the top row 10 sp in the top-right corner.
+ * The look is the app's, not the system IME's blue-grey: the panel in the skin's surface, keys
+ * dark glass (widgets.h w_glass) with a 12 px radius, shift / ?123 / delete a touch lighter, the action key tinted
+ * with the accent; labels text, hints textMuted; the focused key ink with background-coloured labels at 1.08 with a
+ * soft baked shadow (buttons B), no ring.
  * Layouts: OSK_LETTERS and OSK_SEARCH (qwerty with "?123" symbols; the action key is "done" or the magnifier),
  * OSK_NUMBERS (digits, the number dialog's typing mode: KeyboardType.Number) and OSK_HEX (colour code).
  * Keys: arrows on DOWN/REPEAT move the focus (no wrap); Up from the top row and Down from the bottom row leave the
  * keyboard (OSK_LEAVE_UP/DOWN); OK (click) presses the focused key; the remote's digits type digits; K_DEL deletes
  * before the cursor; K_ENTER submits. Text from a PC keyboard or the phone arrives through osk_text().
- * Colours are the system keyboard's, not skin tokens (the IME does not follow the app's skin).
  */
 #include "osk.h"
 #include "gfx.h"
@@ -20,6 +21,7 @@
 #include "icons_ids.h"
 #include "text.h"
 #include "theme.h"
+#include "widgets.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -34,18 +36,8 @@
 #define KEY_H 73.0f
 #define BOTTOM_PAD 31.0f
 
-#define C_HEADER 0xFF1C2128u
-#define C_BODY 0xFF191D23u
-#define C_KEY 0xFF272D34u
-#define C_SPECIAL 0xFF313A43u
-#define C_ACTION 0xFF3A4B5Du
-#define C_FOCUS 0xFFFFFFFFu
-#define C_LABEL 0xFFBDC1C6u
-#define C_HINT 0xFF868B8Bu
-#define C_LABEL_F 0xFF202124u
-#define C_HINT_F 0xFF5F6368u
-#define C_SHADOW 0xFF15181Du
-#define FOCUS_SCALE 1.06f
+#define KEY_R 12.0f
+#define FOCUS_SCALE 1.08f
 
 typedef enum { KK_CHR, KK_SHIFT, KK_SYM, KK_LEFT, KK_RIGHT, KK_SPACE, KK_BKSP, KK_ACTION } KeyKind;
 typedef struct { KeyKind kind; const char *chr; int span; } OKey;
@@ -338,8 +330,7 @@ float osk_draw(Osk *o, float x, float y, int focused)
     const OLayout *l = layout_of(o);
     float h = osk_height(o);
     gfx_tag("osk");
-    gfx_rrect_corners(rectf(x, y, PANEL_W, h), 12, 12, 0, 0, C_BODY);
-    gfx_rrect_corners(rectf(x, y, PANEL_W, HEADER_H), 12, 12, 0, 0, C_HEADER);
+    gfx_rrect_corners(rectf(x, y, PANEL_W, h), 12, 12, 0, 0, T.c.surface);
     for (int r = 0; r < l->rows; r++) {
         const ORow *row = &l->r[r];
         for (int i = 0; i < row->n; i++) {
@@ -347,12 +338,17 @@ float osk_draw(Osk *o, float x, float y, int focused)
             int u = unit_start(row, i);
             Rectf kr = rectf(x + KEY_X0 + u * PITCH_X, y + KEY_Y0 + r * PITCH_Y, KEY_W + (k->span - 1) * PITCH_X, KEY_H);
             int f = focused && r == o->row && i == o->col;
-            Argb fill = k->kind == KK_ACTION ? C_ACTION
-                      : (k->kind == KK_SHIFT || k->kind == KK_SYM || k->kind == KK_BKSP) ? C_SPECIAL : C_KEY;
-            if (f) gfx_push_scale(kr.x + kr.w / 2, kr.y + kr.h / 2, FOCUS_SCALE);   /* ref 19: 71 x 78 px */
-            gfx_rrect(rectf(kr.x, kr.y + 3, kr.w, kr.h), 6, C_SHADOW);   /* the key's drop shadow */
-            gfx_rrect(kr, 6, f ? C_FOCUS : fill);
-            Argb lc = f ? C_LABEL_F : C_LABEL;
+            if (f) {
+                gfx_push_scale(kr.x + kr.w / 2, kr.y + kr.h / 2, FOCUS_SCALE);
+                gfx_glow(rectf(kr.x, kr.y + dp(2), kr.w, kr.h), KEY_R, dp(8), 0x8C000000u);
+                gfx_rrect(kr, KEY_R, T.c.ink);
+            } else {
+                w_glass(kr, KEY_R, 0);
+                if (k->kind == KK_ACTION) gfx_rrect(kr, KEY_R, argb_fade(T.c.accent, 0.35f));
+                else if (k->kind == KK_SHIFT || k->kind == KK_SYM || k->kind == KK_BKSP)
+                    gfx_rrect(kr, KEY_R, argb_fade(T.c.ink, 0.06f));
+            }
+            Argb lc = f ? T.c.background : T.c.text;
             if (k->kind == KK_CHR) {
                 char buf[8];
                 snprintf(buf, sizeof buf, "%s", k->chr);
@@ -363,7 +359,7 @@ float osk_draw(Osk *o, float x, float y, int focused)
                     char d[2] = { (char)(i == 9 ? '0' : '1' + i), 0 };
                     TextStyle hs = sans(10, FW_REGULAR);
                     TextMetrics m = text_measure(d, &hs, NULL);
-                    text_draw(d, &hs, NULL, kr.x + kr.w - 2.5f - m.w, kr.y + 4, f ? C_HINT_F : C_HINT);
+                    text_draw(d, &hs, NULL, kr.x + kr.w - 2.5f - m.w, kr.y + 4, f ? argb_fade(T.c.background, 0.6f) : T.c.textMuted);
                 }
             } else if (k->kind == KK_SYM) {
                 draw_label(k->chr, 11, kr, lc);

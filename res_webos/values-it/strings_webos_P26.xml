@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P26 (the player): the Windows app's volume control. Translated by Claude, review. -->
+<resources>
+    <!-- the volume button of the player bar and the volume sign over the video -->
+    <string name="webos_volume">Volume</string>
+    <string name="webos_volume_muted">Muto</string>
+    <!-- the tour's player card with the keyboard profile (tour.c) -->
+    <string name="webos_tour_key_volume_pc">+ e −, Ctrl+frecce o la rotella del mouse: volume; 0: muto</string>
+    <string name="settings_player_bar_labels_focus">Diventa una pillola con il nome quando è selezionato (meno pulsanti, più calmo)</string>
+</resources>
