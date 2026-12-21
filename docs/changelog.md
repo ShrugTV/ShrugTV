@@ -2,6 +2,14 @@
 
 All notable changes of ShrugTV, newest first. Versions follow [SemVer](https://semver.org).
 
+## 3.8.0 – 2026-12-21
+
+### New
+- **Windows app to download**: an installer that needs no admin rights and a portable ZIP, on the same release page as the
+  TV packages. The notice about a new version opens that page in the browser.
+- **Windows chat field**: the side chat has a message field at the bottom, like the website: click it or press T, type,
+  Enter sends. While it has the focus, letters and arrows no longer reach the player.
+
 ## 3.7.1 – 2026-12-21
 
 ### Fixed

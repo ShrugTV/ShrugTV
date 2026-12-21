@@ -7,6 +7,8 @@
  *    send field: keys_text_focus()), and 0 only over the picture or the bar.
  *  - The wheel over the video (no overlay, or the bar without "More") is the volume, one step per notch, through
  *    keys_mouse_hook before the key layer makes Up/Down of it. Over the chat beside the video it stays the chat's.
+ *  - The same hook gives the chat field of the side chat the first look at a click (chat_panel_mouse); while it
+ *    has the focus a motion over the picture does not open the bar.
  *  - The bar's volume control (pl_bar.c): a click or a drag on its slider sets the level directly, the round button
  *    mutes (OK on it, or a click), Up/Down on the focused button step.
  *  - Every change shows the volume sign: a pill at the top centre of the video with the speaker, a bar and the value,
@@ -120,9 +122,11 @@ static int mouse(const SDL_Event *e)
         pv.have_pos = 1;
     }
     if (!vol_ui() || !seen()) { pv.drag = 0; return 0; }
+    /* a click into the chat field or beside it while it has the focus */
+    if (!pv.drag && chat_panel_mouse(e)) return 1;
     /* desktop mouse mode: the pointer no longer steers the focus (which opened the bar), so a
      * motion over the picture shows the bar and keeps it up like a desktop player; the hover goes on in keys.c */
-    if (e->type == SDL_MOUSEMOTION && !pv.drag && keys_mouse_mode() && wheel_here()) {
+    if (e->type == SDL_MOUSEMOTION && !pv.drag && keys_mouse_mode() && wheel_here() && !chat_panel_field_focused()) {
         /* a card over the plain picture that holds the focus (the status card's pills, live or recording) keeps the
          * keys: the pointer hovers and clicks its pills instead of opening the bar, whose open state takes the pills'
          * hit rects away */

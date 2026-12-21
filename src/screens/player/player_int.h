@@ -252,6 +252,14 @@ void pl_lookup(void);                      /* avatar, login, follow state; strea
 void pl_info_lookup(void);                 /* stream info of an item without it (pl_lookup, or after the picture) */
 int  pl_merge_info(Item *cur, const Item *got);   /* fills what a link left out; 1 = changed (pure) */
 
+/* ---- the Windows app's chat field at the foot of the side chat (chatpanel.c / chatsend.c) ---- */
+int  chat_panel_field_key(const KeyEv *k);   /* focused: takes the key (1); else 0 */
+int  chat_panel_field_focus(int eat_ch);     /* T over the picture: 1 = focused; eat_ch = its character, not typed */
+int  chat_panel_field_focused(void);
+void chat_panel_field_blur(void);
+int  chat_panel_mouse(const SDL_Event *e);   /* the mouse hook's first look: a click into or beside the field */
+void chat_panel_text(const char *utf8);      /* chatpanel.c: the field or the send pill */
+
 /* ---- pl_chat.c: interim chat while chatpanel.h is the wave-0 shim ---- */
 int  pl_chat_interim(void);                /* 1 = the interim view stands in (no real chat panel) */
 void pl_chat_open(const Item *it);

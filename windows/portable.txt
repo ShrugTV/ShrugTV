@@ -1,0 +1,26 @@
+ShrugTV portable
+
+This file makes ShrugTV portable: sign-in, settings, log and caches stay in the
+folder "data" next to shrugtv.exe; nothing goes to %APPDATA% or %LOCALAPPDATA%.
+The folder must be writable (not "Program Files"). Delete this file and ShrugTV
+uses the data folder of the installed app instead.
+
+Update: unpack the new shrugtv-portable-<version>.zip over this folder; "data"
+stays. Download: https://github.com/ShrugTV/ShrugTV/releases/latest
+Runs next to an installed ShrugTV; each keeps its own sign-in and window.
+No start menu entry, no shrugtv:// links, no firewall rule for the phone
+companion (port 8765): Windows asks at the first start.
+
+---
+
+Diese Datei macht ShrugTV portabel: Anmeldung, Einstellungen, Log und Caches
+liegen im Ordner "data" neben shrugtv.exe, nichts in %APPDATA% oder
+%LOCALAPPDATA%. Der Ordner muss beschreibbar sein (nicht "Programme"). Ohne
+diese Datei nutzt ShrugTV den Datenordner der installierten App.
+
+Update: die neue shrugtv-portable-<version>.zip ueber diesen Ordner entpacken;
+"data" bleibt. Download: https://github.com/ShrugTV/ShrugTV/releases/latest
+Laeuft neben einem installierten ShrugTV, jedes mit eigener Anmeldung und
+eigenem Fenster. Kein Startmenue-Eintrag, keine shrugtv://-Links, keine
+Firewall-Regel fuer die Handy-Fernbedienung (Port 8765): Windows fragt beim
+ersten Start.

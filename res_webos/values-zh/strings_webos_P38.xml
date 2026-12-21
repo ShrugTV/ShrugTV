@@ -2,8 +2,6 @@
 <!-- webOS-only strings of P38 (edition extras): only the Windows update notice; the other P38
      strings fall back to English here. Translated by Claude, review (docs/arch/P38.md). -->
 <resources>
-    <string name="win_update_choco">新版本 %1$s – 使用 \'choco upgrade shrugtv\' 更新</string>
-    <string name="win_update_zip">新版本 %1$s – 将 shrugtv-portable-%1$s.zip（由 \'build.py win --zip\' 生成，位于 dist\\windows）解压覆盖到此文件夹（data 会保留）</string>
     <string name="win_ui_scale">界面大小</string>
     <string name="win_ui_scale_summary">按钮和卡片更小,每行更多。100 % = 电视大小。</string>
     <string name="win_ui_scale_tv">100 %(电视)</string>

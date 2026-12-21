@@ -12,8 +12,8 @@
  * greyed out (it depends on the switch, as on Android); the companion's button still asks.
  *
  * The notice, only on the home screen and never over the player or another dialog: the first time per version a
- * dialog (webOS: "Open Homebrew Channel" / "Later"; Windows: "update with choco upgrade shrugtv" as text, a portable
- * copy "get the new ZIP"; Android: the release page as text); for a version already offered
+ * dialog (webOS: "Open Homebrew Channel" / "Later"; Windows: the release page with "Open in browser" / "Later"
+ *; Android: the release page as text); for a version already offered
  * at most one toast a day. Not on home when the answer comes: asked again every 20 s while the app is in front. The
  * action "Check now" (settings) shows the dialog over the settings page for any newer version and otherwise the toast
  * "up to date" / "could not check".
@@ -53,7 +53,7 @@
 #include <string.h>
 
 #ifdef SHRUG_WINDOWS
-#include "winapp.h"
+#include <SDL2/SDL.h>
 #endif
 #if !defined(SHRUG_DESKTOP) && !defined(SHRUG_ANDROID)
 #include <glib.h>
@@ -173,8 +173,7 @@ static void open_hbchannel(void)
 #endif
 }
 
-/* webOS and the PC build (which stands in for the TV): the Homebrew Channel; Android: the release page; Windows: the
- * Chocolatey command (the app is installed as a Chocolatey package). */
+/* webOS and the PC build (which stands in for the TV): the Homebrew Channel; Android and Windows: the release page */
 static int hbchannel_ui(void)
 {
 #if defined(SHRUG_ANDROID) || defined(SHRUG_WINDOWS)
@@ -184,22 +183,21 @@ static int hbchannel_ui(void)
 #endif
 }
 
-/* The notice where no Homebrew Channel is: the release page (Android), the Chocolatey command (Windows) or, for a
- * portable copy, the new ZIP to unpack over its folder, named with where it comes from: there is no download, only
- * build.py win --zip writes it to dist\windows. */
+/* The notice where no Homebrew Channel is: the release page. On Windows it carries the installer and the portable ZIP
+ *. */
 static void update_text(char *text, size_t n)
 {
-#ifdef SHRUG_WINDOWS
-    TRF(text, n, winapp_portable_dir() ? S_win_update_zip : S_win_update_choco, TA_S(up.latest));
-#else
     TRF(text, n, S_update_available, TA_S(up.latest), TA_S(UPDATE_RELEASES));
-#endif
 }
 
 static void dialog_done(int choice, const char *text, void *ud)
 {
     (void)text; (void)ud;
-    if (choice == 1 && hbchannel_ui()) open_hbchannel();
+    if (choice != 1) return;
+#ifdef SHRUG_WINDOWS
+    if (SDL_OpenURL(UPDATE_RELEASES "/latest")) LOGW(TAG, "No browser for the release page: %s", SDL_GetError());
+#endif
+    if (hbchannel_ui()) open_hbchannel();
 }
 
 static void show_dialog(void)
@@ -212,7 +210,11 @@ static void show_dialog(void)
         dialog_confirm(title, text, tr(S_webos_update_open), tr(S_update_later), 0, dialog_done, NULL);
     } else {
         update_text(text, sizeof text);
+#ifdef SHRUG_WINDOWS
+        dialog_confirm(title, text, tr(S_login_open_browser), tr(S_update_later), 0, dialog_done, NULL);
+#else
         dialog_info(title, text, NULL, NULL);
+#endif
     }
 }
 

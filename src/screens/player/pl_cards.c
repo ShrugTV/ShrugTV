@@ -420,7 +420,7 @@ static void pill_row(const ButtonSpec *b, int n, float x, float y, float h, int 
 {
     /* with the bar or a menu open the keys are theirs: no pill is focused; so with a live card above, which takes the
      * keys first (ns_keys) */
-    int keys = pl.ov == OV_NONE && ns_keys(scope);
+    int keys = pl.ov == OV_NONE && !chat_panel_field_focused() && ns_keys(scope);   /* the chat field types (#657) */
     for (int i = 0; i < n; i++) {
         FocusId id = fid(scope, 0, i);
         int foc = keys && sel == i;
@@ -659,7 +659,8 @@ static void centre_column(Rectf va, Uint32 now)
     /* pill_row spaces by 8 dp; the card's pills stand 12 dp apart */
     float x = cx - bw / 2;
     /* a raid card has the keys first, a live card before it (ns_keys): only one pill on screen is white */
-    int keys = pl.ov == OV_NONE && !(pl.raid_until && pl.raid_target_id[0]) && ns_keys(&card_sel);
+    int keys = pl.ov == OV_NONE && !chat_panel_field_focused() && !(pl.raid_until && pl.raid_target_id[0]) &&
+               ns_keys(&card_sel);
     for (int i = 0; i < np; i++) {
         FocusId id = fid(&card_sel, 0, i);
         int foc = keys && card_sel == i;

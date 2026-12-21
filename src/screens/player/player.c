@@ -731,6 +731,7 @@ static void pl_pause_scr(Screen *s)
      * for its next retry) is stopped and made again when the page closes: retrying below a page only woke the loop and
      * drew frames nobody sees (P21 hero.td "until idle" on 2026-12-07). */
     pl.covered = 1;
+    chat_panel_field_blur();
     int want_mini = pl.channel_mini_want;
     pl.channel_mini_want = 0;
     int st = media_state();
@@ -856,6 +857,8 @@ static int pl_key(Screen *s, const KeyEv *k)
         return 1;
     }
     if (pl.status == PS_PAUSED) pl.rest_wall = wall_ms();   /* every key restarts the rest timer */
+    /* the Windows app's chat field while it has the focus: every key is its */
+    if (chat_panel_field_key(k)) { app_dirty(); return 1; }
     /* repeat filter (2.1): no repeated zapping */
     if (k->act == KA_REPEAT && (k->code == K_LEFT || k->code == K_RIGHT) && pl.builtin == 1 && pl.ov == OV_NONE)
         return 1;
@@ -894,10 +897,19 @@ static int pl_key(Screen *s, const KeyEv *k)
     case K_RIGHT: if (pl.builtin == 1) pl_zap(1); else if (pl.builtin == 2) seek_step(1); break;
     case K_CH_UP: case K_NEXT: if (k->act == KA_DOWN && pl.builtin == 1) pl_zap(1); break;
     case K_CH_DOWN: case K_PREV: if (k->act == KA_DOWN && pl.builtin == 1) pl_zap(-1); break;
+    /* T over the bare picture focuses the Windows app's chat field (Enter is OK: the bar) */
+    case K_CHAR: if (k->act == KA_DOWN && (k->ch == 't' || k->ch == 'T')) chat_panel_field_focus(k->ch); break;
     default: break;
     }
     app_dirty();
     return 1;
+}
+
+/* text of the PC keyboard and the phone: the chat field or the send pill */
+static void pl_text(Screen *s, const char *utf8)
+{
+    (void)s;
+    chat_panel_text(utf8);
 }
 
 static void close_now(void *ud)
@@ -1197,7 +1209,7 @@ static void pl_event(Screen *s, int ev, int a, void *data)
 
 const ScreenDef player_def = {
     "player", 1, SCR_OPAQUE | SCR_VIDEO | SCR_TICK_BELOW, TRANS_NONE, TRANS_NONE,
-    pl_enter, pl_leave_scr, pl_pause_scr, pl_resume_scr, pl_key, NULL, pl_tick, pl_draw, pl_event, NULL
+    pl_enter, pl_leave_scr, pl_pause_scr, pl_resume_scr, pl_key, pl_text, pl_tick, pl_draw, pl_event, NULL
 };
 REGISTER_SCREEN(player_def);
 

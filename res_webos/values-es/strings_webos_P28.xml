@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of P28 (the chat). -->
+<resources>
+    <!-- the Windows app's chat field under the side chat (chatsend.c): its placeholder
+         with the channel name, and the greyed field while signed out -->
+    <string name="webos_chat_field_hint">Mensaje a %1$s</string>
+    <string name="webos_chat_field_signed_out">Inicia sesión para chatear</string>
+</resources>

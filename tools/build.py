@@ -16,7 +16,7 @@ r"""Builds the native (C) ShrugTV for LG webOS and packs it as an .ipk, on Windo
                                            a plain pc/win build goes into <out>.new and replaces <out> when complete;
                                            a running <out>/shrugtv.exe or an open file in <out> leaves the build in
                                            <out>.new, said on stderr. Any abort ends in "build failed: <reason>", exit 1)
-  python tools/build.py win [--no-run|--pack|--zip]  the Windows app: the PC build with a picture,
+  python tools/build.py win [--no-run|--pack|--zip|--setup]  the Windows app: the PC build with a picture,
                                            media_windows.c over libmpv, into build/win/ (-O2, SHRUG_WINDOWS, no dev_*.c
                                            galleries, version and build ID compiled in, THIRD-PARTY.txt beside the exe);
                                            stops without the client ID (--no-client-id goes on, but never with --pack)
@@ -24,7 +24,10 @@ r"""Builds the native (C) ShrugTV for LG webOS and packs it as an .ipk, on Windo
                                            dist/windows/shrugtv.<version>.nupkg and the debug symbols
                                            dist/symbols/shrugtv-<version>-<build>-win.pdb. --zip: the portable copy
                                            dist/windows/shrugtv-portable-<version>.zip (build/win/ without .pdb, with
-                                           windows/portable.txt), never started; with --pack both
+                                           windows/portable.txt), never started; with --pack both.
+                                           --setup: the installer dist/windows/shrugtv-setup-<version>.exe
+                                           (windows/setup.iss, needs Inno Setup 7); the
+                                           options can be combined, the app is built once
   python tools/build.py pc|test --pkg P20  isolated build of one package (docs/arch/ARCHITECTURE.md 6, 8): the HEAD
                                            snapshot (build/snap/<commit>/) plus only P20's working-tree files in
                                            build/pc-P20/tree/, output, Zig cache and the compiled objects (obj/,
@@ -962,6 +965,9 @@ def compile_objects(ctx, files):
             '-Werror=format', '-DSHRUG_DESKTOP', '-DSHRUG_CLIENT_ID="%s"' % cid] + \
         (['-DSHRUG_WINDOWS', '-DSHRUG_VERSION="%s"' % app_version(ctx.tree)] if ctx.windows else []) + \
         pc_flags() + include_flags(ctx)
+    if ctx.windows:
+        # __FILE__ would put this computer's folder and user name into the released exe (publish.py check_windows found it)
+        base += ['-ffile-prefix-map=%s=.' % d for r in sorted({ctx.tree, ROOT}) for d in (r, r.replace('\\', '/'))]
     # The build ID changes with every build that has open edits: only crash.c gets it, so the other objects stay cached
     per_file = {'crash.c': ['-DSHRUG_BUILD_ID="%s"' % ctx.bid]} if ctx.windows else {}
     h = hashlib.sha1('\0'.join(base).encode('utf-8'))
@@ -1036,6 +1042,8 @@ def pack_windows(ctx):
     of its shrugtv.exe as dist/symbols/shrugtv-<version>-<build>-win.pdb (the next build overwrites build/win/)."""
     if not client_id():
         sys.exit('no package without TWITCH_CLIENT_ID: the app would sign every user out at the first token refresh')
+    if not os.path.isdir(os.path.join(ctx.tree, 'windows', 'choco')):
+        sys.exit('no Chocolatey package in this edition (no windows/choco folder): use --setup or --zip')
     ver = app_version(ctx.tree)
     archive_pdb(ctx, ver)
     stage, dist = os.path.join(ROOT, 'build', 'win-pkg'), os.path.join(ROOT, 'dist', 'windows')
@@ -1066,6 +1074,18 @@ def zip_windows(ctx):
     os.makedirs(dist, exist_ok=True)
     out = os.path.join(dist, 'shrugtv-portable-%s.zip' % ver)
     tmp = out + '.tmp'
+    files = windows_files(ctx)
+    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for path, arc in files:
+            z.write(path, arc)
+        z.write(os.path.join(ctx.tree, 'windows', 'portable.txt'), 'portable.txt')
+    os.replace(tmp, out)
+    print('zipped', os.path.relpath(out, ROOT), '(%.1f MB, %d files)' % (os.path.getsize(out) / 1e6, len(files) + 1))
+
+
+def windows_files(ctx):
+    """What the ZIP and the installer ship: [(path, name in the package)] of build/win/ without the debug symbols and the
+    generated sources, and without a portable.txt or data folder someone put there."""
     files = []
     for top, dirs, names in os.walk(ctx.out):
         rel_top = os.path.relpath(top, ctx.out)
@@ -1076,12 +1096,46 @@ def zip_windows(ctx):
             files.append((os.path.join(top, n), os.path.normpath(os.path.join(rel_top, n)).replace(os.sep, '/')))
     if not any(a == 'shrugtv.exe' for _, a in files):
         sys.exit('%s has no shrugtv.exe' % shown(ctx.out, ROOT))
-    with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for path, arc in files:
-            z.write(path, arc)
-        z.write(os.path.join(ctx.tree, 'windows', 'portable.txt'), 'portable.txt')
-    os.replace(tmp, out)
-    print('zipped', os.path.relpath(out, ROOT), '(%.1f MB, %d files)' % (os.path.getsize(out) / 1e6, len(files) + 1))
+    return files
+
+
+def find_iscc():
+    """The compiler of Inno Setup 7 (https://jrsoftware.org): SHRUG_ISCC, innosetup/ in the SDK folder, or an installed one."""
+    for p in (os.environ.get('SHRUG_ISCC', ''), os.path.join(os.path.dirname(DESKTOP), 'innosetup', 'ISCC.exe'),
+              os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs', 'Inno Setup 7', 'ISCC.exe'),
+              os.path.join(os.environ.get('ProgramFiles', ''), 'Inno Setup 7', 'ISCC.exe'),
+              os.path.join(os.environ.get('ProgramFiles(x86)', ''), 'Inno Setup 7', 'ISCC.exe')):
+        if p and os.path.exists(p):
+            return p
+    sys.exit('ISCC.exe not found: install Inno Setup 7 (https://jrsoftware.org) or name its ISCC.exe in SHRUG_ISCC')
+
+
+def setup_windows(ctx):
+    """dist/windows/shrugtv-setup-<version>.exe: the files of the ZIP without portable.txt, so sign-in
+    and settings are in the user's profile, as an installer for the current user (windows/setup.iss)."""
+    if not client_id():
+        sys.exit('no installer without TWITCH_CLIENT_ID: the app would sign every user out at the first token refresh')
+    iscc = find_iscc()
+    ver = app_version(ctx.tree)
+    stage, dist = os.path.join(ROOT, 'build', 'win-setup'), os.path.join(ROOT, 'dist', 'windows')
+    shutil.rmtree(stage, ignore_errors=True)
+    for path, arc in windows_files(ctx):
+        dest = os.path.join(stage, arc)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copyfile(path, dest)
+    os.makedirs(dist, exist_ok=True)
+    out = os.path.join(dist, 'shrugtv-setup-%s.exe' % ver)
+    if os.path.exists(out):
+        os.remove(out)
+    nums = '.'.join((re.findall(r'\d+', ver) + ['0'] * 4)[:4])
+    r = subprocess.run([iscc, '/Q', '/DVersion=' + ver, '/DNums=' + nums, '/DSrc=' + stage, '/DOut=' + dist,
+                        '/DIcon=' + os.path.join(ctx.tree, 'windows', 'shrugtv.ico'),
+                        os.path.join(ctx.tree, 'windows', 'setup.iss')],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if r.returncode or not os.path.exists(out):
+        sys.exit('ISCC: %s%s' % (r.stdout, r.stderr))
+    shutil.rmtree(stage, ignore_errors=True)
+    print('installer', os.path.relpath(out, ROOT), '(%.1f MB)' % (os.path.getsize(out) / 1e6))
 
 
 def archive_pdb(ctx, ver):
@@ -1114,6 +1168,7 @@ def check_third_party(ctx):
     if missing:
         sys.exit('windows/THIRD-PARTY.txt does not name %s: add licence and source of each' % ', '.join(missing))
     shutil.copyfile(src, os.path.join(ctx.out, 'THIRD-PARTY.txt'))
+    shutil.copytree(os.path.join(ctx.tree, 'windows', 'licenses'), os.path.join(ctx.out, 'licenses'))
 
 
 def find_mpv():
@@ -2041,22 +2096,27 @@ def main(argv):
         if pkg:
             sys.exit('the Windows app is built from the whole tree (no --pkg)')
         if not os.path.isdir(os.path.join(ROOT, 'windows')):
-            sys.exit('the Windows app is a prototype and not part of this edition (no windows/ folder)')
+            sys.exit('no windows/ folder: this tree cannot build the Windows app')
         pack = '--pack' in sys.argv
         zipped = '--zip' in sys.argv
+        setup = '--setup' in sys.argv
         no_id = bool(opts.get('--no-client-id'))
-        if not client_id() and (pack or zipped or not no_id):
+        if not client_id() and (pack or zipped or setup or not no_id):
             # like the TV build: without the ID the app cannot refresh its token
             sys.exit('TWITCH_CLIENT_ID not found (tools/private.py or the environment); build with --no-client-id '
-                     'to go on without it (not with --pack or --zip)')
+                     'to go on without it (not with --pack, --zip or --setup)')
+        if setup:
+            find_iscc()                      # before the build, not after it
         ctx = Ctx('pc', out=os.path.join(ROOT, 'build', 'win'))
         ctx.windows = True
         ctx.bid = build_id(None, no_id and not client_id())
-        build_pc(ctx, run=not opts.get('--no-run') and not pack and not zipped)
+        build_pc(ctx, run=not opts.get('--no-run') and not (pack or zipped or setup))
         if pack:
             pack_windows(ctx)
         if zipped:
             zip_windows(ctx)
+        if setup:
+            setup_windows(ctx)
         return
     if pkg:
         # "pc --no-run" and "test" of a package record a pass; --skip-passed (the pre-commit hook) skips one whose

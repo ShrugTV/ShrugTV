@@ -16,7 +16,8 @@
  *    (spring 400); the picture glides by the player's own spring (player_set_chat_area via chat_panel_rect).
  *  - Redraw: new lines at most every 250 ms; the line animation (fade / slide / slow) draws vsync frames only while it
  *    runs; idle = 0 frames. Burn-in drift moves the panel by whole px only when the rounded offset changes.
- *  - "Adjust chat" (chatadjust.c) and "Send message" (chatsend.c) are drawn and keyed through here.
+ *  - "Adjust chat" (chatadjust.c) and "Send message" (chatsend.c) are drawn and keyed through here; so is the Windows
+ *    app's chat field at the foot of the side chat (chatsend.c): the list ends above it.
  */
 #ifndef CHATPANEL_DECLS
 #define CHATPANEL_DECLS
@@ -31,6 +32,9 @@ void cp_adjust_closed(void);              /* Back from Adjust: restart when the 
 void cp_add_system_line(int sys, const char *text);
 const Item *cp_item(void);
 int  cp_is_live(void);
+/* the Windows app's chat field (chatsend.c): none, live and signed in, greyed (signed out) */
+enum { CF_NONE, CF_ACTIVE, CF_SIGNED_OUT };
+int  cp_field_mode(void);
 
 /* Requested as chatpanel.h appends (docs/arch/cr_P28.md 1, 2); defined here meanwhile */
 void chat_panel_text(const char *utf8);
@@ -52,6 +56,7 @@ int  chat_panel_lines(ChatMsg *out, int max, unsigned *version);
 #include "events.h"
 #include "gfx.h"
 #include "img.h"
+#include "keys.h"
 #include "log.h"
 #include "media.h"
 #include "player.h"
@@ -91,6 +96,16 @@ int  cs_key(const KeyEv *k);
 int  cs_tick(Uint32 now);
 void cs_draw(void);
 void cs_text(const char *utf8);
+int  cf_focused(void);
+void cf_blur(void);
+int  cf_focus(int eat_ch);
+void cf_reset(void);
+void cf_text(const char *utf8);
+int  cf_key(const KeyEv *k);
+int  cf_mouse(const SDL_Event *e);
+float cf_height(void);
+void cf_draw(Rectf area, int mode, const char *channel);
+int  cf_text_len(void);
 
 #define PAD_H 8.0f
 #define PAD_V 24.0f
@@ -476,6 +491,7 @@ void chat_panel_open(const Item *it)
         learn_user_id(it);
         return;
     }
+    cf_reset();                                /* another channel: the field starts empty */
     ensure_listeners();
     if (!P.lines_ok) P.lines_ok = chatlines_init(&P.lines, 0) == 0;
     if (P.filter_loaded) chatfilter_free(&P.filter);
@@ -500,6 +516,7 @@ void chat_panel_close(void)
     if (!P.open) return;
     if (ca_is_open()) ca_close();
     if (cs_is_open()) cs_close();
+    cf_reset();
     stop_all();
     P.open = 0;
     P.kind = K_NONE_ITEM;
@@ -512,6 +529,7 @@ void chat_panel_set_visible(int on)
     on = on != 0;
     if (on == P.visible) return;
     P.visible = on;
+    if (!on) cf_blur();
     spring_to(&P.shown, on ? 1.0f : 0.0f, 400);
     if (on) {
         /* rows laid out while hidden stay; the newest are shown without an add animation */
@@ -553,6 +571,7 @@ void chat_panel_open_send(void)
 {
     if (!P.open) return;
     if (ca_is_open()) ca_close();
+    cf_blur();
     cs_open(P.it.name[0] ? P.it.name : P.it.login, P.it.user_id, P.kind == K_LIVE);
     app_dirty();
 }
@@ -579,8 +598,30 @@ int chat_panel_key(const KeyEv *k)
 
 void chat_panel_text(const char *utf8)
 {
-    if (cs_is_open()) cs_text(utf8);
+    if (cf_focused()) cf_text(utf8);
+    else if (cs_is_open()) cs_text(utf8);
 }
+
+/* ---- the Windows app's chat field (player_int.h) ---- */
+
+int cp_field_mode(void)
+{
+#ifdef SHRUG_DESKTOP
+    if (keys_profile() != KP_KEYBOARD || !P.open || P.kind != K_LIVE || !P.visible || !join_wanted() ||
+        layout() != CHAT_LAYOUT_SIDE_BY_SIDE)
+        return CF_NONE;
+    const Account *a = acc_get();
+    return a && a->signed_in && a->user_id[0] ? CF_ACTIVE : CF_SIGNED_OUT;
+#else
+    return CF_NONE;
+#endif
+}
+
+int  chat_panel_field_key(const KeyEv *k) { return cf_key(k); }
+int  chat_panel_field_focus(int eat_ch) { return cf_focus(eat_ch); }
+int  chat_panel_field_focused(void) { return cf_focused(); }
+void chat_panel_field_blur(void) { cf_blur(); }
+int  chat_panel_mouse(const SDL_Event *e) { return cf_mouse(e); }
 
 int chat_panel_lines(ChatMsg *out, int max, unsigned *version)
 {
@@ -772,6 +813,7 @@ int chat_panel_tick(Uint32 now)
     }
     if (ca_is_open() && ca_tick(now)) redraw = 1;
     if (cs_is_open() && cs_tick(now)) redraw = 1;
+    if (cf_focused() && cp_field_mode() != CF_ACTIVE) cf_blur();   /* signed out, layout changed */
     return redraw;
 }
 
@@ -845,7 +887,9 @@ void chat_panel_draw(void)
             TextMetrics tm = text_draw(status, &ts, &b, pr.x + PAD_H + 20, top, glass(0.7f));
             top += tm.h + 12;
         }
-        Rectf list = rectf(pr.x + PAD_H, top, pr.w - 2 * PAD_H, pr.y + pr.h - PAD_BOTTOM - top);
+        int fm = cp_field_mode();
+        float foot = fm != CF_NONE ? cf_height() : PAD_BOTTOM;
+        Rectf list = rectf(pr.x + PAD_H, top, pr.w - 2 * PAD_H, pr.y + pr.h - foot - top);
         if (P.lines_ok && P.lines.n && list.h > 0) {
             Uint32 now = app_now();
             gfx_push_clip(list);
@@ -866,6 +910,7 @@ void chat_panel_draw(void)
             gfx_pop_clip();
         }
         gfx_tag(NULL);
+        cf_draw(rectf(list.x, list.y + list.h, list.w, foot), fm, P.it.name[0] ? P.it.name : P.it.login);
         gfx_pop_alpha();
     }
     if (ca_is_open()) ca_draw();
@@ -892,8 +937,10 @@ static void flood_cb(void *ud)
     flood_left--;
 }
 
-/* "chat_panel adjust | send | type <text> | sys <text> | vod <ms> | flood <n> <ms> | report"
- * report: metrics chat_lines, chat_visible, chat_rect_w, chat_rect_x, chat_delay_ms, chat_layout, chat_measure_drift */
+/* "chat_panel adjust | send | field | type <text> | sys <text> | vod <ms> | flood <n> <ms> | report"
+ * field: focuses the Windows app's chat field
+ * report: metrics chat_lines, chat_visible, chat_rect_w, chat_rect_x, chat_delay_ms, chat_layout, chat_measure_drift,
+ *         chat_field_mode (0 none, 1 live, 2 greyed), chat_field_focused, chat_field_len */
 REGISTER_TD("chat_panel", td_chat_panel);
 int td_chat_panel(const char *td_args_)
 {
@@ -902,6 +949,7 @@ int td_chat_panel(const char *td_args_)
     if (n < 1) return 1;
     if (!strcmp(argv[0], "adjust")) { chat_panel_open_adjust(); return 0; }
     if (!strcmp(argv[0], "send")) { chat_panel_open_send(); return 0; }
+    if (!strcmp(argv[0], "field")) { cf_focus(0); return 0; }
     if (!strcmp(argv[0], "type") && n > 1) { chat_panel_text(argv[1]); return 0; }
     if (!strcmp(argv[0], "sys") && n > 1) { cp_add_system_line(CV_SYS_SEND_FAILED, argv[1]); return 0; }
     if (!strcmp(argv[0], "vod") && n > 1) { chat_panel_vod_position(atol(argv[1])); return 0; }
@@ -923,6 +971,9 @@ int td_chat_panel(const char *td_args_)
         td_metric("chat_delay_ms", P.joined ? (double)chatdelay_current_ms(&P.delay) : -1);
         td_metric("chat_adjust_open", ca_is_open());
         td_metric("chat_send_open", cs_is_open());
+        td_metric("chat_field_mode", cp_field_mode());
+        td_metric("chat_field_focused", cf_focused());
+        td_metric("chat_field_len", cf_text_len());
         td_metric("chat_measure_drift", cv_measure_drift());
         return 0;
     }

@@ -5,8 +5,6 @@
     <string name="webos_update_open">Homebrew Channel öffnen</string>
     <string name="webos_update_toast">Version %1$s ist da – aktualisiere sie im Homebrew Channel</string>
     <string name="webos_update_no_hbchannel">Der Homebrew Channel ließ sich nicht öffnen. Öffne ihn über die App-Liste.</string>
-    <string name="win_update_choco">Neue Version %1$s – Update per \'choco upgrade shrugtv\'</string>
-    <string name="win_update_zip">Neue Version %1$s – shrugtv-portable-%1$s.zip (gebaut mit \'build.py win --zip\', dist\\windows) über diesen Ordner entpacken, data bleibt</string>
     <string name="win_ui_scale">Oberflächengröße</string>
     <string name="win_ui_scale_summary">Kleinere Knöpfe und Karten, mehr pro Reihe. 100 % = wie am Fernseher.</string>
     <string name="win_ui_scale_tv">100 % (Fernseher)</string>

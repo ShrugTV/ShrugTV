@@ -1,19 +1,20 @@
 <p align="center"><img src="docs/marke/playstore/feature_graphic_1024x500.png" alt="ShrugTV" width="70%"></p>
 
 <p align="center">
-  <b>Twitch on your TV, made for the remote: for LG webOS and for Android TV, Google TV and Fire TV.</b><br>
+  <b>Twitch on your TV, made for the remote: for LG webOS, for Android TV, Google TV and Fire TV, and as a Windows app.</b><br>
   Live streams, VODs, clips, chat and your followed channels, with settings you can see changing while you tune them.
 </p>
 
 <p align="center">
   <img alt="LG webOS" src="https://img.shields.io/badge/LG-webOS-A50034">
   <img alt="Android TV, Google TV, Fire TV" src="https://img.shields.io/badge/Android%20TV%20%C2%B7%20Google%20TV%20%C2%B7%20Fire%20TV-Android%208%2B-3DDC84">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%C2%B7%2011-0078D4">
   <img alt="Licence GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue">
   <img alt="12 languages" src="https://img.shields.io/badge/languages-12-8A5CF6">
   <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-brightgreen">
 </p>
 
-<p align="center"><b><a href="#lg-webos">Install on LG webOS</a> · <a href="#android-tv-google-tv-fire-tv">Install on Android TV, Google TV, Fire TV</a></b></p>
+<p align="center"><b><a href="#lg-webos">Install on LG webOS</a> · <a href="#android-tv-google-tv-fire-tv">Install on Android TV, Google TV, Fire TV</a> · <a href="#windows">Install on Windows</a></b></p>
 
 <p align="center"><img src="docs/screenshots/home-screen.jpg" alt="Home screen with hero preview, followed channels and sidebar" width="85%"></p>
 
@@ -27,27 +28,23 @@
 
 ---
 
-> **Version 3 is a rewrite in C** (SDL2): one code base for LG webOS, Android TV and Fire TV. Versions up to 2.5.1 are the
+> **Version 3 is a rewrite in C** (SDL2): one code base for LG webOS, Android TV, Fire TV and Windows. Versions up to 2.5.1 are the
 > Kotlin app. The screenshots are from version 2; since 3.6 buttons rest as dark glass and turn into a white pill when focused.
 
 ## Platforms
 
-Both packages are built from the same source and have the same pages, settings and features.
+All packages are built from the same source and have the same pages, settings and features.
 
-| | LG webOS | Android TV, Google TV, Fire TV |
-|---|---|---|
-| **Package** | `com.shrug.shrugtv.webos_<version>_arm.ipk` | `shrugtv-<version>.apk` |
-| **System** | webOS 5 or newer | Android 8 or newer |
-| **Remote** | arrows and colour keys, or the Magic Remote's pointer and wheel | arrows, Play/Pause |
-| **Video** | the TV's own player | ExoPlayer |
-| **New versions** | the app tells you; update in the Homebrew Channel | the app tells you; download from the release page |
-| **In use on** | OLED C3 (webOS 23), every day | Fire TV Stick |
+| | LG webOS | Android TV, Google TV, Fire TV | Windows |
+|---|---|---|---|
+| **Package** | `com.shrug.shrugtv.webos_<version>_arm.ipk` | `shrugtv-<version>.apk` | `shrugtv-setup-<version>.exe` or `shrugtv-portable-<version>.zip` |
+| **System** | webOS 5 or newer | Android 8 or newer | Windows 10 or 11, 64-bit |
+| **Remote** | arrows and colour keys, or the Magic Remote's pointer and wheel | arrows, Play/Pause, colour keys where the remote has them | mouse and keyboard |
+| **Video** | the TV's own player | ExoPlayer | mpv |
+| **New versions** | the app tells you; update in the Homebrew Channel | the app tells you; download from the release page | the app tells you and opens the release page |
+| **In use on** | OLED C3 (webOS 23), every day | Fire TV Stick | Windows 11 |
 
 Other models should work but have not been tried: reports are welcome.
-
-**Windows:** the same source also builds a Windows program with picture and sound (libmpv), mouse and keyboard, its own title
-bar and an *Interface size* setting; `python tools/build.py win --zip` makes a portable ZIP that keeps its data next to
-`shrugtv.exe`. It is not offered as a download yet (see [Build](#build)).
 
 ## Why ShrugTV
 
@@ -154,15 +151,16 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | **▲** | Channel switcher; ▲ ▼ again switch the list |
 | **Channel ± / ⏮ ⏭** | Switch channel as well |
 | **⏩** | Jumps back to live |
-| **Colour keys** (LG) | Yellow: search, blue: settings, red: favourite on or off. In the player blue shows or hides the chat, yellow plays sound only, green goes into the mini player. In the mini player red closes it, green and P± bring it back |
+| **Colour keys** | Yellow: search, blue: settings, red: favourite on or off. In the player blue shows or hides the chat, yellow plays sound only, green goes into the mini player. In the mini player red closes it, green and P± bring it back |
 | **Magic Remote** (LG) | The pointer moves the focus, pressing the wheel is OK, turning it is ▲ ▼ |
 
 Keys can differ slightly between remotes; every setting page has a short guide with the keys that matter there.
-Android TV and Fire TV do not pass colour keys to apps, so there the mini player uses Play/Pause and Back.
+Android TV remotes with colour keys can use them the same way; without them the mini player uses Play/Pause and Back.
+On Windows the arrow keys, Enter and Esc do what ▲ ▼ ◀ ▶, OK and Back do on a remote, and everything can be clicked.
 
 ## Install
 
-Both packages are on the [release page](https://github.com/ShrugTV/ShrugTV/releases/latest), with their checksums in
+All packages are on the [release page](https://github.com/ShrugTV/ShrugTV/releases/latest), with their checksums in
 `SHA256SUMS`. To build your own see [Build](#build).
 
 ### LG webOS
@@ -203,10 +201,29 @@ Or open `https://github.com/ShrugTV/ShrugTV/releases/latest/download/shrugtv.apk
 Version 3 is an **update** of 2.x: sign-in, settings, favourites, watched recordings, statistics and paired phones stay.
 There is no way back to 2.x without uninstalling. The APK holds 32-bit code (`armeabi-v7a`, `x86`).
 
+### Windows
+
+Windows 10 or 11, 64-bit. Two ways, both from the [release page](https://github.com/ShrugTV/ShrugTV/releases/latest):
+
+- **Installer** `shrugtv-setup-<version>.exe`: installs for your user account without admin rights, with a start menu entry
+  and an entry in *Installed apps* to remove it. **To update, run the newer installer**; sign-in and settings stay.
+- **Portable** `shrugtv-portable-<version>.zip`: unpack it into a folder you may write to and start `shrugtv.exe`. Sign-in
+  and settings are in the folder `data` next to it. To update, unpack the newer ZIP over the folder.
+
+The files are **not signed** with a paid certificate, so Windows may show *"Windows protected your PC"* at the first
+start: *More info*, then *Run anyway*. To check a download first, compare its SHA-256 with `SHA256SUMS` on the release page:
+
+```
+Get-FileHash .\shrugtv-setup-<version>.exe
+```
+
+Windows asks about the firewall when the app first starts; allow private networks if you want to use the
+[phone companion](#phone-companion).
+
 ### Sign in
 
 **Sign in** with *Login (Code)*: the TV shows a code and a QR code, you approve on your phone at `twitch.tv/activate`.
-Your password is never typed on the TV.
+Your password is never typed on the TV. On Windows a button opens the page in your browser.
 
 ## Settings with a live preview
 
@@ -263,6 +280,8 @@ The tools are Python 3 without extra packages and run on **Windows**; they call 
 | `.` | `arm-webos-linux-gnueabi_sdk-buildroot` of [openlgtv/buildroot-nc4](https://github.com/openlgtv/buildroot-nc4) | LG webOS, curl headers |
 | `ffmpeg` | FFmpeg 6.1.2 source (only the headers are used) | LG webOS |
 | `desktop` | SDL2 2.32.10, SDL2_ttf 2.24.0, SDL2_image 2.8.12, MinGW development packages | tests and the Windows program |
+| `desktop\mpv`, `desktop\curl` | `libmpv-2.dll`; `libcurl-4.dll` with the DLLs it needs ([windows/THIRD-PARTY.txt](windows/THIRD-PARTY.txt) names every file and its source) | the Windows app |
+| `innosetup` | [Inno Setup](https://jrsoftware.org) 7 | the Windows installer |
 | `android` | the sources of the same three, curl 8.17.0, Mbed TLS 3.6.5 | Android |
 
 Android also needs the Android SDK with build tools, a platform (API 34 to 36), NDK r30, and a JDK (Android Studio's is found by itself).
@@ -271,7 +290,8 @@ ExoPlayer's libraries are fetched on the first build and checked against their S
 ```
 python tools/build.py test             # unit tests
 python tools/build.py pc               # the app as a Windows program, without a picture
-python tools/build.py win --zip        # the Windows app with picture: dist/windows/*.zip (needs libmpv-2.dll in desktop\mpv or SHRUG_MPV)
+python tools/build.py win              # the Windows app with picture, started from build/win
+python tools/build.py win --zip --setup    # portable ZIP and installer: dist/windows
 python tools/build.py                  # LG webOS: dist/*.ipk
 python tools/build_android.py --no-probe   # Android TV and Fire TV: dist/android/*.apk
 ```
@@ -290,7 +310,8 @@ signed with the same key: your own build does not install over a release, uninst
 |---|---|
 | `src/app`, `src/ui`, `src/gfx`, `src/screens` | the loop, the widgets, the drawing on SDL2 and the pages |
 | `src/twitch`, `src/chat`, `src/play` | the Twitch requests, chat with emotes, starting and preparing streams |
-| `src/sys` | what differs per platform: `media_webos.c` (the TV's own media service), `media_android.c` with `android/java` (ExoPlayer), `media_desktop.c` |
+| `src/sys` | what differs per platform: `media_webos.c` (the TV's own media service), `media_android.c` with `android/java` (ExoPlayer), `media_windows.c` (mpv), `media_desktop.c` (no picture) |
+| `windows` | installer script, icon and third-party licences of the Windows app |
 | `res_webos`, `tools/android_ref` | texts in twelve languages, the settings tree and the icons; `tools/gen_*.py` turns them into C at build time |
 | `tests` | unit tests, one program per `test_*.c` |
 
@@ -299,7 +320,7 @@ signed with the same key: your own build does not install over a release, uninst
 **Does it need a Twitch account?** To watch, no: Browse, the categories and the streams work without one. To see your
 followed channels, follow and read the live chat, yes. Sign-in uses Twitch's device-code flow.
 
-**Which devices work?** LG TVs with webOS 5 or newer, and Android TV, Google TV and Fire TV with Android 8 or newer; see [Platforms](#platforms).
+**Which devices work?** LG TVs with webOS 5 or newer, and Android TV, Google TV and Fire TV with Android 8 or newer, and PCs with Windows 10 or 11; see [Platforms](#platforms).
 
 **Is it in the LG Content Store, on Google Play or in the Amazon Appstore?** No. You install the package yourself, see [Install](#install).
 
@@ -332,5 +353,5 @@ Issues and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Co
 
 [GNU General Public License v3.0](LICENSE): you may use, change and pass on ShrugTV, and whoever passes on a changed
 version has to publish its source under the same licence. Versions up to 2.4.0 were released under the Apache License 2.0.
-Third-party components and their licences: [NOTICE](NOTICE), `docs/lizenzen/` and the app
+Third-party components and their licences: [NOTICE](NOTICE), `docs/lizenzen/`, `windows/THIRD-PARTY.txt` and the app
 (Settings → Licences).

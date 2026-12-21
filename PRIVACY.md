@@ -16,6 +16,9 @@ On LG the app also keeps a copy of this data (including the sign-in and the Home
 `/media/developer/shrugtv-data`, so that uninstalling by mistake loses nothing: a new install takes it back at its first
 start. The copy stays on the TV after an uninstall; to remove everything, delete that folder as well.
 
+On Windows the data is in `%APPDATA%\ShrugTV\ShrugTV`, downloaded pictures in `%LOCALAPPDATA%\ShrugTV\cache`; the uninstaller
+asks whether to delete both. The portable copy keeps everything in the folder `data` next to `shrugtv.exe`.
+
 ## Twitch
 
 Streams, videos, chat, channel data, sign-in and live events come directly from Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; recordings and their seek previews from the video servers Twitch names, on cloudfront.net). Twitch processes this data under its own privacy policy (twitch.tv/p/legal/privacy-notice). Legal basis: Art. 6(1)(b) GDPR, the use of Twitch you ask for.
