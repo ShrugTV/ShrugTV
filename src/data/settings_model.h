@@ -4,8 +4,8 @@
  * tree: visibility (advanced, developer, edition, empty-container pruning), dependencies (greyed but focusable),
  * the "Rows" page order, changed markers and "Reset this page" (settings.md 1-6). */
 /* v1 notes (P14, cr_P14.md 2): summary is -1 for android:summary="%s" (a list shows its chosen entry, no
- * description); previews and guides are SN_INFO; SN_LINK and SNF_TV_ONLY are not produced by settings.xml (tv_only
- * is the companion's runtime answer, guarded && !paired); sm_count/sm_node/sm_find are safe on any thread, the other
+ * description); previews and guides are SN_INFO; SNF_TV_ONLY is not produced by settings.xml (tv_only is the
+ * companion's runtime answer, guarded && !paired); sm_count/sm_node/sm_find are safe on any thread, the other
  * functions read prefs/theme for the TV screen and belong to the main thread. */
 #ifndef SHRUG_SETTINGS_MODEL_H
 #define SHRUG_SETTINGS_MODEL_H
@@ -17,7 +17,7 @@ typedef enum {
     SN_CATEGORY,        /* a header inside a page */
     SN_SWITCH, SN_LIST, SN_TEXT, SN_NUMBER, SN_COLOR, SN_SKINS,
     SN_ACTION,          /* runs a REGISTER_ACTION handler */
-    SN_LINK,            /* opens another page or an info page (About, Changes, Privacy, Licences) */
+    SN_LINK,            /* opens the info page of its key ("info_about"; TV only) */
     SN_INFO             /* not selectable text */
 } SetKind;
 
@@ -55,11 +55,16 @@ void sm_value_label(int i, char *out, size_t n);
 void sm_summary(int i, char *out, size_t n);
 int  sm_edition_homelab(void);    /* data-15: 1 = homelab edition (decided by the author; generator constant) */
 unsigned sm_version(void);        /* bumps when the visible structure changes (row order, advanced toggle) */
+void     sm_touch(void);          /* v1 append, main thread: a row's runtime description changed; an
+                                     open settings page draws again, nothing else happens */
 
 /* The running device: its rows (pref_win_ = Windows) and the page "This device"
  * (pref_device_screen, titled with the device's name) are shown on it alone; SD_PC is the PC test build. */
 enum { SD_PC, SD_WEBOS, SD_ANDROID_TV, SD_FIRE_TV, SD_WINDOWS };
 int  sm_device(void);
 void sm_set_device(int d);        /* tests and the testdrive word "device": another device's view of the tree */
+/* v1 append: the search of the settings jumped to a row "Show advanced settings" hides: it (with
+ * its hidden page or heading) is shown until the next call; -1 = none (the settings close). Nothing is stored. */
+void sm_reveal(int i);
 
 #endif

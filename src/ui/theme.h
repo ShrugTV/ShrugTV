@@ -22,6 +22,7 @@ typedef struct {
     BackgroundStyle background;
     FontChoice font;
     int animations;               /* cross-fades and splash animation on/off */
+    int still;                    /* nothing moves at all ("Animations" Off; then animations is 0 too, anim.h) */
 } ThemeStyle;
 
 typedef struct Theme {
@@ -30,6 +31,10 @@ typedef struct Theme {
     ThemeColors c;
     ThemeStyle s;
     int light;                    /* derived: background luminance > 0.5 */
+    Argb page_top;                /* v1 append: where the BG_GRADIENT page starts: c.surface without
+                                     the stream's tint, so its gradients are baked once per skin; 0 = c.surface */
+    Argb on_live;                 /* v1 append: text on c.live (LIVE badge), on_color of it: white,
+                                     dark on the skins with a light red (white had 3.1 to 4.1 : 1 there) */
 } Theme;
 
 extern Theme T;                   /* the theme in effect; read-only outside theme.c */
@@ -56,6 +61,7 @@ int  custom_skin_delete(const char *id);
 
 /* colour maths */
 Argb  lerp_oklab(Argb a, Argb b, float f);
+float theme_contrast(Argb a, Argb b);              /* WCAG, 1 .. 21 */
 Argb  on_color(Argb fill);                         /* WCAG contrast pick: #FFFFFF or #111111 */
 int   parse_hex(const char *s, Argb *out);         /* "#RRGGBB" / "#AARRGGBB" like ShrugTheme.parseHex; 0 = ok */
 void  to_hex(Argb c, char out[10]);                /* "#RRGGBB" upper case (alpha dropped like the companion) */
@@ -80,5 +86,15 @@ int  custom_value_valid(const char *key, const char *value);           /* Custom
  * (0 = back to the skin's); it bumps theme_gen once per change, without EV_THEME. */
 void theme_stream_tint(Argb c);
 Argb theme_tint_one(Argb grey, Argb toward);
+/* v1 append: the system asks for no motion (Windows' "Animation effects" off, winapp.c): what
+ * "Animations: From the skin" means then */
+void theme_system_still(int on);
+
+/* v1 append: glass() over video: the ink of TV. On a light skin T's is dark and vanished on the
+ * player's scrims. */
+static inline Argb glass_tv(float a) { return ARGB(glass_a(a), TV.c.ink); }
+/* v1 append: the empty part of a time line or level over video, white in every skin: Retro's green
+ * ink and thin glass left 1.2 : 1 against black */
+#define TV_TRACK 0x33FFFFFFu
 
 #endif

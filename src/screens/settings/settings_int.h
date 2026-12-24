@@ -18,12 +18,15 @@ float     st_block(const char *s, const TextStyle *st, float line_h_sp, float ma
 /* corners of a picture drawn as a plain rect: paints the four outside corners of a rounded rect in `bg` (clipped
  * to r, so nothing outside r changes) */
 void      st_round_corners(Rectf r, float radius, Argb bg);
+/* the same on a page's background, which may be a gradient: each corner in the colour the page has there */
+void      st_round_corners_page(Rectf r, float radius, Rectf page);
+/* 1 = the keys have rested for a moment, so a warm pass may get ready what comes next; else asks for the frame then */
+int       st_rested(void);
 
 /* ---- live preview (settings_preview.c, settings.md 7) ---- */
 enum { SCENE_BOTH, SCENE_HOME, SCENE_PLAYER, SCENE_CHAT };
 int   sp_scene_for(const char *key, int page_scene);       /* SettingsPreview.sceneFor */
 int   sp_page_scene(const char *page_key);                 /* the page's own scene */
-float sp_height(int scene);
 /* draws the preview column (title, scene, caption) 768 px wide with its top-left at (x, y), from a cached layer */
 void  sp_draw(int scene, const char *title, float x, float y);
 void  sp_sample_frame(Rectf r, int variant);               /* SampleFrame, also the gallery */
@@ -38,10 +41,24 @@ float       sc_tile_x(int i);                              /* left edge of tile 
 float       sc_tiles_view(float w);                        /* viewport width of the tiles row for a row of width w */
 void        sc_pick_skin(int i);                           /* OK on a tile */
 void        sc_color_open(int node, int live);             /* the colour dialog of a ColorPreference row */
-int         sc_color_open_now(void);                       /* the colour dialog is on top (testdrive) */
 /* colour row helpers */
 Argb        sc_token_color(const char *key);               /* DesignSettings.colorOf: the colour in effect */
 int         sc_own_hex(const char *key, char *out, size_t n);   /* 1 = an own colour is stored (out = it upper-cased) */
+
+/* ---- the search ---- */
+/* settings_find.c: the entries (every row the settings can show, "advanced" ones too) and the hits of a query */
+int         sf_build(void);                                /* (re)reads the tree in the UI language; the number of entries */
+void        sf_free(void);
+int         sf_find(const char *query, short *out, int max);   /* tree nodes, the best first */
+int         sf_advanced(int node);                         /* 1 = hidden unless "Show advanced settings" is on */
+const char *sf_title(int node);                            /* a group of the "Rows" page: its own name */
+void        sf_path(int node, char *out, size_t n);        /* "Page > Heading" */
+char       *sf_fold(const char *in);                       /* malloc: lower case, no accents, single spaces */
+/* settings_search.c: the page over the settings; text = typed already ("" = none), again = with the last query and hit */
+void        ssr_open(const char *text, int again);
+void        ssr_forget(void);                              /* the settings close: the next search starts empty */
+/* settings_screen.c: the search's OK: the row's page with the focus on the row; Back there goes back to the search */
+void        ss_open_row(int node);
 
 /* ---- actions (settings_actions.c, settings.md 6.5) ---- */
 /* OK on an action row; 1 = handled (Android SettingsActions.execute returned true) */
@@ -50,9 +67,7 @@ int  sa_run(struct Screen *s, const char *key);
 /* ---- info pages (infopages.c, settings.md 9) ---- */
 /* both editions have the imprint */
 enum { INFO_ABOUT, INFO_CHANGES, INFO_PRIVACY, INFO_LICENCES, INFO_IMPRINT, INFO__N };
-const char *ip_title(int page);
-const char *ip_id(int page);                               /* "about", "changes", "privacy", "licences" */
-int   ip_by_id(const char *id);                            /* -1 unknown */
+int   ip_by_id(const char *id);                            /* "about", "changes", "privacy", "licences", "imprint"; -1 */
 /* cards of the page for a column w wide: ys/hs filled (content y from 0), returns the count; *focusable_from = the
  * first focusable card (the intro cards of Privacy/Licences and About's text card are not focusable; About's "Tour" card is) */
 int   ip_layout(int page, float w, float *ys, float *hs, int max, int *focusable_from, float *content_h);
@@ -69,10 +84,12 @@ void  tour_open(void);
 /* ---- debug page (debugpage.c) ---- */
 void  dbg_open(void);
 
-/* the screen, for testdrive (dev_settings.c) */
-extern const struct ScreenDef settings_def;
+/* the screen, for testdrive (dev_settings.c), and its search page */
+extern const struct ScreenDef settings_def, settings_search_def;
 /* state readers for testdrive */
 int   ss_state(char *out, size_t n);                       /* "sel=<i> rail=<i> list=<0|1> page=<key> focus=<key>" */
+int   ssr_state(char *out, size_t n);                      /* the search: "hits=<n> sel=<key> in=<0|1> text=<query>" */
 int   ss_focus_key(const char *key);                       /* PC build: focus the row with that key; 0 = found */
+int   ss_rows_short(char *out, size_t n);                  /* PC build: rows lower than their text, the first in out */
 
 #endif

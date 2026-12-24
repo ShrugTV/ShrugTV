@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">No se pudo guardar: el almacenamiento está lleno o bloqueado. ShrugTV lo seguirá intentando.</string>
+    <string name="webos_backup_title">Guardar y restaurar datos</string>
+    <string name="webos_backup_summary">Como archivo en el móvil: conéctalo y abre allí «Ajustes». El archivo contiene ajustes, favoritos, historial, estadísticas y temas propios, no el inicio de sesión.</string>
+    <string name="webos_privacy_h_copy">Segunda copia</string>
+    <string name="webos_privacy_copy">La app guarda una segunda copia de estos datos (con el inicio de sesión) y la usa si un archivo falta o está dañado: en Windows, en la carpeta %LOCALAPPDATA%\\ShrugTV\\backup (versión portátil: data\\copy); en Android TV, en el almacenamiento propio de la app, que otras apps no pueden leer. El desinstalador de Windows la borra junto con tus datos; Android, junto con la app.</string>
+    <string name="webos_privacy_h_file">Archivo con tus datos</string>
+    <string name="webos_privacy_file">«Guardar datos» en la página del móvil escribe ajustes, favoritos, progreso, historial, estadísticas y temas propios en un archivo del móvil u ordenador en el que lo pulsas. No incluye el inicio de sesión. ShrugTV no envía el archivo a ninguna parte.</string>
+    <string name="webos_live_history_auto">Recordar los canales vistos</string>
+    <string name="webos_live_history_auto_summary">Tras un minuto de visionado, un directo aparece el primero aquí y en el selector de canales. Quita uno en el menú de su tarjeta; todos, con «Borrar historial».</string>
+    <string name="webos_past_broadcasts_week">Solo los últimos siete días</string>
+    <string name="webos_vods_seen_summary">Vistas al 90 % o más, o al menos la mitad en directo; en la página del canal y en las filas de Inicio</string>
+</resources>

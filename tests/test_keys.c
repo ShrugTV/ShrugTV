@@ -20,6 +20,8 @@ static Uint32 now;
 static unsigned nav_ver = 1;
 static int bump_on_up;      /* the UP handler opens a page (the player bar) */
 static KeyEv evs[64];
+static int ev_ptr[64];      /* keys_from_pointer() while evs[i] was delivered, and its x */
+static float ev_x[64];
 static int n_evs;
 static char last_text[64];
 
@@ -33,13 +35,18 @@ int mini_pointer(const SDL_Event *e) { (void)e; return 0; }
 int colorkey(const KeyEv *k) { (void)k; return 0; }
 void nav_key(const KeyEv *k)
 {
-    if (n_evs < 64) evs[n_evs++] = *k;
+    if (n_evs < 64) {
+        ev_ptr[n_evs] = keys_from_pointer(&ev_x[n_evs], NULL);
+        evs[n_evs++] = *k;
+    }
     if (bump_on_up && k->act == KA_UP) nav_ver++;
 }
 void nav_text(const char *utf8) { snprintf(last_text, sizeof last_text, "%s", utf8); }
 unsigned nav_version(void) { return nav_ver; }
 static Screen *fake_top;    /* keys_text_focus */
 Screen *nav_top(void) { return fake_top; }
+static int fake_overlay;    /* a player overlay is open */
+int player_overlay_open(void) { return fake_overlay; }
 void app_dirty(void) {}
 
 static int dummy_mutex;
@@ -48,32 +55,41 @@ int SDL_LockMutex(SDL_mutex *m) { (void)m; return 0; }
 int SDL_UnlockMutex(SDL_mutex *m) { (void)m; return 0; }
 void SDL_AtomicLock(SDL_SpinLock *l) { (void)l; }
 void SDL_AtomicUnlock(SDL_SpinLock *l) { (void)l; }
-void SDL_StartTextInput(void) { }
-void SDL_StopTextInput(void) { }
+static int text_starts, text_stops, text_active = 1;      /* SDL starts with it on */
+void SDL_StartTextInput(void) { text_starts++; text_active = 1; }
+void SDL_StopTextInput(void) { text_stops++; text_active = 0; }
+SDL_bool SDL_IsTextInputActive(void) { return text_active ? SDL_TRUE : SDL_FALSE; }
 /* keys_feed_android: the pushed event goes straight to the key layer, as the main loop would */
 static int pushed;
 int SDL_PushEvent(SDL_Event *e) { pushed++; keys_feed_sdl(e); return 1; }
 
 /* the pointer hit list: a row of three 100 px elements at y 0..50; RIGHT/LEFT move the focus,
- * and a key is seen in the list only after the next frame (fake_frame) */
-static int fake_focus, fake_n = 3, fake_frame = 1, fake_animating;
-static float fake_x(int i) { return 200.0f * (float)i; }
+ * and a key is seen in the list only after the next frame (fake_frame). fake_menu: the rows of a menu instead, one
+ * under the other without a gap, moved by UP/DOWN; fake_shift: the row scrolled that far */
+static int fake_focus, fake_n = 3, fake_frame = 1, fake_animating, fake_menu;
+static float fake_shift;
+static Rectf fake_r(int i)
+{
+    return fake_menu ? rectf(0, 50.0f * (float)i, 100, 50) : rectf(200.0f * (float)i - fake_shift, 0, 100, 50);
+}
 void app_animating(void) { fake_animating++; }
 int focus_hit_at(float x, float y, FocusId *id, Rectf *r)
 {
-    for (int i = 0; i < fake_n; i++)
-        if (x >= fake_x(i) && x < fake_x(i) + 100 && y >= 0 && y < 50) {
+    for (int i = 0; i < fake_n; i++) {
+        Rectf e = fake_r(i);
+        if (x >= e.x && x < e.x + e.w && y >= e.y && y < e.y + e.h) {
             if (id) *id = (FocusId)(i + 1);
-            if (r) *r = rectf(fake_x(i), 0, 100, 50);
+            if (r) *r = e;
             return 1;
         }
+    }
     return 0;
 }
 int focus_hit_focused(FocusId *id, Rectf *r)
 {
     if (!fake_n) return 0;
     if (id) *id = (FocusId)(fake_focus + 1);
-    if (r) *r = rectf(fake_x(fake_focus), 0, 100, 50);
+    if (r) *r = fake_r(fake_focus);
     return 1;
 }
 Uint32 focus_hit_frame(void) { return (Uint32)fake_frame; }
@@ -81,7 +97,7 @@ int focus_hit_find(FocusId id, Rectf *r)
 {
     int i = (int)id - 1;
     if (i < 0 || i >= fake_n) return 0;
-    if (r) *r = rectf(fake_x(i), 0, 100, 50);
+    if (r) *r = fake_r(i);
     return 1;
 }
 /* desktop mouse mode: what keys.c hands to focus.c */
@@ -166,8 +182,8 @@ static void frame(void)
 {
     for (int i = 0; i < n_evs; i++) {
         if (evs[i].act != KA_DOWN) continue;
-        if (evs[i].code == K_RIGHT && fake_focus < fake_n - 1) fake_focus++;
-        if (evs[i].code == K_LEFT && fake_focus > 0) fake_focus--;
+        if (evs[i].code == (fake_menu ? K_DOWN : K_RIGHT) && fake_focus < fake_n - 1) fake_focus++;
+        if (evs[i].code == (fake_menu ? K_UP : K_LEFT) && fake_focus > 0) fake_focus--;
     }
     fake_frame++;
     keys_tick(now);
@@ -209,12 +225,68 @@ static void test_pointer(void)
     frame();
     CHECK(n_evs == 0);
 
-    /* no element on screen (the player's video): the click is OK */
-    fake_n = 0;
-    sdl_mouse(SDL_MOUSEBUTTONDOWN, 150, 20, 0);
-    sdl_mouse(SDL_MOUSEBUTTONUP, 150, 20, 0);
-    CHECK(count(K_OK, KA_CLICK) == 1);
-    fake_n = 3;
+    /* no element on screen: OK only over the player's bare picture, not on a page (the on-screen
+     * keyboard typed a "q") and not while a player overlay is open ("Adjust chat" changed the layout) */
+    {
+        static ScreenDef video, page;
+        static Screen scr;
+        video.flags = SCR_OPAQUE | SCR_VIDEO;
+        page.flags = SCR_OPAQUE;
+        fake_n = 0;
+        for (int i = 0; i < 3; i++) {
+            n_evs = 0;
+            scr.def = i == 0 ? &page : &video;
+            fake_top = &scr;
+            fake_overlay = i == 1;
+            sdl_mouse(SDL_MOUSEBUTTONDOWN, 150, 20, 0);
+            sdl_mouse(SDL_MOUSEBUTTONUP, 150, 20, 0);
+            CHECK(count(K_OK, KA_CLICK) == (i == 2) && n_evs == (i == 2 ? 3 : 0));
+        }
+        CHECK(ev_ptr[0] == 2 && ev_ptr[2] == 2 && ev_x[2] == 150.0f);   /* a click, and where */
+        fake_overlay = 0;
+        fake_top = NULL;
+        fake_n = 3;
+    }
+
+    /* where a key came from: the hover's arrow 1, a click's arrow and OK 2, a real key 0 */
+    n_evs = 0;
+    fake_focus = 0;
+    sdl_mouse(SDL_MOUSEMOTION, 250, 20, 0);
+    keys_tick(now);
+    CHECK(count(K_RIGHT, KA_DOWN) == 1 && ev_ptr[0] == 1);
+    frame();
+    n_evs = 0;
+    fake_focus = 0;
+    sdl_mouse(SDL_MOUSEBUTTONDOWN, 230, 20, 0);
+    sdl_mouse(SDL_MOUSEBUTTONUP, 230, 20, 0);
+    CHECK(count(K_RIGHT, KA_DOWN) == 1 && ev_ptr[0] == 2);
+    sdl_mouse(SDL_MOUSEMOTION, 40, 20, 0);          /* the hand moves on: the click still goes where it was made */
+    frame();
+    CHECK(fake_focus == 1 && count(K_OK, KA_CLICK) == 1 && ev_ptr[n_evs - 1] == 2 && ev_x[n_evs - 1] == 230.0f);
+    n_evs = 0;
+    sdl_key(1, SDLK_DOWN, 0, 0);
+    sdl_key(0, SDLK_DOWN, 0, 0);
+    CHECK(ev_ptr[0] == 0);
+
+    /* a click follows its element while the row scrolls under it */
+    n_evs = 0;
+    fake_focus = 0;
+    sdl_mouse(SDL_MOUSEBUTTONDOWN, 450, 20, 0);
+    sdl_mouse(SDL_MOUSEBUTTONUP, 450, 20, 0);
+    fake_shift = 200;                               /* now the second element is where the third was */
+    for (int i = 0; i < 4; i++) frame();
+    CHECK(fake_focus == 2 && count(K_OK, KA_CLICK) == 1);
+    fake_shift = 0;
+
+    /* the rows of a menu touch each other: Down, not Left */
+    n_evs = 0;
+    fake_focus = 0;
+    fake_menu = 1;
+    sdl_mouse(SDL_MOUSEBUTTONDOWN, 60, 110, 0);
+    sdl_mouse(SDL_MOUSEBUTTONUP, 60, 110, 0);
+    for (int i = 0; i < 4; i++) frame();
+    CHECK(fake_focus == 2 && count(K_DOWN, KA_DOWN) == 2 && count(K_LEFT, KA_DOWN) == 0 && count(K_OK, KA_CLICK) == 1);
+    fake_menu = 0;
 
     /* a target the keys cannot reach (no progress): it gives up after one step */
     n_evs = 0;
@@ -661,6 +733,29 @@ int main(void)
     sdl_key(1, SDLK_m, 16, 0);
     sdl_key(0, SDLK_m, 16, 0);
     CHECK(count(K_CHAR, KA_DOWN) == 2 && count(K_PLAYPAUSE, KA_DOWN) == 0 && count(K_MENU, KA_DOWN) == 0);
+    /* Enter submits the field with the keyboard profile; the TV's stand-in keeps OK (the on-screen keyboard's key) */
+    n_evs = 0;
+    sdl_key(1, SDLK_RETURN, 40, 0);
+    sdl_key(0, SDLK_RETURN, 40, 0);
+    CHECK(count(K_OK, KA_CLICK) == 1 && count(K_ENTER, KA_CLICK) == 0);
+    keys_set_profile(KP_KEYBOARD);
+    n_evs = 0;
+    sdl_key(1, SDLK_RETURN, 40, 0);
+    sdl_key(0, SDLK_RETURN, 40, 0);
+    sdl_key(1, SDLK_KP_ENTER, 88, 0);
+    sdl_key(0, SDLK_KP_ENTER, 88, 0);
+    CHECK(count(K_OK, KA_DOWN) == 0 && count(K_ENTER, KA_CLICK) == 2);
+    /* the press keeps its code when it closes the field */
+    n_evs = 0;
+    sdl_key(1, SDLK_RETURN, 40, 0);
+    fake_top = NULL;
+    sdl_key(0, SDLK_RETURN, 40, 0);
+    CHECK(count(K_ENTER, KA_CLICK) == 1 && count(K_OK, KA_UP) == 0 && !keys_ok_down());
+    n_evs = 0;
+    sdl_key(1, SDLK_RETURN, 40, 0);
+    sdl_key(0, SDLK_RETURN, 40, 0);
+    CHECK(count(K_OK, KA_CLICK) == 1);
+    keys_set_profile(KP_REMOTE);
     /* no text field: Backspace is Back, Space Play/Pause, M Menu, F2-F5 the colour keys */
     keys_text_mode(0);
     {
@@ -728,7 +823,33 @@ int main(void)
         sdl_key(1, SDLK_BACKSPACE, 42, 0);
         sdl_key(0, SDLK_BACKSPACE, 42, 0);
         CHECK(count(K_BACK, KA_DOWN) == 1);
-        keys_text_modal_probe(probe_yes);
+        /* SDL's text input follows the field: off with the search, on again for the dialog's field; off again on a
+         * page without text, but a screen that takes text keeps it as it set it (#669) */
+        {
+            static ScreenDef page_def, typing_def;
+            static Screen page_scr, typing_scr;
+            page_def.name = "home";
+            page_scr.def = &page_def;
+            typing_def.name = "settings";
+            typing_def.text = fake_text;
+            typing_scr.def = &typing_def;
+            keys_text_mode(0);
+            text_starts = text_stops = 0;
+            keys_tick(now);
+            CHECK(text_starts == 0 && text_stops == 0);
+            keys_text_modal_probe(probe_yes);
+            keys_tick(now);
+            keys_tick(now);
+            CHECK(text_starts == 1 && text_stops == 0);
+            fake_top = &typing_scr;
+            keys_tick(now);
+            CHECK(text_starts == 1 && text_stops == 0);
+            fake_top = &page_scr;
+            keys_tick(now);
+            keys_tick(now);
+            CHECK(text_starts == 1 && text_stops == 1);
+            fake_top = &modal_scr;
+        }
         n_evs = 0;
         sdl_key(1, SDLK_BACKSPACE, 42, 0);
         sdl_key(0, SDLK_BACKSPACE, 42, 0);
@@ -844,6 +965,13 @@ int main(void)
         sdl_key_mod(1, SDLK_PLUS, 48, KMOD_LCTRL);
         sdl_key_mod(0, SDLK_PLUS, 48, KMOD_LCTRL);
         CHECK(count(K_VOL_UP, KA_DOWN) == 0);
+        /* Tab: back to the channel before; not Alt+Tab, not in a text field (below) */
+        n_evs = 0;
+        sdl_key_mod(1, SDLK_TAB, 43, 0);
+        sdl_key_mod(0, SDLK_TAB, 43, 0);
+        sdl_key_mod(1, SDLK_TAB, 43, KMOD_LALT);
+        sdl_key_mod(0, SDLK_TAB, 43, KMOD_LALT);
+        CHECK(count(K_LAST, KA_DOWN) == 1);
         /* in a text field "+" and "-" are text, Ctrl+Up does nothing for the volume */
         static ScreenDef vt_def;
         static Screen vt_scr;
@@ -859,7 +987,10 @@ int main(void)
         sdl_key_mod(0, SDLK_MINUS, 56, 0);
         sdl_key_mod(1, SDLK_UP, 82, KMOD_LCTRL);
         sdl_key_mod(0, SDLK_UP, 82, KMOD_LCTRL);
-        CHECK(count(K_VOL_UP, KA_DOWN) == 0 && count(K_VOL_DOWN, KA_DOWN) == 0 && count(K_CHAR, KA_DOWN) == 2);
+        sdl_key_mod(1, SDLK_TAB, 43, 0);
+        sdl_key_mod(0, SDLK_TAB, 43, 0);
+        CHECK(count(K_VOL_UP, KA_DOWN) == 0 && count(K_VOL_DOWN, KA_DOWN) == 0 && count(K_CHAR, KA_DOWN) == 3);
+        CHECK(count(K_LAST, KA_DOWN) == 0);      /* Tab is a character there */
         keys_text_mode(0);
         fake_top = NULL;
         CHECK(key_from_name("vol_up") == K_VOL_UP && key_from_name("vol_down") == K_VOL_DOWN);

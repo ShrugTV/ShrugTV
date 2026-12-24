@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the home screen's layouts and its rest -->
+<resources>
+    <!-- pref_home_layout -->
+    <string name="kino_layout">Home screen layout</string>
+    <string name="kino_layout_classic">Classic</string>
+    <string name="kino_layout_cinema">Cinema</string>
+    <string name="kino_layout_summary">Cinema: the selected stream fills the whole screen, below it one row of large cards.</string>
+    <!-- pref_player_rest_after, on the LG -->
+    <string name="kino_rest_summary">Also on the home screen: it darkens then, and pictures of the live channels you follow appear. OK starts the one shown.</string>
+    <string-array name="display_home_layout">
+        <item>@string/kino_layout_classic</item>
+        <item>@string/kino_layout_cinema</item>
+    </string-array>
+    <string-array name="value_home_layout" translatable="false">
+        <item>classic</item>
+        <item>cinema</item>
+    </string-array>
+</resources>

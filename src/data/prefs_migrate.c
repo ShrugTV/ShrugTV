@@ -15,6 +15,8 @@
  *    Every other line is kept as a string under its key. prefs.txt is left as it is.
  * 2. Android's PrefsMigration.run (prefs/PrefsMigration.kt): pref_filter_predit_bots on -> pref_filter_bots on, then
  *    the old key goes. Run after every load; nothing happens while the old key is absent.
+ * 3. The clock of the player is one list since: "Show clock" or "Show local time" switched off
+ *    becomes the value "off" of pref_clock_time_format, then the old switches go. Run with 2.
  */
 #include "prefs.h"
 #include "prefs_schema.h"
@@ -101,11 +103,26 @@ int prefs__migrate_txt(const char *text)
     return n;
 }
 
+static int migrate_clock(void)
+{
+    static const char *const OLD[] = { "pref_clock_showclock", "pref_clock_showlocal" };
+    int n = 0;
+    for (size_t i = 0; i < sizeof OLD / sizeof OLD[0]; i++) {
+        char v[16];
+        int is_bool = 0;
+        if (!prefs__get_text(OLD[i], v, sizeof v, &is_bool)) continue;
+        if (is_bool && !strcmp(v, "false")) prefs__put_str("pref_clock_time_format", "off");
+        prefs__remove(OLD[i]);
+        n = 1;
+    }
+    return n;
+}
+
 int prefs__migrate_android(void)
 {
     char v[16];
-    int is_bool = 0;
-    if (!prefs__get_text("pref_filter_predit_bots", v, sizeof v, &is_bool)) return 0;
+    int is_bool = 0, clock = migrate_clock();
+    if (!prefs__get_text("pref_filter_predit_bots", v, sizeof v, &is_bool)) return clock;
     /* getBoolean on another stored type throws; PrefsMigration's runCatching makes that "false" */
     if (is_bool && !strcmp(v, "true")) prefs__put_bool("pref_filter_bots", 1);
     prefs__remove("pref_filter_predit_bots");

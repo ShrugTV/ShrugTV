@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <string name="webos_ctx_hidden">已隐藏“%1$s”。撤销方法：设置 → %2$s → %3$s</string>
+    <string name="webos_stats_under_minute">不到 1 分钟</string>
+    <string name="webos_stats_minutes">%1$d 分钟</string>
+    <string name="webos_stats_hours_minutes">%1$d 小时 %2$02d 分钟</string>
+    <string name="webos_stats_colon">%1$d:%2$02d 小时</string>
+    <string name="webos_stats_decimal">%1$.1f 小时</string>
+    <string name="webos_stats_seconds">%1$d 秒</string>
+    <string name="webos_set_search_hint">搜索设置</string>
+    <string name="webos_set_search_tip">输入一个词即可，例如“字体”、“时钟”或“聊天”。</string>
+    <string name="webos_on">开</string>
+    <string name="webos_off">关</string>
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|字号 文字大小 放大</item>
+        <item>prefs_chat_font_size|字号 文字大小 放大</item>
+        <item>pref_show_chat|字幕</item>
+        <item>pref_app_language|语言 翻译 中文</item>
+        <item>pref_skin|主题 设计 深色</item>
+        <item>pref_theme_accent|颜色 紫色</item>
+        <item>pref_theme_animations|动态 速度</item>
+        <item>prefs_video_quality_v3|分辨率 清晰度 画质</item>
+        <item>prefs_VOD_video_quality_v3|分辨率 清晰度 画质</item>
+        <item>pref_low_latency|延迟 缓冲</item>
+        <item>pref_clock_time_format|时间 24小时</item>
+        <item>pref_notification_on|提醒 消息</item>
+        <item>pref_notification_quiet|勿扰 夜间</item>
+        <item>pref_mqtt_enabled|智能家居</item>
+        <item>pref_companion_enabled|手机 遥控器</item>
+        <item>pref_companion_pair|二维码 配对</item>
+        <item>pref_player_burn_in|烧屏 oled</item>
+        <item>pref_player_rest_after|屏保</item>
+        <item>pref_clear_caches|存储 空间 删除</item>
+        <item>pref_update_check|版本 新</item>
+        <item>pref_show_advanced|专家 全部</item>
+        <item>pref_start_last_channel|自动启动</item>
+        <item>pref_mainscreen_row_visibility|顺序 排序</item>
+        <item>prefs_video_card_size|缩略图 放大</item>
+        <item>pref_live_rewind|暂停 回看</item>
+        <item>pref_player_vod_next|自动播放</item>
+        <item>pref_clips_autoplay|自动播放</item>
+        <item>pref_player_end_of_stream|自动播放 突袭</item>
+        <item>pref_chat_emotes_7tv|表情</item>
+        <item>pref_filter_users|屏蔽 静音</item>
+        <item>pref_filter_words|屏蔽 静音</item>
+        <item>pref_filtering_channels|屏蔽 隐藏</item>
+        <item>pref_verbose_log|错误 调试</item>
+        <item>pref_watch_stats|观看时长</item>
+        <item>pref_player_self_heal|卡住 冻结</item>
+        <item>pref_player_controls_timeout|按钮 隐藏</item>
+        <item>pref_theme_font|字形</item>
+        <item>pref_theme_reset|重置 默认</item>
+        <item>pref_clear_vod_history|继续观看</item>
+        <item>pref_win_ui_scale|缩放 比例</item>
+        <item>pref_splash_style|标志</item>
+    </string-array>
+    <string name="webos_set_page_home">启动与主屏幕</string>
+    <string name="webos_set_page_playback">播放</string>
+    <string name="webos_set_page_controls">操作</string>
+    <string name="webos_set_page_clips_stats">剪辑与统计</string>
+    <string name="webos_set_page_phone">手机与 Home Assistant</string>
+    <string name="webos_set_page_hide">隐藏频道和分类</string>
+    <string name="webos_set_cat_keys">按键</string>
+    <string name="webos_set_cat_bar">控制栏</string>
+    <string name="webos_set_cat_messages">消息</string>
+    <string name="webos_set_cat_updates">更新</string>
+    <string name="webos_set_cat_data">清除数据</string>
+    <string name="webos_set_cat_info">信息</string>
+    <string name="webos_set_row_move">第 %1$d 位 · ◀ ▶ 移动此行</string>
+    <string name="webos_theme_animations_windows">来自主题：跟随 Windows 设置。</string>
+</resources>

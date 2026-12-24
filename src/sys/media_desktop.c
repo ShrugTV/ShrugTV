@@ -49,7 +49,6 @@ static char stats[160];
 
 static int volume = 100;
 static Rectf window = { 0, 0, SCREEN_W, SCREEN_H };
-static int keep_last;
 
 /* what the check thread found, applied by media_pump on the main thread */
 static SDL_mutex *res_lock;
@@ -261,7 +260,6 @@ void media_release(int slot) { LOG_MEDIA_CALL("release", NULL, slot, -1); (void)
 void media_set_quality(int max_height) { quality_set_current(max_height); }
 int media_state(void) { return state; }
 const char *media_error(void) { return info; }
-int media_shows_video(void) { return 0; }
 
 void media_quit(void)
 {
@@ -352,7 +350,6 @@ int media_stats(char *out, int n)
 void media_set_window(Rectf r) { LOG_MEDIA_WINDOW(r); window = r; }
 void media_set_volume(int pct) { volume = pct < 0 ? 0 : pct > 100 ? 100 : pct; }
 int  media_volume(void) { return volume; }
-void media_keep_last_frame(int on) { keep_last = on != 0; }
 
 void media_sim(int what)
 {

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <string name="webos_ctx_hidden">«%1$s» теперь скрыто. Отменить: Настройки → %2$s → %3$s</string>
+    <string name="webos_stats_under_minute">&lt; 1 мин</string>
+    <string name="webos_stats_minutes">%1$d мин</string>
+    <string name="webos_stats_hours_minutes">%1$d ч %2$02d мин</string>
+    <string name="webos_stats_colon">%1$d:%2$02d ч</string>
+    <string name="webos_stats_decimal">%1$.1f ч</string>
+    <string name="webos_stats_seconds">%1$d с</string>
+    <string name="webos_set_search_hint">Поиск в настройках</string>
+    <string name="webos_set_search_tip">Достаточно одного слова, например «шрифт», «часы» или «чат».</string>
+    <string name="webos_on">Вкл.</string>
+    <string name="webos_off">Выкл.</string>
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|размер шрифта крупнее мельче</item>
+        <item>prefs_chat_font_size|размер шрифта крупнее</item>
+        <item>pref_show_chat|субтитры</item>
+        <item>pref_app_language|перевод русский</item>
+        <item>pref_skin|тема дизайн тёмная светлая</item>
+        <item>pref_theme_accent|цвет фиолетовый</item>
+        <item>pref_theme_animations|движение быстро эффекты</item>
+        <item>prefs_video_quality_v3|разрешение 1080p 720p трафик</item>
+        <item>prefs_VOD_video_quality_v3|разрешение 1080p 720p</item>
+        <item>pref_low_latency|задержка буфер</item>
+        <item>pref_clock_time_format|время 24 часа</item>
+        <item>pref_notification_on|уведомление оповещение</item>
+        <item>pref_notification_quiet|не беспокоить ночь тишина</item>
+        <item>pref_mqtt_enabled|умный дом</item>
+        <item>pref_companion_enabled|смартфон пульт</item>
+        <item>pref_companion_pair|qr-код привязать</item>
+        <item>pref_player_burn_in|oled выгорание</item>
+        <item>pref_player_rest_after|заставка</item>
+        <item>pref_clear_caches|память место удалить</item>
+        <item>pref_update_check|версия новая</item>
+        <item>pref_show_advanced|эксперт все</item>
+        <item>pref_start_last_channel|автозапуск</item>
+        <item>pref_mainscreen_row_visibility|порядок сортировка</item>
+        <item>prefs_video_card_size|плитки миниатюры крупнее</item>
+        <item>pref_live_rewind|пауза перемотка</item>
+        <item>pref_player_vod_next|автовоспроизведение</item>
+        <item>pref_clips_autoplay|автовоспроизведение</item>
+        <item>pref_player_end_of_stream|автовоспроизведение рейд</item>
+        <item>pref_chat_emotes_7tv|эмодзи смайлы</item>
+        <item>pref_filter_users|заблокировать игнорировать</item>
+        <item>pref_filter_words|заблокировать игнорировать</item>
+        <item>pref_filtering_channels|заблокировать скрыть</item>
+        <item>pref_verbose_log|ошибка отладка отчёт</item>
+        <item>pref_watch_stats|время просмотра</item>
+        <item>pref_player_self_heal|завис остановился</item>
+        <item>pref_player_controls_timeout|скрыть кнопки</item>
+        <item>pref_theme_font|гарнитура</item>
+        <item>pref_theme_reset|сбросить по умолчанию</item>
+        <item>pref_clear_vod_history|продолжить просмотр</item>
+        <item>pref_win_ui_scale|масштаб увеличение</item>
+        <item>pref_splash_style|логотип заставка</item>
+    </string-array>
+    <string name="webos_set_page_home">Запуск и главный экран</string>
+    <string name="webos_set_page_playback">Воспроизведение</string>
+    <string name="webos_set_page_controls">Управление</string>
+    <string name="webos_set_page_clips_stats">Клипы и статистика</string>
+    <string name="webos_set_page_phone">Телефон и Home Assistant</string>
+    <string name="webos_set_page_hide">Скрыть каналы и категории</string>
+    <string name="webos_set_cat_keys">Кнопки</string>
+    <string name="webos_set_cat_bar">Панель управления</string>
+    <string name="webos_set_cat_messages">Сообщения</string>
+    <string name="webos_set_cat_updates">Обновления</string>
+    <string name="webos_set_cat_data">Удаление данных</string>
+    <string name="webos_set_cat_info">Информация</string>
+    <string name="webos_set_row_move">Место %1$d · ◀ ▶ перемещает ряд</string>
+    <string name="webos_theme_animations_windows">Из темы: как задано в Windows.</string>
+</resources>

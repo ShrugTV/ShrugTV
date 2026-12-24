@@ -7,17 +7,21 @@
  *   clips_seen.json  {"slugs":"a,b,c"}      the Android prefs file clips_seen, key slugs (ClipsSeen.kt rules)
  *   vod.json         store_vod.c            vod_info rows (VodProgressStore.kt, MainApp.kt pruning)
  *   watch_stats.json store_stats.c          watch_session rows (WatchStatsStore.kt)
+ *   watch_session.json                      the running session alone, once a minute (stats_checkpoint); merged into
+ *                                           watch_stats.json by the next start when its run did not get to that itself
  *   home.bin         opaque blob of the home package, tagged with the user id (HomeCache.kt)
  *   priv/<name>.json never exported: auth, companion devices, MQTT
  *
  * This file holds the shared machinery of store.c, store_vod.c and store_stats.c:
  * - Reads happen once in store_init (REGISTER_INIT INIT_STORE, after prefs_load); a file that does not parse is kept
- *   as <name>.bad and the store starts empty, so nothing the user had is overwritten silently.
+ *   as <name>.bad, so nothing the user had is overwritten silently. Missing or unparsable, the store takes the file's
+ *   second copy (datamirror.c) and writes it back; only without a usable copy it starts empty.
  * - A change bumps the kind's version, emits EV_STORE and (re)starts a 500 ms timer per file; the timer serialises
  *   on the main thread and hands the text to the io thread, which writes <name>.tmp + rename (fs_write_atomic). Every
  *   snapshot carries a sequence number per file: a late older snapshot never overwrites a newer file (store_quit
  *   writes synchronously while older io writes may still be queued).
  * - Main-thread API (store.h). filter.c is separate (its lists live in prefs).
+ * - store_export_json/store_import_json: the stores as members of the backup file (src/companion/api_backup.c).
  */
 #include "store.h"
 #include "app.h"
@@ -48,17 +52,21 @@ char *vod__serialise(void);
 void  vod__load(const char *text, int *bad);
 void  vod__prune(int max_items);
 void  vod__reset(void);
+int   vod__merge(const struct Sj *arr);
 char *stats__serialise(void);
 void  stats__load(const char *text, int *bad);
 void  stats__reset(void);
+int   stats__merge(const struct Sj *arr);
 void  store_flush(void);
 void  store_quit(void);
 void  store__reset_all(void);
+void  store__part(StoreKind k, char *text);
 
-/* not in store.h v1: requested in docs/arch/cr_P09.md 1 (context menu "Remove from live history") */
+/* not in store.h v1: requested in docs/arch/archive/cr_P09.md 1 (context menu "Remove from live history") */
 void livehist_remove(const char *user_id);
 
 #define DEBOUNCE_MS 500
+#define RETRY_MS 60000       /* a write that failed (full disk) is tried again, and at the end */
 #define CLIPS_MAX 500
 #define LIVEHIST_MAX 100
 
@@ -87,6 +95,7 @@ typedef struct {
     AppTimer timer;
     int dirty;
     unsigned long long seq, written;   /* written: guarded by wlk */
+    const char *part;                  /* a small file with the newest change alone; a write of the whole file ends it */
 } StoreFile;
 
 static char *fav_serialise(void);
@@ -94,11 +103,11 @@ static char *clips_serialise(void);
 static char *home_serialise_dummy(void) { return NULL; }
 
 static StoreFile files[] = {
-    { ST_FAVORITES, "favorites.json", fav_serialise, 0, 0, 0, 0 },
-    { ST_CLIPS_SEEN, "clips_seen.json", clips_serialise, 0, 0, 0, 0 },
-    { ST_PROGRESS, "vod.json", vod__serialise, 0, 0, 0, 0 },
-    { ST_STATS, "watch_stats.json", stats__serialise, 0, 0, 0, 0 },
-    { ST_HOMECACHE, "home.bin", home_serialise_dummy, 0, 0, 0, 0 },
+    { ST_FAVORITES, "favorites.json", fav_serialise, 0, 0, 0, 0, NULL },
+    { ST_CLIPS_SEEN, "clips_seen.json", clips_serialise, 0, 0, 0, 0, NULL },
+    { ST_PROGRESS, "vod.json", vod__serialise, 0, 0, 0, 0, NULL },
+    { ST_STATS, "watch_stats.json", stats__serialise, 0, 0, 0, 0, "watch_session.json" },
+    { ST_HOMECACHE, "home.bin", home_serialise_dummy, 0, 0, 0, 0, NULL },
 };
 #define N_FILES ((int)(sizeof files / sizeof files[0]))
 
@@ -126,22 +135,31 @@ void store__keep_bad(const char *name)
     char p[1024], b[1100];
     path_of(name, p, sizeof p);
     snprintf(b, sizeof b, "%s.bad", p);
-    fs_remove(b);
-    if (rename(p, b) != 0) fprintf(stderr, "store: could not keep %s as .bad\n", p);
+    if (fs_rename(p, b) != 0) fprintf(stderr, "store: could not keep %s as .bad\n", p);
     else fprintf(stderr, "store: %s did not parse, kept as %s\n", p, b);
 }
 
 typedef struct { StoreFile *f; unsigned long long seq; void *data; size_t n; int remove; char path[1024]; } Snap;
 
+static void save_failed(void *ud);
+
 static void write_snap(Snap *s)
 {
+    int failed = 0;
     spin();
     if (s->seq > s->f->written) {
-        int r = s->remove ? fs_remove(s->path) : fs_write_atomic(s->path, s->data, s->n);
-        if (r == 0) s->f->written = s->seq;
-        else fprintf(stderr, "store: could not write %s\n", s->path);
+        failed = (s->remove ? fs_remove(s->path) : fs_write_atomic(s->path, s->data, s->n)) != 0;
+        if (!failed) {
+            char part[1024];
+            s->f->written = s->seq;
+            if (s->f->part && fs_exists(path_of(s->f->part, part, sizeof part))) fs_remove(part);
+        }
     }
     unspin();
+    if (failed) {
+        fprintf(stderr, "store: could not write %s\n", s->path);
+        app_post(save_failed, s->f);
+    }
 }
 
 static void io_write(void *ud)
@@ -195,6 +213,14 @@ static void save_due(void *ud)
     if (s) io_submit(io_write, s);
 }
 
+/* main thread */
+static void save_failed(void *ud)
+{
+    StoreFile *f = ud;
+    f->dirty = 1;
+    if (!f->timer) f->timer = app_timer(RETRY_MS, save_due, f);
+}
+
 void store__changed(StoreKind k)
 {
     if (k < 0 || k > ST_DEVICES) return;
@@ -208,6 +234,32 @@ void store__changed(StoreKind k)
     app_emit(EV_STORE, (int)k, NULL, NULL);
 }
 
+typedef struct { char *text; char path[1024]; } Part;
+
+static void io_part(void *ud)
+{
+    Part *p = ud;
+    if (fs_write_atomic(p->path, p->text, strlen(p->text)) != 0) fprintf(stderr, "store: could not write %s\n", p->path);
+    free(p->text);
+    free(p);
+}
+
+/* A change that comes every minute: only its own row goes to disk, in the file's small one (takes text). The rows in
+ * memory have it, so the next write of the whole file has it too, and ends the small one. */
+void store__part(StoreKind k, char *text)
+{
+    StoreFile *f = file_of(k);
+    Part *p = text && f && f->part ? calloc(1, sizeof *p) : NULL;
+    if (!p) { free(text); return; }
+    p->text = text;
+    path_of(f->part, p->path, sizeof p->path);
+    versions[k]++;
+    io_submit(io_part, p);
+    app_emit(EV_STORE, (int)k, NULL, NULL);
+}
+
+static void priv_flush(void);
+
 /* Writes every pending file now, on the calling thread (app quit; tests). */
 void store_flush(void)
 {
@@ -218,6 +270,7 @@ void store_flush(void)
         Snap *s = snapshot(f);
         if (s) io_write(s);
     }
+    priv_flush();
 }
 
 void store_quit(void) { store_flush(); }
@@ -546,9 +599,10 @@ void homecache_clear(void)
 
 /* ---- private files (priv/<name>.json; never exported) ---- */
 
-typedef struct { char name[64]; char *json; } Priv;
+typedef struct { char name[64]; char *json; int unsaved; } Priv;   /* unsaved: the last write failed */
 static Priv privs[16];
 static int n_privs;
+static AppTimer priv_timer;
 
 static int priv_name_ok(const char *name)
 {
@@ -566,6 +620,77 @@ static char *priv_path(const char *name, char *out, size_t n)
     return path_of(rel, out, n);
 }
 
+typedef struct { char path[1024], name[64]; char *text; } PrivSnap;
+
+static PrivSnap *priv_snap(const char *name, const char *text)
+{
+    PrivSnap *s = calloc(1, sizeof *s);
+    if (!s || !(s->text = strdup(text))) { free(s); return NULL; }
+    char dir[1024];
+    fs_mkdirs(path_of("priv", dir, sizeof dir));
+    priv_path(name, s->path, sizeof s->path);
+    snprintf(s->name, sizeof s->name, "%s", name);
+    return s;
+}
+
+static void priv_retry(void *ud);
+
+/* main thread */
+static void priv_failed(void *ud)
+{
+    for (int i = 0; i < n_privs; i++) if (!strcmp(privs[i].name, ud)) privs[i].unsaved = 1;
+    free(ud);
+    if (!priv_timer) priv_timer = app_timer(RETRY_MS, priv_retry, NULL);
+}
+
+static void priv_io(void *ud)
+{
+    PrivSnap *s = ud;
+    if (fs_write_atomic(s->path, s->text, strlen(s->text)) != 0) {
+        fprintf(stderr, "store: could not write %s\n", s->path);
+        char *name = strdup(s->name);
+        if (name) app_post(priv_failed, name);
+    }
+    free(s->text);
+    free(s);
+}
+
+/* the private files whose last write failed, once more */
+static void priv_again(void (*run)(void (*fn)(void *), void *ud))
+{
+    for (int i = 0; i < n_privs; i++) {
+        if (!privs[i].unsaved) continue;
+        privs[i].unsaved = 0;
+        PrivSnap *s = priv_snap(privs[i].name, privs[i].json);
+        if (s) run(priv_io, s);
+    }
+}
+static void run_here(void (*fn)(void *), void *ud) { fn(ud); }
+static void priv_retry(void *ud) { (void)ud; priv_timer = 0; priv_again(io_submit); }
+static void priv_flush(void) { priv_again(run_here); }
+
+static int parses(const char *text)
+{
+    Sj *v = text ? sj_parse(text) : NULL;
+    sj_free(v);
+    return v != NULL;
+}
+
+/* A missing or damaged private file comes back from its second copy like the stores; no .bad of
+ * the damaged one, it may hold secrets. */
+static char *priv_rescue(const char *name, const char *path, char *own)
+{
+    size_t n;
+    if (parses(own)) return own;
+    char *copy = fs_read_copy(path, &n);
+    if (!parses(copy)) { free(copy); return own; }
+    fprintf(stderr, "store: %s was %s, restored from its copy\n", path, own ? "damaged" : "missing");
+    free(own);
+    PrivSnap *s = priv_snap(name, copy);
+    if (s) io_submit(priv_io, s);
+    return copy;
+}
+
 int priv_read(const char *name, char **json)
 {
     if (json) *json = NULL;
@@ -576,18 +701,9 @@ int priv_read(const char *name, char **json)
             return *json ? 0 : -1;
         }
     char p[1024];
-    *json = fs_read_all(priv_path(name, p, sizeof p), NULL);
+    priv_path(name, p, sizeof p);
+    *json = priv_rescue(name, p, fs_read_all(p, NULL));
     return *json ? 0 : -1;
-}
-
-typedef struct { char path[1024]; char *text; } PrivSnap;
-
-static void priv_io(void *ud)
-{
-    PrivSnap *s = ud;
-    if (fs_write_atomic(s->path, s->text, strlen(s->text)) != 0) fprintf(stderr, "store: could not write %s\n", s->path);
-    free(s->text);
-    free(s);
 }
 
 int priv_write(const char *name, const char *json)
@@ -602,19 +718,15 @@ int priv_write(const char *name, const char *json)
         privs[at].json = NULL;
     }
     char *copy = strdup(json);
-    PrivSnap *s = calloc(1, sizeof *s);
-    if (!copy || !s || !(s->text = strdup(json))) {
+    PrivSnap *s = copy ? priv_snap(name, json) : NULL;
+    if (!s) {
         free(copy);
-        if (s) free(s->text);
-        free(s);
         if (!privs[at].json) n_privs--;
         return -1;
     }
     free(privs[at].json);
     privs[at].json = copy;
-    char dir[1024];
-    fs_mkdirs(path_of("priv", dir, sizeof dir));
-    priv_path(name, s->path, sizeof s->path);
+    privs[at].unsaved = 0;
     io_submit(priv_io, s);            /* in order on the io thread: a later write of the same name lands later */
     if (!strcmp(name, "devices")) {
         versions[ST_DEVICES]++;
@@ -628,11 +740,36 @@ int priv_write(const char *name, const char *json)
 static void load_file(const char *name, void (*load)(const char *, int *))
 {
     int bad = 0;
-    char *t = store__read(name, &bad);
+    char p[1024], *t = store__read(name, &bad);
+    int there = t != NULL;
+    if (there) {
+        load(t, &bad);
+        free(t);
+        if (!bad) return;
+        store__keep_bad(name);
+    }
+    size_t n;
+    t = fs_read_copy(path_of(name, p, sizeof p), &n);
     if (!t) return;
+    bad = 0;
     load(t, &bad);
+    if (!bad) {
+        fs_write_atomic(p, t, n);
+        fprintf(stderr, "store: %s was %s, restored from its copy\n", name, there ? "damaged" : "missing");
+    }
     free(t);
-    if (bad) store__keep_bad(name);
+}
+
+/* The session of a run that ended before it was written to watch_stats.json (crash, power cut, killed in the background). */
+static void load_part(void)
+{
+    char p[1024], *t = fs_read_all(path_of(file_of(ST_STATS)->part, p, sizeof p), NULL);
+    if (!t) return;
+    Sj *a = sj_parse(t);
+    if (a && a->type == SJ_ARR && stats__merge(a)) fprintf(stderr, "store: took the last session from watch_session.json\n");
+    else fs_remove(p);               /* damaged, or in watch_stats.json already; else its next write removes it */
+    sj_free(a);
+    free(t);
 }
 
 /* Empties every store in memory (tests, and a second store_init). */
@@ -646,6 +783,8 @@ void store__reset_all(void)
     home_user = NULL; home_blob = NULL; home_n = 0; home_loaded = 0;
     for (int i = 0; i < n_privs; i++) free(privs[i].json);
     n_privs = 0;
+    if (priv_timer) app_timer_cancel(priv_timer);
+    priv_timer = 0;
     for (int i = 0; i < N_FILES; i++) {
         if (files[i].timer) app_timer_cancel(files[i].timer);
         files[i].timer = 0;
@@ -664,17 +803,137 @@ int store_init(void)
     /* MainApp.cleanupVodHistoryAsync at app start: 200 recordings, then the watch statistics by the kept months */
     vod__prune(200);
     stats_prune();
+    load_part();
     return 0;
 }
 REGISTER_INIT(store_init, INIT_STORE);
 
-/* ---- full backup (data.md 7.3, data-12): decision gate, stays "unsupported" ---- */
+/* ---- full backup (data.md 7.3, format 2) ---- */
 
-int store_export_json(struct JsonW *w, unsigned what) { (void)w; (void)what; return -2; }
+static void put_list(JsonW *w, const char *key, const StrList *l)
+{
+    jw_key(w, key);
+    jw_arr(w);
+    for (int i = 0; i < l->n; i++) jw_str(w, l->v[i]);
+    jw_end(w);
+}
+
+/* the file's own text: vod.json and watch_stats.json already have the backup's columns */
+static void put_text(JsonW *w, const char *key, char *text)
+{
+    if (!text) { w->oom = 1; return; }
+    jw_key(w, key);
+    jw_raw(w, text);
+    free(text);
+}
+
+#define WANTS(k) (!what || (what & 1u << (k)))
+
+int store_export_json(struct JsonW *w, unsigned what)
+{
+    if (WANTS(ST_LIVE_HISTORY)) {
+        StrList l = { 0 };
+        if (hist_pref() != PREF_NONE) sl_split(&l, pref_str(hist_pref()), ',');
+        put_list(w, "live_history", &l);
+        sl_clear(&l);
+    }
+    if (WANTS(ST_FAVORITES)) put_list(w, "favorites", &favs);
+    if (WANTS(ST_CLIPS_SEEN)) put_list(w, "clips_seen", &seen);
+    if (WANTS(ST_PROGRESS)) put_text(w, "vod", vod__serialise());
+    if (WANTS(ST_STATS)) put_text(w, "watch_sessions", stats__serialise());
+    return w->oom ? -1 : 0;
+}
+
+/* an entry of a list of ids (digits) or clip slugs; NULL = not one, left out */
+static const char *entry(const Sj *e, int digits)
+{
+    const char *s = e->type == SJ_STR || (digits && e->type == SJ_NUM) ? e->str : NULL;
+    size_t n = s ? strlen(s) : 0;
+    if (!n || n > (digits ? 20u : 120u)) return NULL;
+    for (const char *p = s; *p; p++)
+        if (!((*p >= '0' && *p <= '9') || (!digits && ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || *p == '_' || *p == '-'))))
+            return NULL;
+    return s;
+}
+
+static int import_favorites(const Sj *a)
+{
+    int had = favs.n;
+    for (const Sj *e = a->child; e; e = e->next) {
+        const char *s = entry(e, 1);
+        if (s && sl_find(&favs, s) < 0) sl_push(&favs, s, strlen(s));
+    }
+    if (favs.n == had) return 0;
+    qsort(favs.v, (size_t)favs.n, sizeof favs.v[0], fav_cmp);
+    store__changed(ST_FAVORITES);
+    return favs.n - had;
+}
+
+/* the file's clips count as seen before the ones seen here; the newest CLIPS_MAX stay */
+static int import_clips(const Sj *a)
+{
+    StrList l = { 0 };
+    int taken = 0;
+    for (const Sj *e = a->child; e; e = e->next) {
+        const char *s = entry(e, 0);
+        if (s && sl_find(&seen, s) < 0 && sl_find(&l, s) < 0) sl_push(&l, s, strlen(s));
+    }
+    while (l.n && l.n + seen.n > CLIPS_MAX) sl_remove_at(&l, 0);
+    if ((taken = l.n) > 0) {
+        for (int i = 0; i < seen.n; i++) sl_push(&l, seen.v[i], strlen(seen.v[i]));
+        sl_clear(&seen);
+        seen = l;
+        store__changed(ST_CLIPS_SEEN);
+    } else sl_clear(&l);
+    return taken;
+}
+
+/* channels watched here stay in front */
+static int import_live_history(const Sj *a)
+{
+    StrList l = { 0 };
+    PrefId p = hist_pref();
+    if (p == PREF_NONE) return 0;
+    sl_split(&l, pref_str(p), ',');
+    int had = l.n;
+    for (const Sj *e = a->child; e && l.n < LIVEHIST_MAX; e = e->next) {
+        const char *s = entry(e, 1);
+        if (s && sl_find(&l, s) < 0) sl_push(&l, s, strlen(s));
+    }
+    int taken = l.n - had;
+    char *next = taken ? sl_join(&l, ',') : NULL;
+    sl_clear(&l);
+    if (!next) return 0;
+    pref_set_str(p, next);
+    free(next);
+    versions[ST_LIVE_HISTORY]++;
+    app_emit(EV_STORE, ST_LIVE_HISTORY, NULL, NULL);
+    return taken;
+}
+
+static int import_vod(const Sj *a)
+{
+    int taken = vod__merge(a);
+    if (taken) vod__prune(200);
+    return taken;
+}
 
 int store_import_json(const struct Sj *root, unsigned what, char *report, size_t n)
 {
-    (void)root; (void)what;
-    if (report && n) snprintf(report, n, "unsupported");
-    return -2;
+    static const struct { StoreKind kind; const char *key; int (*merge)(const Sj *); } KINDS[] = {
+        { ST_LIVE_HISTORY, "live_history", import_live_history }, { ST_FAVORITES, "favorites", import_favorites },
+        { ST_CLIPS_SEEN, "clips_seen", import_clips }, { ST_PROGRESS, "vod", import_vod },
+        { ST_STATS, "watch_sessions", stats__merge },
+    };
+    int taken = 0;
+    size_t at = 0;
+    if (report && n) report[0] = 0;
+    for (size_t i = 0; i < sizeof KINDS / sizeof KINDS[0]; i++) {
+        const Sj *a = WANTS(KINDS[i].kind) ? sj_get(root, KINDS[i].key) : NULL;
+        if (!a || a->type != SJ_ARR) continue;
+        int k = KINDS[i].merge(a);
+        taken += k;
+        if (report && at < n) at += (size_t)snprintf(report + at, n - at, "%s%s %d", at ? ", " : "", KINDS[i].key, k);
+    }
+    return taken;
 }

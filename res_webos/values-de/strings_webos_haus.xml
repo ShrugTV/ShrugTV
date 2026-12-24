@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Assistant connection and category change of favorites. -->
+<resources>
+    <string name="webos_mqtt_off">Aus</string>
+    <string name="webos_mqtt_no_address">Noch keine Broker-Adresse eingetragen</string>
+    <string name="webos_mqtt_connecting">Verbindung wird aufgebaut …</string>
+    <string name="webos_mqtt_connected">Verbunden mit %1$s</string>
+    <string name="webos_mqtt_login">Anmeldung abgelehnt – Benutzer und Passwort prüfen</string>
+    <string name="webos_mqtt_refused">Der Broker lehnt die Verbindung ab</string>
+    <string name="webos_mqtt_unreachable">Broker nicht erreichbar: %1$s</string>
+    <string name="webos_mqtt_host">Adresse nicht gefunden: %1$s</string>
+    <string name="webos_mqtt_cert">Das Zertifikat des Brokers ist nicht vertrauenswürdig</string>
+    <string name="webos_mqtt_tls">Keine verschlüsselte Verbindung zum Broker</string>
+    <string name="webos_mqtt_lost">Verbindung verloren, neuer Versuch läuft …</string>
+    <string name="webos_mqtt_login_toast">Home Assistant: Der Broker lehnt die Anmeldung ab. Benutzer und Passwort in den Einstellungen prüfen.</string>
+    <string name="settings_category_change">Kategoriewechsel meiner Favoriten</string>
+    <string name="settings_category_change_summary">Zeigt einen Hinweis, wenn ein Favorit die Kategorie wechselt, höchstens alle zwei Minuten</string>
+    <string name="settings_category_only">Nur bei diesen Kategorien</string>
+    <string name="settings_category_only_summary">Mit Komma getrennt, z. B. Minecraft, Dota 2. Leer: jeder Wechsel</string>
+    <string name="webos_category_card">%1$s wechselt die Kategorie</string>
+    <string name="webos_category_toast">%1$s wechselt zu %2$s</string>
+</resources>

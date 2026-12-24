@@ -5,5 +5,10 @@ Licensed under the GNU General Public License, version 3 (see LICENSE).
 Versions up to and including 2.4.0 were released under the Apache License, Version 2.0.
 
 ShrugTV is an unofficial client and is not affiliated with Twitch. Third-party components and their licences
-are listed in the app (Settings -> About ShrugTV -> Licences) and in docs/lizenzen/; those of the Windows app in
+are listed in the app (Settings -> App -> Licences) and in docs/lizenzen/; those of the Windows app in
 windows/THIRD-PARTY.txt, with the licence texts in windows/licenses/.
+
+The LG package contains lib/libshrugff.so, a small build of FFmpeg 6.1 (https://ffmpeg.org) under the GNU Lesser General
+Public License, version 2.1 or later (windows/licenses/LGPL-2.1.txt). The sources are unchanged; their address and SHA-256
+are in third_party/libs.json ("FFmpeg (LG)"), and tools/ffmpeg_lg.py builds the file. It is loaded by its name at run
+time: a build of your own with the same functions can take its place.

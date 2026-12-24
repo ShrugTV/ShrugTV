@@ -7,6 +7,7 @@
 #define SDL_MAIN_HANDLED
 #include "hub.h"
 #include "app.h"
+#include "chatpanel.h"
 #include "events.h"
 #include "reg.h"
 #include "model.h"
@@ -98,6 +99,8 @@ void player_switch(const Item *it, const ItemList *queue, int index, long start_
     fk_switch_start = start_ms;
     fk_switches++;
 }
+static char fk_unsent[900];
+void chat_panel_send(const char *text, unsigned ws, int no) { snprintf(fk_unsent, sizeof fk_unsent, "%s %u %d", text, ws, no); }
 void toast_system(const char *text) { snprintf(fk_toast, sizeof fk_toast, "%s", text); fk_toasts++; }
 void td_metric(const char *name, double v) { (void)name; (void)v; }
 void td_log(const char *fmt, ...) { (void)fmt; }
@@ -512,6 +515,8 @@ static void dispatch(void)
     CHECK(fk_toasts == 2 && !strcmp(fk_toast, "Doorbell: "));
     hub_dispatch("notify", "Hi");
     CHECK(fk_toasts == 3 && !strcmp(fk_toast, "Hi"));
+    hub_dispatch("chat_message", " hi ");           /* no chat to send to: chatsend.c says so */
+    CHECK(!strcmp(fk_unsent, "hi 0 0"));
     hub_dispatch("pause", "");                      /* needs a player: nothing */
     hub_dispatch("volume", "20");
     CHECK(fk_switches == 3 && fk_toasts == 3 && fk_sink_calls == 0);

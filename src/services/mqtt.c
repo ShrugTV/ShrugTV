@@ -7,18 +7,24 @@
  *  - main: settings (the password moves into priv/mqtt.json, the field keeps the mask), start/stop, the 1.5 s restart
  *    after a pref_mqtt_* change, the 120 s linger after the app went to the background (EV_FOREGROUND), hub events
  *    (EV_HUB_EVENT from hub.c) and the followed-channels list (a JP_IDLE job, built in its done()).
- *  - one bridge thread per start(): a small MQTT 3.1.1 client over a plain TCP socket (CONNECT with Last Will,
- *    PUBLISH QoS 1, SUBSCRIBE, UNSUBSCRIBE, PINGREQ, reconnect 1..60 s doubling) and MqttBridge's session: owner check,
+ *  - one bridge thread per start(): a small MQTT 3.1.1 client over a plain TCP socket, or over TLS for ssl:// (libcurl's
+ *    raw connection as in sevenws.c, checked against the app's CA list) (CONNECT with Last Will, PUBLISH QoS 1,
+ *    SUBSCRIBE, UNSUBSCRIBE, PINGREQ, reconnect 1..60 s doubling) and MqttBridge's session: owner check,
  *    orphan removal, online, discovery, state, commands to hub_dispatch, the state collector (1 s debounce, interval
  *    while something plays), the outgoing queue. The UI thread never waits on the network; stop() only sets a flag,
  *    the thread says goodbye (offline, DISCONNECT) and ends by itself.
+ *    While only sound plays it has the main thread look once a second whether anybody needs the picture (screen_look).
  *  - httpd: mqtt_info_json for GET /api/mqtt (api_mqtt.c) copies the settings through app_call_sync.
  * Every publish is QoS 1 and fire-and-forget like HiveMQ's async client: a PUBACK is consumed, nothing is resent; a
  * publish while not connected is dropped.
  *
- * Deviations, all invisible in Home Assistant (docs/arch/P33.md): ssl:// is not supported yet (status
- * "error: ..."); the device hash is a random id kept in priv/mqtt.json instead of SHA-256(ANDROID_ID); the model name
- * comes from /var/run/nyx/device_info.json (assumption, TV check).
+ * The connection's state is kept twice: an English line with the cause (log, /api/mqtt, tests) and a MqState, which
+ * mqtt_status_tr puts into words for the settings row, its hint and /api/settings. A refused login (wrong user name or
+ * password) says so once in a toast and is tried again only every 10 minutes.
+ *
+ * Deviations, all invisible in Home Assistant (docs/arch/P33.md): the device hash is a random id kept in
+ * priv/mqtt.json instead of SHA-256(ANDROID_ID); the model name comes from /var/run/nyx/device_info.json (assumption,
+ * TV check).
  */
 #ifdef _WIN32
 #ifndef _WIN32_WINNT
@@ -30,20 +36,25 @@
 #include "account.h"
 #include "crypto.h"
 #include "events.h"
+#include "ha.h"
 #include "hub.h"
 #include "jobs.h"
 #include "jw.h"
+#include "keys.h"
 #include "log.h"
 #include "netstat.h"
 #include "clock.h"
 #include "model.h"
+#include "player.h"
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "scr.h"
 #include "sj.h"
 #include "store.h"
 #include "strings_ids.h"
 #include "tapi.h"
+#include "toast.h"
 #include "tr.h"
 #include "utf.h"
 
@@ -168,41 +179,17 @@ static int thread_spawn(void *ud)
     return r ? -1 : 0;
 }
 #endif
+#include <curl/curl.h>            /* after winsock2.h */
 
-/* ---- ha.c (P33 has no header of its own; cr_P33.md 1) ---- */
-enum { HA_INFO = 1, HA_AVATAR = 2, HA_PREVIEW = 4, HA_EVENTS = 8, HA_FOLLOWED = 16, HA_CONTROLS = 32, HA_ALL = 63 };
-typedef struct HaDisc {
-    char device_id[64], device_name[128], model[96], sw_version[40];
-    int commands;
-    char topic_prefix[72], discovery_prefix[72];
-    unsigned groups;
-    char base[144], node_id[80];
-    char owner_topic[160], discovery_root[176], availability_topic[176], state_topic[160], event_topic[160];
-    char followed_topic[160], command_wildcard[160];
-} HaDisc;
-typedef struct HaFollowItem {
-    const char *login, *name, *game, *title;
-    long long viewers;
-    int favorite;
-} HaFollowItem;
-typedef void (*HaConfigFn)(const char *topic, const char *payload, void *ud);
-void ha_normalise_url(const char *raw, char *out, size_t n);
-int  ha_url_usable(const char *url);
-void ha_topic_prefix(const char *raw, char *out, size_t n);
-void ha_discovery_prefix(const char *raw, char *out, size_t n);
-void ha_device_id_from(const char *name, const char *hash, char *out, size_t n);
-void ha_disc_init(HaDisc *d, const char *device_id, const char *device_name, const char *model, const char *sw_version,
-                  int commands, const char *topic_prefix, const char *discovery_prefix, unsigned groups);
-int  ha_disc_configs(const HaDisc *d, const char (*qualities)[40], int n_qualities, HaConfigFn fn, void *ud);
-void ha_disc_counts_json(const HaDisc *d, JsonW *w);
-char *ha_followed_build(const HaFollowItem *live, int n_live, const HaFollowItem *followed, int n_followed,
-                        long long now_ms);
-int  ha_state_json(const HubState *s, long long now_ms, const char *app_version, JsonW *w);
-int  ha_state_active(const HubState *s);
+/* libcurl of net.c (not part of net.h) */
+void *net_curl_fn(const char *name);
+const char *net_ca_path(void);
 
 /* ---- this file's functions used by api_mqtt.c and tests/test_mqtt.c ---- */
-int  mqtt_info_json(JsonW *w);
+int  mqtt_info_json(JsonW *w, Lang l);
 const char *mqtt_status_text(char *buf, size_t n);
+const char *mqtt_status_tr(Lang l, char *buf, size_t n);
+extern void (*mqtt_on_status)(void);
 void mqtt_start(void);
 void mqtt_stop(void);
 int  mqtt_running(void);
@@ -221,7 +208,11 @@ int  mqtt_running(void);
 
 /* timing, shortened by the tests (mqtt__set_timing) */
 static unsigned owner_wait_ms = 1500, debounce_ms = 1000, reconnect_first_ms = 1000, reconnect_max_ms = 60000;
-static unsigned tick_ms = 250;
+static unsigned tick_ms = 250, login_retry_ms = 10 * 60000;
+static unsigned screen_look_ms = 1000, screen_idle_ms = 30000;        /* mqtt__screen_timing */
+/* A login that worked before with these settings may be refused for a while (Home Assistant restarts, its broker add-on
+ * asks it for the users): that many tries with the normal backoff, about 4 minutes, before it counts as wrong. */
+#define LOGIN_TRIES 9
 
 /* ------------------------------------------------------------------------------------------- settings */
 
@@ -459,6 +450,17 @@ static void override_key(const MqttCfg *c, char *out, size_t n) { snprintf(out, 
 
 /* ------------------------------------------------------------------------------------- shared state */
 
+typedef enum {
+    MS_OFF, MS_NO_ADDRESS, MS_CONNECTING, MS_CONNECTED,
+    MS_LOGIN,                     /* CONNACK 4 or 5: the user name or the password */
+    MS_REFUSED,                   /* the broker answers and says no for another reason */
+    MS_UNREACHABLE,               /* nobody answers at this address */
+    MS_HOST,                      /* the name does not resolve */
+    MS_CERT,                      /* TLS: the broker's certificate does not check out */
+    MS_TLS,                       /* TLS: no encrypted connection */
+    MS_LOST                       /* was connected, tries again */
+} MqState;
+
 typedef struct OutMsg { struct OutMsg *next; char *topic, *payload; int retain; } OutMsg;
 
 typedef struct Bridge {
@@ -475,21 +477,55 @@ static struct {
     Bridge *cur;                  /* the running bridge, NULL = stopped */
     unsigned gen;
     int threads;
+    MqState state;
     char status[200];
+    int login_told;               /* the refused login was shown (once until a login works or a setting changes) */
     long long last_publish_ms, connected_since_ms;
     int have_cfg, have_disc, have_orphaned;
     MqttCfg cfg;                  /* settings of the last start */
     HaDisc disc, orphaned;
     char *followed_sig;           /* FollowedList.signature of the last followed message, NULL = none */
+    int screen_idle;              /* the last look: nobody needs the picture (screen_look) */
 } g = { .status = "off" };
 
-static void set_status_locked(const char *s) { snprintf(g.status, sizeof g.status, "%s", s); }
+/* main thread, after every change of the state: the settings page shows it (set by api_mqtt.c) */
+void (*mqtt_on_status)(void);
+static void status_moved(void *ud) { (void)ud; if (mqtt_on_status) mqtt_on_status(); }
+
+static void set_status_locked(MqState st, const char *s)
+{
+    int moved = g.state != st;
+    g.state = st;
+    snprintf(g.status, sizeof g.status, "%s", s);
+    if (moved) app_post(status_moved, NULL);
+}
 
 const char *mqtt_status_text(char *buf, size_t n)
 {
     lock();
     snprintf(buf, n, "%s", g.status);
     unlock();
+    return buf;
+}
+
+/* the state in words, in the language l (any thread) */
+const char *mqtt_status_tr(Lang l, char *buf, size_t n)
+{
+    static const StrId TEXT[] = {
+        [MS_OFF] = S_webos_mqtt_off, [MS_NO_ADDRESS] = S_webos_mqtt_no_address,
+        [MS_CONNECTING] = S_webos_mqtt_connecting, [MS_CONNECTED] = S_webos_mqtt_connected,
+        [MS_LOGIN] = S_webos_mqtt_login, [MS_REFUSED] = S_webos_mqtt_refused,
+        [MS_UNREACHABLE] = S_webos_mqtt_unreachable, [MS_HOST] = S_webos_mqtt_host, [MS_CERT] = S_webos_mqtt_cert,
+        [MS_TLS] = S_webos_mqtt_tls, [MS_LOST] = S_webos_mqtt_lost
+    };
+    char host[256], at[280];
+    lock();
+    MqState st = g.state;
+    snprintf(host, sizeof host, "%s", g.cfg.host);
+    snprintf(at, sizeof at, strchr(host, ':') ? "[%s]:%d" : "%s:%d", host, g.cfg.port);
+    unlock();
+    TrArg a = TA_S(st == MS_HOST ? host : at);
+    tr_format_in(l, buf, n, tr_in(l, TEXT[st]), &a, 1);
     return buf;
 }
 
@@ -647,7 +683,7 @@ long mqtt__frame(const unsigned char *p, size_t n, unsigned *hdr, size_t *body_o
     *hdr = p[0];
     *body_off = i + 1;
     *body_len = rem;
-    return (long)(i + 1 + rem);
+    return (long)i + 1 + (long)rem;
 }
 
 /* PUBLISH body: topic (into topic, NUL-terminated, cut to tn-1), packet id (QoS > 0), payload range. 0 = ok. */
@@ -677,10 +713,12 @@ int mqtt__dec_publish(unsigned hdr, const unsigned char *b, size_t n, char *topi
 typedef struct {
     Bridge *b;
     sock_t s;
+    CURL *tls;                    /* ssl://: the connection belongs to libcurl, s is its socket */
     unsigned char *rx;
     size_t rx_n, rx_cap;
     unsigned next_pid;
     uint64_t last_tx, last_rx, ping_sent;
+    MqState why;                  /* what a failed connect was, cause in English */
     char cause[160];
     /* owner check */
     const char *wait_topic;
@@ -698,11 +736,90 @@ static int stopped(Bridge *b)
     return s;
 }
 
-static void status_if_current(Bridge *b, const char *s)
+static void status_if_current(Bridge *b, MqState st, const char *s)
 {
     lock();
-    if (g.cur == b) set_status_locked(s);
+    if (g.cur == b) set_status_locked(st, s);
     unlock();
+}
+
+static int fail(Sess *x, MqState why, const char *cause)
+{
+    x->why = why;
+    snprintf(x->cause, sizeof x->cause, "%s", cause);
+    return -1;
+}
+
+/* ---- the transport: a plain socket, or libcurl's raw connection (CONNECT_ONLY, TLS done by libcurl) ---- */
+
+static struct {
+    CURL *(*init)(void);
+    CURLcode (*setopt)(CURL *, CURLoption, ...);
+    CURLcode (*perform)(CURL *);
+    CURLcode (*getinfo)(CURL *, CURLINFO, ...);
+    void (*cleanup)(CURL *);
+    CURLcode (*send)(CURL *, const void *, size_t, size_t *);
+    CURLcode (*recv)(CURL *, void *, size_t, size_t *);
+    int ok;
+} K;
+
+static int curl_ready(void)
+{
+    lock();
+    if (!K.ok) {
+        *(void **)&K.init = net_curl_fn("curl_easy_init");
+        *(void **)&K.setopt = net_curl_fn("curl_easy_setopt");
+        *(void **)&K.perform = net_curl_fn("curl_easy_perform");
+        *(void **)&K.getinfo = net_curl_fn("curl_easy_getinfo");
+        *(void **)&K.cleanup = net_curl_fn("curl_easy_cleanup");
+        *(void **)&K.send = net_curl_fn("curl_easy_send");
+        *(void **)&K.recv = net_curl_fn("curl_easy_recv");
+        K.ok = K.init && K.setopt && K.perform && K.getinfo && K.cleanup && K.send && K.recv ? 1 : -1;
+    }
+    int ok = K.ok > 0;
+    unlock();
+    return ok;
+}
+
+/* bytes sent, 0 = TLS takes none right now, -1 = the connection is gone */
+static long x_send(Sess *x, const void *d, size_t n)
+{
+    if (!x->tls) {
+        long r = (long)S_SEND(x->s, d, n);
+        return r > 0 ? r : -1;
+    }
+    size_t k = 0;
+    CURLcode rc = K.send(x->tls, d, n, &k);
+    return rc == CURLE_OK ? (long)k : rc == CURLE_AGAIN ? 0 : -1;
+}
+
+static long x_recv(Sess *x, void *d, size_t n)
+{
+    if (!x->tls) {
+        long r = (long)S_RECV(x->s, d, n);
+        return r > 0 ? r : -1;
+    }
+    size_t k = 0;
+    CURLcode rc = K.recv(x->tls, d, n, &k);
+    return rc == CURLE_AGAIN ? 0 : rc == CURLE_OK && k ? (long)k : -1;
+}
+
+/* Up to n bytes, waiting at most ms for them: 0 = none yet, -1 = the connection is gone. TLS is asked before the wait:
+ * libcurl may hold decrypted bytes while the socket is quiet. */
+static long recv_wait(Sess *x, void *d, size_t n, int ms)
+{
+    long got = x->tls ? x_recv(x, d, n) : 0;
+    if (got) return got;
+    int r = poll_in(x->s, ms);
+    return r > 0 ? x_recv(x, d, n) : r;
+}
+
+static void x_close(Sess *x)
+{
+    if (x->tls) K.cleanup(x->tls);
+    else if (x->s != BAD_SOCK) S_CLOSE(x->s);
+    x->tls = NULL;
+    x->s = BAD_SOCK;
 }
 
 static unsigned pid_next(Sess *x)
@@ -715,11 +832,13 @@ static int send_all(Sess *x, const MqBuf *f)
 {
     if (f->oom) return -1;
     size_t off = 0;
+    uint64_t end = mono_ms() + 5000;
     while (off < f->n) {
-        int w = poll_out(x->s, 5000);
-        if (w <= 0) { snprintf(x->cause, sizeof x->cause, "send timed out"); return -1; }
-        long r = (long)S_SEND(x->s, f->p + off, f->n - off);
-        if (r <= 0) { snprintf(x->cause, sizeof x->cause, "connection closed while sending"); return -1; }
+        if (poll_out(x->s, 5000) <= 0 || mono_ms() > end) return fail(x, MS_LOST, "send timed out");
+        long r = x_send(x, f->p + off, f->n - off);
+        if (r < 0) return fail(x, MS_LOST, "connection closed while sending");
+        if (r == 0) nap(5);
+        else end = mono_ms() + 5000;
         off += (size_t)r;
     }
     x->last_tx = mono_ms();
@@ -759,10 +878,8 @@ static int handle_packet(Sess *x, unsigned hdr, const unsigned char *body, size_
         unsigned pid;
         const unsigned char *pl;
         size_t pln;
-        if (mqtt__dec_publish(hdr, body, n, topic, sizeof topic, &pid, &pl, &pln)) {
-            snprintf(x->cause, sizeof x->cause, "malformed PUBLISH");
-            return -1;
-        }
+        if (mqtt__dec_publish(hdr, body, n, topic, sizeof topic, &pid, &pl, &pln))
+            return fail(x, MS_LOST, "malformed PUBLISH");
         if (((hdr >> 1) & 3) == 1) {
             MqBuf f = { 0 };
             mqtt__enc_simple(&f, 0x40, 1, pid);
@@ -783,6 +900,11 @@ static int handle_packet(Sess *x, unsigned hdr, const unsigned char *body, size_
         if (!b->cfg.commands || strncmp(topic, b->disc.base, bl) || strncmp(topic + bl, "/cmd/", 5)) return 0;
         const char *name = strrchr(topic, '/') + 1;
         if (!known_command(name)) return 0;
+        if ((hdr & 1) && !strcmp(name, "chat_message")) {      /* retained: it would go out again at every connect */
+            LOGW(TAG, "a retained chat message is not sent; publish it without the retain flag");
+            hub_event("chat_not_sent", "{\"code\":\"retained\",\"reason\":\"retained message\"}");
+            return 0;
+        }
         char *p = malloc(pln + 1);
         if (!p) return 0;
         memcpy(p, pl, pln);
@@ -804,26 +926,24 @@ static int handle_packet(Sess *x, unsigned hdr, const unsigned char *body, size_
 /* reads what is there (waits up to ms) and handles every complete packet; -1 = the connection is gone */
 static int pump(Sess *x, int ms)
 {
-    int r = poll_in(x->s, ms);
-    if (r < 0) { snprintf(x->cause, sizeof x->cause, "socket error"); return -1; }
-    if (r == 0) return 0;
     if (x->rx_cap - x->rx_n < 4096) {
         size_t cap = x->rx_cap ? x->rx_cap * 2 : 8192;
-        if (cap > MAX_PACKET + 8192) { snprintf(x->cause, sizeof x->cause, "packet too large"); return -1; }
+        if (cap > MAX_PACKET + 8192) return fail(x, MS_LOST, "packet too large");
         unsigned char *p = realloc(x->rx, cap);
-        if (!p) { snprintf(x->cause, sizeof x->cause, "out of memory"); return -1; }
+        if (!p) return fail(x, MS_LOST, "out of memory");
         x->rx = p;
         x->rx_cap = cap;
     }
-    long got = (long)S_RECV(x->s, x->rx + x->rx_n, x->rx_cap - x->rx_n);
-    if (got <= 0) { snprintf(x->cause, sizeof x->cause, "the broker closed the connection"); return -1; }
+    long got = recv_wait(x, x->rx + x->rx_n, x->rx_cap - x->rx_n, ms);
+    if (got < 0) return fail(x, MS_LOST, "the broker closed the connection");
+    if (got == 0) return 0;
     x->rx_n += (size_t)got;
     x->last_rx = mono_ms();
     for (;;) {
         unsigned hdr;
         size_t off, len;
         long f = mqtt__frame(x->rx, x->rx_n, &hdr, &off, &len);
-        if (f < 0) { snprintf(x->cause, sizeof x->cause, "malformed packet"); return -1; }
+        if (f < 0) return fail(x, MS_LOST, "malformed packet");
         if (f == 0) break;
         if (handle_packet(x, hdr, x->rx + off, len)) return -1;
         memmove(x->rx, x->rx + f, x->rx_n - (size_t)f);
@@ -857,11 +977,17 @@ static void disconnect(Sess *x)
     }
 }
 
-/* TCP connect with a timeout that a stop interrupts; then CONNECT and CONNACK. BAD_SOCK on failure (cause set). */
-static sock_t open_connection(Bridge *b, Sess *x)
+static int no_host(Sess *x, const char *host)
+{
+    char why[160];
+    snprintf(why, sizeof why, "unknown host %.100s", host);
+    return fail(x, MS_HOST, why);
+}
+
+/* TCP connect with a timeout that a stop interrupts; -1 on failure (cause set) */
+static int tcp_open(Bridge *b, Sess *x, uint64_t deadline)
 {
     MqttCfg *c = &b->cfg;
-    if (net_load()) { snprintf(x->cause, sizeof x->cause, "no network library"); return BAD_SOCK; }
     struct addrinfo hints, *res = NULL;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
@@ -873,10 +999,9 @@ static sock_t open_connection(Bridge *b, Sess *x)
 #else
     int gai = getaddrinfo(c->host, port, &hints, &res);
 #endif
-    if (gai || !res) { snprintf(x->cause, sizeof x->cause, "unknown host %s", c->host); return BAD_SOCK; }
+    if (gai || !res) return no_host(x, c->host);
     sock_t s = BAD_SOCK;
-    uint64_t deadline = mono_ms() + CONNECT_TIMEOUT_MS;
-    snprintf(x->cause, sizeof x->cause, "connection refused");
+    fail(x, MS_UNREACHABLE, "connection refused");
     for (struct addrinfo *a = res; a && s == BAD_SOCK && !stopped(b); a = a->ai_next) {
 #ifdef _WIN32
         sock_t t = mws.socket(a->ai_family, a->ai_socktype, a->ai_protocol);
@@ -907,7 +1032,7 @@ static sock_t open_connection(Bridge *b, Sess *x)
             ok = 1;
         }
         if (!ok) {
-            if (mono_ms() >= deadline) snprintf(x->cause, sizeof x->cause, "connect timed out");
+            if (mono_ms() >= deadline) fail(x, MS_UNREACHABLE, "connect timed out");
             S_CLOSE(t);
             continue;
         }
@@ -925,43 +1050,93 @@ static sock_t open_connection(Bridge *b, Sess *x)
 #else
     freeaddrinfo(res);
 #endif
-    if (s == BAD_SOCK) return BAD_SOCK;
+    x->s = s;
+    return s == BAD_SOCK ? -1 : 0;
+}
+
+static int tls_progress(void *ud, curl_off_t dt, curl_off_t dn, curl_off_t ut, curl_off_t un)
+{
+    (void)dt; (void)dn; (void)ut; (void)un;
+    return stopped(ud);                            /* a stop interrupts the connect */
+}
+
+/* The same over TLS: the certificate must come from an authority of the app's CA list and name this host. A broker
+ * with a home-made certificate is refused (MS_CERT), never accepted unchecked. */
+static int tls_open(Bridge *b, Sess *x)
+{
+    MqttCfg *c = &b->cfg;
+    if (!curl_ready() || !(x->tls = K.init())) return fail(x, MS_TLS, "no TLS library");
+    char url[300], why[80];
+    snprintf(url, sizeof url, strchr(c->host, ':') ? "https://[%s]:%d/" : "https://%s:%d/", c->host, c->port);
+    K.setopt(x->tls, CURLOPT_URL, url);
+    K.setopt(x->tls, CURLOPT_CONNECT_ONLY, 1L);
+    K.setopt(x->tls, CURLOPT_SSL_ENABLE_ALPN, 0L);  /* no web protocol to agree on, so never HTTP/2 either ... */
+    K.setopt(x->tls, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);   /* ... */
+    K.setopt(x->tls, CURLOPT_NOSIGNAL, 1L);
+    K.setopt(x->tls, CURLOPT_CONNECTTIMEOUT_MS, (long)CONNECT_TIMEOUT_MS);
+    const char *ca = net_ca_path();
+    if (ca && *ca) K.setopt(x->tls, CURLOPT_CAINFO, ca);
+    if (K.setopt(x->tls, CURLOPT_XFERINFOFUNCTION, tls_progress) == CURLE_OK) {
+        K.setopt(x->tls, CURLOPT_XFERINFODATA, b);
+        K.setopt(x->tls, CURLOPT_NOPROGRESS, 0L);
+    }
+    curl_socket_t s = CURL_SOCKET_BAD;
+    CURLcode rc = K.perform(x->tls);
+    if (rc == CURLE_OK && K.getinfo(x->tls, CURLINFO_ACTIVESOCKET, &s) == CURLE_OK && s != CURL_SOCKET_BAD) {
+        x->s = s;
+        return 0;
+    }
+    x_close(x);
+    switch (rc) {
+    case CURLE_COULDNT_RESOLVE_HOST: return no_host(x, c->host);
+    case CURLE_COULDNT_CONNECT: return fail(x, MS_UNREACHABLE, "connection refused");
+    case CURLE_OPERATION_TIMEDOUT: return fail(x, MS_UNREACHABLE, "connect timed out");
+    case CURLE_PEER_FAILED_VERIFICATION: case CURLE_SSL_ISSUER_ERROR:
+        return fail(x, MS_CERT, "the broker's certificate is not trusted");
+    default:
+        snprintf(why, sizeof why, "no TLS connection (libcurl %d)", (int)rc);
+        return fail(x, MS_TLS, why);
+    }
+}
+
+/* The connection, then CONNECT and CONNACK. 0 = x->s is up, -1 = failed (why and cause set, nothing left open). */
+static int open_connection(Bridge *b, Sess *x)
+{
+    MqttCfg *c = &b->cfg;
+    if (net_load()) return fail(x, MS_UNREACHABLE, "no network library");
+    uint64_t deadline = mono_ms() + CONNECT_TIMEOUT_MS;
+    if (c->tls ? tls_open(b, x) : tcp_open(b, x, deadline)) return -1;
 
     /* CONNECT: client id with the device hash (two TVs of the same name must not kick each other off) */
-    x->s = s;
     char cid[128];
     snprintf(cid, sizeof cid, "shrugtv-%s-%s", b->disc.device_id, c->hash);
     MqBuf f = { 0 };
     mqtt__enc_connect(&f, cid, c->user, c->password, b->disc.availability_topic, "offline", KEEP_ALIVE_S);
     int r = send_all(x, &f);
     b_free(&f);
-    if (r) { S_CLOSE(s); return BAD_SOCK; }
     /* CONNACK within the connect timeout */
     unsigned char ack[4];
     size_t got = 0;
-    while (got < 4 && !stopped(b) && mono_ms() < deadline) {
-        int w = poll_in(s, 100);
-        if (w < 0) break;
-        if (w == 0) continue;
-        long k = (long)S_RECV(s, ack + got, 4 - got);
-        if (k <= 0) break;
+    while (!r && got < 4 && !stopped(b) && mono_ms() < deadline) {
+        long k = recv_wait(x, ack + got, 4 - got, 100);
+        if (k < 0) break;
         got += (size_t)k;
     }
     if (got < 4 || ack[0] != 0x20 || ack[1] != 2) {
-        snprintf(x->cause, sizeof x->cause, got < 4 && mono_ms() >= deadline ? "no answer from the broker" :
-                 "the broker closed the connection");
-        S_CLOSE(s);
-        return BAD_SOCK;
+        x_close(x);
+        return got < 4 && mono_ms() >= deadline ? fail(x, MS_UNREACHABLE, "no answer from the broker") :
+               fail(x, MS_REFUSED, "the broker closed the connection");
     }
     if (ack[3] != 0) {
         static const char *const RC[] = { "", "unacceptable protocol version", "identifier rejected",
                                           "server unavailable", "bad user name or password", "not authorized" };
-        snprintf(x->cause, sizeof x->cause, "connection refused: %s", ack[3] < 6 ? RC[ack[3]] : "unknown reason");
-        S_CLOSE(s);
-        return BAD_SOCK;
+        char why[80];
+        snprintf(why, sizeof why, "connection refused: %s", ack[3] < 6 ? RC[ack[3]] : "unknown reason");
+        x_close(x);
+        return fail(x, ack[3] == 4 || ack[3] == 5 ? MS_LOGIN : MS_REFUSED, why);
     }
     x->last_rx = mono_ms();
-    return s;
+    return 0;
 }
 
 /* the retained message on topic, or "" when there is none within owner_wait_ms (MqttBridge.readRetained) */
@@ -1031,6 +1206,40 @@ static int same_qualities(const HubState *a, const HubState *b)
     return 1;
 }
 
+/* ---- "Screen not needed": Home Assistant may switch the TV's picture off ---- */
+
+static int only_sound(const HubState *hs)
+{
+    return hs->audio_only && !hs->chat_visible && !hs->multiview &&
+           (hs->status == HUB_PLAYING || hs->status == HUB_BUFFERING || hs->status == HUB_PAUSED);
+}
+
+/* main thread, posted by the bridge once a second while only sound plays: app and player are in front, no menu or page
+ * lies over the picture, and nobody pressed a key or moved the pointer for 30 s */
+static void screen_look(void *ud)
+{
+    (void)ud;
+    const Screen *s = nav_top();
+    Uint32 quiet = app_now() - keys_last_interaction();
+    int idle = app_foreground() && s && s->def && s->def->name && !strcmp(s->def->name, "player") &&
+               !player_overlay_open() && quiet >= screen_idle_ms;
+    lock();
+    int moved = g.screen_idle != idle;
+    g.screen_idle = idle;
+    unlock();
+    if (moved) LOGI(TAG, "Screen not needed: %s (last key %u s ago)", idle ? "on" : "off", (unsigned)(quiet / 1000));
+}
+
+/* the snapshot to publish */
+static void take_snapshot(HubState *hs)
+{
+    hub_get(hs);
+    lock();
+    if (only_sound(hs)) hs->screen_idle = g.screen_idle;
+    else g.screen_idle = 0;
+    unlock();
+}
+
 static void request_followed(void *ud);
 
 /* the main thread's part of "the owner check found another TV" (MqttBridge.claimAndPublish) */
@@ -1088,7 +1297,7 @@ static int session(Sess *x, int *collectors, uint64_t *next_interval, uint64_t *
     }
     if (publish(x, b->disc.availability_topic, "online", 1) < 0) return 1;
     HubState hs, seen, sent;
-    hub_get(&hs);
+    take_snapshot(&hs);
     if (publish_discovery(x, &hs)) return 1;
     HubState qual = hs;
     if (b->cfg.commands) {
@@ -1101,7 +1310,7 @@ static int session(Sess *x, int *collectors, uint64_t *next_interval, uint64_t *
     }
     if (publish_state(x, &hs)) return 1;
     seen = sent = hs;
-    uint64_t now = mono_ms(), changed_at = now;
+    uint64_t now = mono_ms(), changed_at = now, look_at = now;
     lock();
     b->connected = 1;
     unlock();
@@ -1129,7 +1338,8 @@ static int session(Sess *x, int *collectors, uint64_t *next_interval, uint64_t *
 
         /* state: on every snapshot change, debounced (StateFlow.debounce(1_000)); the discovery again when the
          * quality list changed */
-        hub_get(&hs);
+        take_snapshot(&hs);
+        if (only_sound(&hs) && now >= look_at) { look_at = now + screen_look_ms; app_post(screen_look, NULL); }
         if (memcmp(&hs, &seen, sizeof hs)) { seen = hs; changed_at = now; }
         if (memcmp(&seen, &sent, sizeof seen) && now - changed_at >= debounce_ms) {
             if (!same_qualities(&seen, &qual)) {
@@ -1161,7 +1371,7 @@ static int session(Sess *x, int *collectors, uint64_t *next_interval, uint64_t *
         outq_free(q);
         /* keep-alive: a PINGREQ when nothing went out for 30 s; no answer within another 30 s = lost */
         if (x->ping_sent && now - x->ping_sent > KEEP_ALIVE_S * 1000u) {
-            snprintf(x->cause, sizeof x->cause, "no answer to the keep-alive");
+            fail(x, MS_LOST, "no answer to the keep-alive");
             return 1;
         }
         if (!x->ping_sent && now - x->last_tx >= KEEP_ALIVE_S * 1000u) {
@@ -1184,35 +1394,52 @@ static int wait_or_stop(Bridge *b, unsigned ms)
     return netstat_gen() != ng;
 }
 
+/* main thread: the refused login, said once until a login works or a setting changes */
+static void login_toast(void *ud) { (void)ud; toast_system(tr(S_webos_mqtt_login_toast)); }
+
+static void login_refused(Bridge *b)
+{
+    lock();
+    int tell = g.cur == b && !g.login_told;
+    if (tell) g.login_told = 1;
+    unlock();
+    if (tell) app_post(login_toast, NULL);
+}
+
 static void run(Bridge *b)
 {
-    int ever = 0, collectors = 0;
+    int ever = 0, collectors = 0, refused = 0;
     uint64_t next_interval = 0, next_followed = 0;
     unsigned delay = reconnect_first_ms;
     Sess x;
     memset(&x, 0, sizeof x);
     x.b = b;
+    x.s = BAD_SOCK;
     while (!stopped(b)) {
         x.rx_n = 0;
         x.ping_sent = 0;
         x.cause[0] = 0;
-        sock_t s = open_connection(b, &x);
-        if (s == BAD_SOCK) {
+        if (open_connection(b, &x)) {
             if (stopped(b)) break;
             char st[200];
             snprintf(st, sizeof st, "%s%s", ever ? "connection lost: " : "cannot connect: ", x.cause);
-            status_if_current(b, st);
+            status_if_current(b, x.why, st);
             LOGW(TAG, "%s", st);
-            if (wait_or_stop(b, delay)) delay = reconnect_first_ms;
+            /* a wrong password does not get right by asking again */
+            int wrong = x.why == MS_LOGIN && ++refused > (ever ? LOGIN_TRIES : 0);
+            if (wrong) login_refused(b);
+            if (wait_or_stop(b, wrong ? login_retry_ms : delay)) delay = reconnect_first_ms;
             else delay = delay * 2 > reconnect_max_ms ? reconnect_max_ms : delay * 2;
             continue;
         }
         ever = 1;
+        refused = 0;
         delay = reconnect_first_ms;
         lock();
         if (g.cur == b) {
-            set_status_locked("connected");
+            set_status_locked(MS_CONNECTED, "connected");
             g.connected_since_ms = wall_ms();
+            g.login_told = 0;
         }
         unlock();
         LOGI(TAG, "Connected to %s", b->cfg.url);
@@ -1223,11 +1450,11 @@ static void run(Bridge *b)
         b->outq = b->outq_tail = NULL;
         b->n_outq = 0;
         unlock();
-        S_CLOSE(x.s);
+        x_close(&x);
         if (r != 1) break;
         char st[200];
         snprintf(st, sizeof st, "connection lost: %s", x.cause[0] ? x.cause : "?");
-        status_if_current(b, st);
+        status_if_current(b, MS_LOST, st);
         LOGW(TAG, "%s", st);
         if (wait_or_stop(b, delay)) delay = reconnect_first_ms;
         else delay = delay * 2 > reconnect_max_ms ? reconnect_max_ms : delay * 2;
@@ -1267,7 +1494,8 @@ void mqtt_start(void)
     cfg_load(&c);
     if (!c.usable) {
         lock();
-        set_status_locked(c.enabled ? "no broker address" : "off");
+        if (c.enabled) set_status_locked(MS_NO_ADDRESS, "no broker address");
+        else set_status_locked(MS_OFF, "off");
         g.cfg = c;
         g.have_cfg = 1;
         unlock();
@@ -1291,14 +1519,6 @@ void mqtt_start(void)
     g.cfg = c;
     g.have_cfg = 1;
     unlock();
-    if (c.tls) {
-        /* not built yet (login_misc.md 8.7 "kann"): Android would connect with the system's TLS config */
-        lock();
-        set_status_locked("error: ssl:// (TLS) is not supported on webOS yet, use tcp://");
-        unlock();
-        LOGW(TAG, "MQTT start failed: ssl:// is not supported");
-        return;
-    }
     Bridge *b = calloc(1, sizeof *b);
     if (!b) return;
     b->cfg = c;
@@ -1307,13 +1527,13 @@ void mqtt_start(void)
     b->gen = ++g.gen;
     g.cur = b;
     g.threads++;
-    set_status_locked("connecting");
+    set_status_locked(MS_CONNECTING, "connecting");
     unlock();
     if (thread_spawn(b)) {
         lock();
         g.cur = NULL;
         g.threads--;
-        set_status_locked("error: no thread");
+        set_status_locked(MS_LOST, "error: no thread");
         unlock();
         free(b);
     }
@@ -1328,7 +1548,7 @@ void mqtt_stop(void)
     g.cur = NULL;
     if (b) {
         b->stop = 1;                               /* the thread says goodbye and ends by itself */
-        set_status_locked("off");
+        set_status_locked(MS_OFF, "off");
     }
     unlock();
 }
@@ -1351,6 +1571,9 @@ static void on_pref(const char *key, void *ud)
         pref_str_copy(PREF_pref_mqtt_password, v, sizeof v);
         if (!strcmp(v, MASK)) return;
     }
+    lock();
+    g.login_told = 0;
+    unlock();
     if (restart_timer) app_timer_cancel(restart_timer);
     restart_timer = app_timer(RESTART_MS, restart, NULL);
 }
@@ -1483,13 +1706,21 @@ static void request_followed(void *ud)
 
 /* ---- settings action and /api/mqtt ---- */
 
-/* "Connection status": hint "MQTT: <status>" (SettingsActions) */
+/* "Connection status": hint "MQTT: <status>" (SettingsActions); while the connection is down it is tried again at once
+ * (a refused login would wait up to 10 minutes) */
 REGISTER_ACTION("pref_mqtt_status", mqtt_action_status);
 int mqtt_action_status(const char *akey_, char *msg_, size_t msg_n_)
 {
     (void)akey_;
-    char st[200];
-    mqtt_status_text(st, sizeof st);
+    lock();
+    int down = g.cur && !g.cur->connected && g.state != MS_CONNECTING && g.state != MS_CONNECTED;
+    unlock();
+    if (down) {
+        if (restart_timer) app_timer_cancel(restart_timer);
+        restart(NULL);
+    }
+    char st[300];
+    mqtt_status_tr(tr_lang(), st, sizeof st);
     TRF(msg_, msg_n_, S_settings_mqtt_status_value, TA_S(st));
     return 1;
 }
@@ -1519,8 +1750,9 @@ static void info_fill(void *ud)
     unlock();
 }
 
-/* MqttBridge.info: connection, broker, topics and entity counts (GET /api/mqtt); any thread */
-int mqtt_info_json(JsonW *w)
+/* MqttBridge.info: connection, broker, topics and entity counts (GET /api/mqtt); any thread. "text" is the state in
+ * the language l, "status" the English line. */
+int mqtt_info_json(JsonW *w, Lang l)
 {
     InfoSnap *s = calloc(1, sizeof *s);
     if (!s) return -1;
@@ -1530,6 +1762,8 @@ int mqtt_info_json(JsonW *w)
     int connected = !strcmp(s->status, "connected");
     jw_obj(w);
     jw_kstr(w, "status", s->status);
+    char text[300];
+    jw_kstr(w, "text", mqtt_status_tr(l, text, sizeof text));
     jw_kbool(w, "connected", connected);
     jw_kbool(w, "enabled", s->cfg.enabled);
     jw_kstr(w, "broker", s->cfg.url);
@@ -1609,14 +1843,17 @@ int td_p33_is(const char *td_args_)
 
 /* ---- tests ---- */
 void mqtt__set_timing(unsigned owner_wait, unsigned debounce, unsigned reconnect_first, unsigned reconnect_max,
-                      unsigned tick)
+                      unsigned tick, unsigned login_retry)
 {
     owner_wait_ms = owner_wait;
     debounce_ms = debounce;
     reconnect_first_ms = reconnect_first;
     reconnect_max_ms = reconnect_max;
     tick_ms = tick;
+    login_retry_ms = login_retry;
 }
+
+void mqtt__screen_timing(unsigned look, unsigned idle) { screen_look_ms = look; screen_idle_ms = idle; }
 
 int mqtt__threads(void)
 {
@@ -1633,7 +1870,9 @@ void mqtt__reset(void)
     free(g.followed_sig);
     g.followed_sig = NULL;
     g.last_publish_ms = g.connected_since_ms = 0;
-    set_status_locked("off");
+    g.login_told = 0;
+    g.screen_idle = 0;
+    set_status_locked(MS_OFF, "off");
     unlock();
     memset(&sec, 0, sizeof sec);
     followed_busy = 0;

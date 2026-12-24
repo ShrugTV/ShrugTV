@@ -4,7 +4,5 @@
     <!-- the volume button of the player bar and the volume sign over the video -->
     <string name="webos_volume">Volume</string>
     <string name="webos_volume_muted">Muet</string>
-    <!-- the tour's player card with the keyboard profile (tour.c) -->
-    <string name="webos_tour_key_volume_pc">+ et −, Ctrl+flèches ou la molette : volume ; 0 : muet</string>
-    <string name="settings_player_bar_labels_focus">Devient une pastille avec son nom une fois sélectionné (moins de boutons, plus calme)</string>
+    <string name="settings_player_bar_labels_focus">Pastille (nom à la sélection, moins de boutons)</string>
 </resources>

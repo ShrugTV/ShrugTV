@@ -22,12 +22,14 @@ Mapping of SettingsModel.load (Kotlin):
   SwitchPreference/CheckBoxPreference -> SN_SWITCH, ListPreference -> SN_LIST, EditTextPreference -> SN_TEXT,
   SeekBarPreference -> SN_NUMBER, ColorPreference -> SN_COLOR, SkinPreference -> SN_SKINS,
   Preference -> SN_ACTION, or SN_INFO when it has no key and selectable="false" (a guide),
-  DesignPreviewPreference -> SN_INFO with SetX.xml = SX_PREVIEW.
+  DesignPreviewPreference -> SN_INFO with SetX.xml = SX_PREVIEW,
+  InfoPagePreference -> SN_LINK: opens the info page of its key ("info_about" = About, src/screens/infopages); a row
+  of the port, the TV's settings screen only.
   SNF_ADVANCED = ADVANCED_KEYS (pages or rows), SNF_DEVELOPER = the page pref_developer, SNF_EDITION = hidden by this
   build's edition (homelab: hiddenKeys, oss: hiddenPages), written as a C expression on PREFS_EDITION_HOMELAB so the
   edition has one source (prefs_ids.h).
-Checks: every key once, every value row has a PREF_ id (compile time), every dependency names a switch of the tree,
-attributes this generator does not know fail the run.
+Checks: every key once, every value row has a PREF_ id (compile time), every dependency names a switch of the tree or a
+list with the value "off" (settings_model.c sm_enabled), attributes this generator does not know fail the run.
 Stdlib only.
 """
 import argparse
@@ -47,7 +49,7 @@ KNOWN_ATTRS = {'title', 'key', 'summary', 'defaultValue', 'dependency', 'entries
 CONSTS = {'ThemeSettings.ACTION_RESET': 'pref_theme_reset', 'HomeRowOrder.RESET': 'pref_row_order_reset'}
 
 SX = ['SX_PAGE', 'SX_CATEGORY', 'SX_TOGGLE', 'SX_LIST', 'SX_TEXT', 'SX_NUMBER', 'SX_COLOR', 'SX_SKIN', 'SX_PREVIEW',
-      'SX_ACTION', 'SX_GUIDE']
+      'SX_ACTION', 'SX_GUIDE', 'SX_LINK']
 
 
 def read(path):
@@ -133,6 +135,10 @@ def build(tree):
             kind, sx = 'SN_SKINS', 'SX_SKIN'
         elif tag == 'DesignPreviewPreference':
             kind, sx = 'SN_INFO', 'SX_PREVIEW'
+        elif tag == 'InfoPagePreference':
+            kind, sx = 'SN_LINK', 'SX_LINK'
+            if not (key or '').startswith('info_'):
+                sys.exit('gen_settings: %s needs a key info_<page id>' % tag)
         elif tag == 'Preference':
             if key is None and not selectable:
                 kind, sx = 'SN_INFO', 'SX_GUIDE'
@@ -207,8 +213,8 @@ def build(tree):
                 sys.exit('gen_settings: key %s twice' % n['key'])
             keys[n['key']] = i
     for n in nodes:
-        if n['dep'] and (n['dep'] not in keys or nodes[keys[n['dep']]]['kind'] != 'SN_SWITCH'):
-            sys.exit('gen_settings: dependency %s of %s is not a switch' % (n['dep'], n['key']))
+        if n['dep'] and (n['dep'] not in keys or nodes[keys[n['dep']]]['kind'] not in ('SN_SWITCH', 'SN_LIST')):
+            sys.exit('gen_settings: dependency %s of %s is neither a switch nor a list' % (n['dep'], n['key']))
     for k in advanced | homelab_hides | oss_hides:
         if k not in keys:
             sys.exit('gen_settings: %s (SettingsModel.kt) is not in settings.xml' % k)

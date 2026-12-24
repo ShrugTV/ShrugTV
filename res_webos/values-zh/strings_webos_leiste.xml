@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">透明</string>
+    <string name="webos_switcher_hold_multi">长按：多画面</string>
+    <string name="webos_vod_muted_note">声音已被 Twitch 移除\n按 OK 跳过</string>
+    <string name="webos_vod_muted_plain">声音已被 Twitch 移除</string>
+    <string name="webos_vod_muted_skip">跳过无声部分</string>
+    <string name="webos_captions_on">打开字幕</string>
+    <string name="webos_captions_off">关闭字幕</string>
+</resources>

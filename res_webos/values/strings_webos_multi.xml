@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of multiview's two arrangements (docs/arch/P26.md). -->
+<resources>
+    <!-- bar button of multiview (pl_multi.c): names the arrangement it changes to -->
+    <string name="webos_multi_large_small">Large and small</string>
+    <string name="webos_multi_same_size">Same size</string>
+    <!-- the note after choosing "Large and small"; %1$s = the key ("OK", on the PC "Enter") -->
+    <string name="webos_multi_swap_hint">%1$s: swap the pictures</string>
+</resources>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_library">此电视缺少解包该直播所需的库。</string>
+</resources>

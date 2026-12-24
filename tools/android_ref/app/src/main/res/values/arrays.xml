@@ -171,8 +171,10 @@
         <item>360p</item>
     </string-array>
     <string-array name="display_time_format">
-        <item>12-hour clock</item>
-        <item>24-hour clock</item>
+        <item>Automatic</item>
+        <item>24 hours</item>
+        <item>12 hours</item>
+        <item>Off</item>
     </string-array>
     <string-array name="display_video_card_size">
         <item>Normal (100%)</item>
@@ -394,8 +396,10 @@
         <item>2</item>
     </string-array>
     <string-array name="value_time_format" translatable="false">
-        <item>h:mm a</item>
+        <item>auto</item>
         <item>H:mm</item>
+        <item>h:mm a</item>
+        <item>off</item>
     </string-array>
     <string-array name="value_video_card_size" translatable="false">
         <item>normal</item>
@@ -623,12 +627,14 @@
     <string-array name="display_theme_animations">
         <item>From the skin</item>
         <item>On</item>
+        <item>Reduced</item>
         <item>Off</item>
     </string-array>
     <string-array name="value_theme_animations" translatable="false">
         <item>skin</item>
         <item>on</item>
         <item>off</item>
+        <item>none</item>
     </string-array>
     <string-array name="display_player_replay_seconds">
         <item>15 s</item>

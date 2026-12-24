@@ -53,6 +53,8 @@ PerrCause perr_classify(const char *why, int live)
         return PERR_NETWORK;
     if (has(why, "token refused") || st == 401 || st == 403) return PERR_REFUSED;
     if (has(why, "stalled") || has(why, "behind_live_window")) return PERR_SLOW;
+    if (has(why, "without ffmpeg")) return PERR_LIB;
+    if (has(why, "does not start")) return PERR_DEVICE;
     /* Media3's decoder and format codes, the TV's error texts that name the format (an assumption: the C3's texts
      * were not captured yet) */
     if (has(why, "decod") || has(why, "codec") || has(why, "format_unsupported") || has(why, "exceeds_capabilities") ||
@@ -64,7 +66,7 @@ PerrCause perr_classify(const char *why, int live)
 const char *perr_name(PerrCause c)
 {
     static const char *const N[PERR__N] = { "", "generic", "network", "refused", "geo", "subscribers", "restricted",
-                                            "offline", "gone", "slow", "decoder" };
+                                            "offline", "gone", "slow", "decoder", "device", "library" };
     return c >= 0 && c < PERR__N ? N[c] : "";
 }
 
@@ -80,6 +82,8 @@ int perr_text(PerrCause c)
     case PERR_GONE: return S_webos_perr_gone;
     case PERR_SLOW: return S_webos_perr_slow;
     case PERR_DECODER: return S_webos_perr_decoder;
+    case PERR_DEVICE: return S_webos_perr_device;
+    case PERR_LIB: return S_webos_perr_library;
     case PERR_GENERIC: return S_webos_perr_generic;
     default: return -1;
     }
@@ -88,12 +92,12 @@ int perr_text(PerrCause c)
 PerrAction perr_action(PerrCause c, int lower_cap, int have_vod)
 {
     switch (c) {
-    case PERR_GEO: case PERR_SUBS: case PERR_RESTRICTED: case PERR_GONE:
+    case PERR_GEO: case PERR_SUBS: case PERR_RESTRICTED: case PERR_GONE: case PERR_LIB:
         return PERR_ACT_BACK;
     case PERR_OFFLINE:
         /* no recording known: OK asks usher again (one request), as the card did before */
         return have_vod ? PERR_ACT_LAST_VOD : PERR_ACT_RETRY;
-    case PERR_SLOW: case PERR_DECODER:
+    case PERR_SLOW: case PERR_DECODER: case PERR_DEVICE:
         /* a lower variant needs less bandwidth, and Twitch's high variants are the ones in newer codecs */
         return lower_cap > 0 ? PERR_ACT_LOWER : PERR_ACT_RETRY;
     default:
@@ -104,7 +108,7 @@ PerrAction perr_action(PerrCause c, int lower_cap, int have_vod)
 int perr_suggest_next(PerrCause c)
 {
     switch (c) {
-    case PERR_NETWORK: case PERR_SLOW: case PERR_DECODER:
+    case PERR_NETWORK: case PERR_SLOW: case PERR_DECODER: case PERR_DEVICE: case PERR_LIB:
         return 0;   /* another channel fails the same way, or a lower quality helps here */
     default:
         return 1;

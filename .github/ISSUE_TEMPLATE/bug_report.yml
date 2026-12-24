@@ -6,19 +6,19 @@ body:
     id: platform
     attributes:
       label: Platform
-      options: [LG webOS, Fire TV, Android TV or Google TV, Phone page in the browser, Build]
+      options: [LG webOS, Fire TV, Android TV or Google TV, Windows (installer), Windows (portable), Phone page in the browser, Build]
     validations: {required: true}
   - type: input
     id: device
     attributes:
       label: Device and system version
-      placeholder: LG OLED C3, webOS 23 / Fire TV Stick 4K, Fire OS 7
+      placeholder: LG OLED C3, webOS 26 / Fire TV Stick 4K, Fire OS 7 / PC with Windows 11 25H2
     validations: {required: true}
   - type: input
     id: version
     attributes:
       label: App version
-      description: Settings → About ShrugTV
+      description: Settings → App → About ShrugTV
     validations: {required: true}
   - type: textarea
     id: what
@@ -29,4 +29,6 @@ body:
     id: log
     attributes:
       label: Log (optional)
-      description: From the phone page, "Log". Never paste your Twitch access token.
+      description: >-
+        From the phone page, "Log". On Windows also the file shrugtv.log in %APPDATA%\ShrugTV\ShrugTV, in a portable copy
+        in the folder data. Never paste your Twitch access token.

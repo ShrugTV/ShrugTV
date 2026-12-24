@@ -6,6 +6,9 @@
  * The list the stream was picked from opens first, and every list starts on the playing channel, which stays in it
  * (OK on it only closes): Left/Right go on from the card it was picked from (before, the playing
  * channel was left out and every list started on its first card).
+ * The channel watched before (pl_last.c) stands marked right before that start card in every list,
+ * moved there from its own place or added: Up, Left, OK goes back to it on a remote without a key for it (Fire TV). As
+ * the first card it would be up to 99 cards away. The zapping row handed over by another card is the plain list.
  * Every opening shows the lists of the last opening at once when they are under a minute old and made for the same
  * channel context, and refreshes them in the background (a list under 15 s old is not asked again); the followed list
  * of a first opening is taken from the zapping row when the stream came from it. A refreshed list replaces the shown
@@ -17,7 +20,7 @@
  * (ps_prefetch_neighbour: master, variant, three fragments, then the bridge runs on). Paging through the cards thus
  * costs at most a token per card, not a bridge. OK on a card prepared that way starts like a zap to a prepared
  * neighbour (0.3 s on the C3); it is ready only about 600 ms + 1.1 s bridge after the focus came (estimated), an
- * earlier OK takes the in-flight way or saves the token (215 ms). Closing without OK gives the slot back to the right
+ * earlier OK takes the in-flight way or saves the token (215 ms). Closing without OK gives the slot back to the
  * neighbour after PLAYER_PREFETCH_MS (3 s), not at once.
  *
  * pref_switcher_updown = off (ChannelSwitcherOverlay.kt stepKeys = false, the style before 1.37):
@@ -28,7 +31,8 @@
  * Signed out the followed and recently watched lists are left out (they need the user token); all
  * lists off then keeps top streams instead of followed. The other lists come from GQL then (tw_player.c).
  *
- * Menu or a long OK on a card starts multiview with it (pl_multi.c).
+ * Menu or a long OK on a card starts multiview with it (pl_multi.c); a note at the top right says so until that was
+ * used twice (keyhints.h).
  */
 #include "player_int.h"
 
@@ -37,11 +41,13 @@
 #include "gfx.h"
 #include "media.h"
 #include "jobs.h"
+#include "keyhints.h"
 #include "playstart.h"
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "strings_ids.h"
 #include "text.h"
+#include "scale.h"
 #include "theme.h"
 #include "tr.h"
 #include "widgets.h"
@@ -54,7 +60,9 @@
 
 typedef struct {
     int on, loaded, empty;
-    int playing;                  /* index of the playing channel in items, -1 = not in this list */
+    int playing;                  /* card of the playing channel, -1 = not in this list */
+    int last;                     /* card of the channel watched before, -1 = none */
+    int *at, n;                   /* the cards: their index in items, -1 = the channel before, not in this list */
     ItemList items;
 } SwList;
 
@@ -62,7 +70,7 @@ typedef struct {
 #define SW_FRESH_MS 15000         /* ... and not even refreshed while it is this young */
 #define SW_TOKEN_MS 150           /* focus rest before the card's token is fetched (stage 1) */
 #define SW_DWELL_MS 600           /* ... and before its stream is prepared (stage 2, a bridge beside the playing one) */
-#define SW_GIVE_BACK_MS 3000      /* after closing without OK: the right neighbour is prepared again (PLAYER_PREFETCH_MS) */
+#define SW_GIVE_BACK_MS 3000      /* after closing without OK: the neighbour is prepared again (PLAYER_PREFETCH_MS) */
 
 /* The answer of the last request per list, unfiltered, with the context it was made for */
 typedef struct {
@@ -86,9 +94,11 @@ static struct {
     char dwell_login[64];         /* the card the focus rests on, and since when */
     Uint32 dwell_at;
     int dwell_token;              /* its token was asked for */
-    unsigned give_back;           /* the pending give-back to the right neighbour (newest wins) */
+    unsigned give_back;           /* the pending give-back to the neighbour (newest wins) */
     int prep;                     /* 1 = the switcher's card is the prepared neighbour */
     char prep_login[64];
+    int has_last;                 /* last = the channel watched before, as of this opening */
+    Item last;
 } sw;
 
 static const PrefId LIST_PREFS[TWP_LISTS] = {
@@ -150,7 +160,7 @@ static void tab_draw(int i, float x, float y, float w, float h, int focused)
     ts.tracking = 0.1f * 2.0f * T.s.textScale;          /* widgets.c btn_geo: labelLarge, 0.1 sp */
     TextMetrics m = text_measure(label, &ts, NULL);
     gfx_push_scale(x + w / 2, y + h / 2, f.scale);
-    text_draw(label, &ts, NULL, x + (w - ceilf(m.w)) / 2, y + (h - text_line_height(&ts)) / 2, T.c.accentLight);
+    text_draw(label, &ts, NULL, x + (w - ceilf(m.w)) / 2, y + (h - text_line_height(&ts)) / 2, TV.c.accentLight);
     gfx_pop_scale();
 }
 
@@ -193,6 +203,27 @@ static int is_playing(const Item *c)
     return c->login[0] && !SDL_strcasecmp(c->login, pl.cur.login);
 }
 
+/* The cards of the list in their order (see the head of this file); playing = its index in items */
+static void order_cards(SwList *l, int playing)
+{
+    int own = -1, start = playing >= 0 ? playing : 0;
+    l->n = 0;
+    l->playing = l->last = -1;
+    free(l->at);
+    l->at = malloc((size_t)(l->items.n + 1) * sizeof *l->at);
+    if (!l->at) return;
+    for (int i = 0; sw.has_last && i < l->items.n; i++)
+        if (pl_same_channel(&l->items.v[i], &sw.last)) { own = i; break; }
+    for (int i = 0; i < l->items.n; i++) {
+        if (i == start && sw.has_last) { l->last = l->n; l->at[l->n++] = own; }
+        if (i == own) continue;
+        if (i == playing) l->playing = l->n;
+        l->at[l->n++] = i;
+    }
+}
+
+static const Item *card_item(const SwList *l, int c) { return l->at[c] >= 0 ? &l->items.v[l->at[c]] : &sw.last; }
+
 /* l->items = raw, the playing channel included and remembered: the focus starts on it, so Left/Right go on from the
  * card it was picked from (before, it was left out and the focus started on the first card).
  * A list with nothing but the playing channel counts as empty. */
@@ -200,22 +231,28 @@ static void fill_list(SwList *l, const ItemList *raw)
 {
     items_free(&l->items);
     memset(&l->items, 0, sizeof l->items);
-    l->playing = -1;
+    int playing = -1;
     for (int i = 0; i < raw->n; i++) {
         const Item *c = &raw->v[i];
         int me = is_playing(c);
-        if (me && l->playing >= 0) continue;
+        if (me && playing >= 0) continue;
         Item *d = items_add(&l->items);
         if (!d) continue;
         *d = *c;
-        if (me) l->playing = l->items.n - 1;
+        if (me) playing = l->items.n - 1;
     }
     l->loaded = 1;
-    l->empty = l->items.n - (l->playing >= 0) == 0;
+    l->empty = l->items.n - (playing >= 0) == 0;
+    order_cards(l, playing);
 }
 
-/* where the focus starts in list i: the playing channel, else the first card */
-static int start_focus(int i) { return sw.l[i].loaded && sw.l[i].playing >= 0 ? sw.l[i].playing : 0; }
+/* where the focus starts in list i: the playing channel, else the first card of the list */
+static int start_focus(int i)
+{
+    const SwList *l = &sw.l[i];
+    if (!l->loaded) return 0;
+    return l->playing >= 0 ? l->playing : l->last == 0 && l->n > 1 ? 1 : 0;
+}
 
 /* puts the focus on the start card of the shown list and scrolls there at once */
 static void focus_start(void)
@@ -223,7 +260,7 @@ static void focus_start(void)
     sw.focus = start_focus(sw.cur);
     sw.moved = 0;
     /* the start card in the middle, as far as the row reaches */
-    int n = sw.l[sw.cur].items.n;
+    int n = sw.l[sw.cur].n;
     float off = ROW_LEFT + sw.focus * CARD_PITCH + CARD_W / 2 - SCREEN_W / 2;
     /* in whole cards: the first card shown starts at the row's left edge instead of being cut at x = 0 (the middle
      * would put it anywhere); the focused card still lies in the left two thirds */
@@ -296,8 +333,12 @@ void pl_switcher_open(void)
 {
     sw.gen++;
     int any = 0, signed_in = acc_signed_in();
+    const Item *last = pl_last_item();
+    sw.has_last = last != NULL;
+    if (last) sw.last = *last;
     for (int i = 0; i < TWP_LISTS; i++) {
         items_free(&sw.l[i].items);
+        free(sw.l[i].at);
         memset(&sw.l[i], 0, sizeof sw.l[i]);
         /* signed out the followed and recently watched lists are left out: Helix answers them 401 and the app has no
          * GQL way for them; the others ask GQL then (tw_player.c) */
@@ -354,7 +395,7 @@ void pl_switcher_open(void)
 
 int pl_switcher_prepares(void) { return sw.prep && pl.ov == OV_SWITCHER; }
 
-/* The right neighbour gets the slot back a while after the switcher closed: closing and opening again, or a card
+/* The neighbour gets the slot back a while after the switcher closed: closing and opening again, or a card
  * played from it (it sets its own neighbour), do not build a bridge for nothing. Until then the switcher's card stays
  * prepared, a zap Right starts cold as without the switcher. */
 static void give_back(void *ud)
@@ -395,7 +436,8 @@ static int first_visible(void)
 static void play_card(void)
 {
     SwList *l = &sw.l[sw.cur];
-    if (!l->loaded || sw.focus >= l->items.n) return;
+    if (!l->loaded || sw.focus >= l->n) return;
+    if (sw.focus == l->last) { last_channel_open(); return; }     /* as the key: with its own row */
     static const RowType rows[TWP_LISTS] = {
         ROW_FOLLOWED_LIVE, ROW_CATEGORY, ROW_CATEGORY_LANG, ROW_LIVE_HISTORY, ROW_TOP_STREAMS, ROW_LANGUAGE_STREAMS
     };
@@ -403,8 +445,8 @@ static void play_card(void)
     memset(&q, 0, sizeof q);
     items_copy(&q, &l->items);
     for (int i = 0; i < q.n; i++) q.v[i].row = rows[sw.cur];
-    Item it = q.v[sw.focus];
-    int at = sw.focus;
+    int at = l->at[sw.focus];
+    Item it = q.v[at];
     if (sw.focus == l->playing) {   /* it plays already: OK just closes */
         items_free(&q);
         pl_dismiss_overlay();
@@ -415,12 +457,18 @@ static void play_card(void)
     items_free(&q);
 }
 
+static int multi_possible(void)
+{
+    const SwList *l = &sw.l[sw.cur];
+    return l->loaded && sw.focus < l->n && pl.builtin == 1 && !pl.mode && media2_supported();
+}
+
 static void multi_card(void)
 {
     SwList *l = &sw.l[sw.cur];
-    if (!l->loaded || sw.focus >= l->items.n || pl.builtin != 1 || pl.mode || !media2_supported()) return;
-    if (sw.focus == l->playing) return;
-    Item it = l->items.v[sw.focus];
+    if (!multi_possible() || sw.focus == l->playing) return;
+    Item it = *card_item(l, sw.focus);
+    keyhints_multi_used();
     pl_dismiss_overlay();
     pl_multi_start(&it);
 }
@@ -447,11 +495,11 @@ static int buttons_key(const KeyEv *k)
         }
         return 1;
     case K_DOWN:
-        if (press && sw.header && l->loaded && l->items.n > 0) {
+        if (press && sw.header && l->loaded && l->n > 0) {
             /* the card below the focused button */
             float cx = xs[sw.tab] + ws[sw.tab] / 2 + spring_value(&sw.scroll) - ROW_LEFT;
             int i = (int)floorf(cx / CARD_PITCH);
-            sw.focus = i < 0 ? 0 : i >= l->items.n ? l->items.n - 1 : i;
+            sw.focus = i < 0 ? 0 : i >= l->n ? l->n - 1 : i;
             sw.header = 0;
             bring_into_view();
             app_dirty();
@@ -499,7 +547,7 @@ int pl_switcher_key(const KeyEv *k)
         if ((k->act == KA_DOWN || k->act == KA_REPEAT) && sw.focus > 0) { sw.focus--; sw.moved = 1; bring_into_view(); }
         return 1;
     case K_RIGHT:
-        if ((k->act == KA_DOWN || k->act == KA_REPEAT) && sw.focus < l->items.n - 1) { sw.focus++; sw.moved = 1; bring_into_view(); }
+        if ((k->act == KA_DOWN || k->act == KA_REPEAT) && sw.focus < l->n - 1) { sw.focus++; sw.moved = 1; bring_into_view(); }
         return 1;
     case K_OK: case K_ENTER:
         if (k->act == KA_CLICK) play_card();
@@ -525,8 +573,8 @@ static void dwell_tick(Uint32 now)
         return;
     }
     SwList *l = &sw.l[sw.cur];
-    const Item *it = l->loaded && sw.focus >= 0 && sw.focus < l->items.n && sw.focus != l->playing
-                     ? &l->items.v[sw.focus] : NULL;
+    const Item *it = l->loaded && sw.focus >= 0 && sw.focus < l->n && sw.focus != l->playing
+                     ? card_item(l, sw.focus) : NULL;
     if (!it || !it->login[0] || !(it->live || it->kind == IT_STREAM)) {
         sw.dwell_login[0] = 0;
         return;
@@ -550,6 +598,36 @@ static void dwell_tick(Uint32 now)
     sw.prep = 1;
     snprintf(sw.prep_login, sizeof sw.prep_login, "%s", it->login);
     ps_prefetch_neighbour(it);
+}
+
+/* "Previous channel" on its card's picture, top right (LIVE is top left), grown with the focused card */
+static void last_mark(FocusId id, float x, float y, int focused)
+{
+    const char *s = tr(S_webos_last_channel);
+    TextStyle ts = text_style(10, FW_SEMIBOLD);
+    float w = ceilf(text_measure(s, &ts, NULL).w) + dp(10), pw = CARD_W;
+    FocusLook f = focus_fx(id, FX_CARD, focused, 0);     /* the card's own entry: reads the scale, starts nothing */
+    gfx_push_scale(x + pw / 2, y + lroundf(pw * 9 / 16) / 2.0f, f.scale);
+    gfx_rrect(rectf(x + pw - dp(6) - w, y + dp(6), w, text_line_height(&ts) + dp(4)), rad(4), T.c.accent);
+    text_draw(s, &ts, NULL, x + pw - dp(1) - w, y + dp(8), T.c.onAccent);
+    gfx_pop_scale();
+}
+
+/* "OK hold: Multiview" (keyboard: "F1 Multiview") at the right edge, its foot at y: one key chip as in the pages' legend */
+static void multi_note(float y)
+{
+    if (pl.ov != OV_SWITCHER || !multi_possible() || !keyhints_multi_wanted()) return;
+    int kb = keys_profile() == KP_KEYBOARD;
+    const char *cap = kb ? "F1" : tr(S_webos_keyhint_ok), *what = tr(kb ? S_home_multiview : S_webos_switcher_hold_multi);
+    TextStyle ls = text_style(FS_NOTE, FW_MEDIUM), ks = text_style(FS_LABEL, FW_SEMIBOLD);
+    float lh = text_line_height(&ls), kh = text_line_height(&ks) + 4;
+    float cw = text_measure(cap, &ks, NULL).w + dp(10), lw = text_measure(what, &ls, NULL).w;
+    float x = SCREEN_W - dp(48) - lw - dp(6) - cw, cy = y - (lh > kh ? lh : kh) / 2;
+    gfx_tag("switcher_multi_note");
+    gfx_rrect_stroke(rectf(x, cy - kh / 2, cw, kh), rad(RAD_XS), 2, TV.c.textMuted);
+    text_draw(cap, &ks, NULL, x + dp(5), cy - kh / 2 + 2, TV.c.text);
+    text_draw(what, &ls, NULL, x + cw + dp(6), cy - lh / 2, TV.c.textMedium);
+    gfx_tag(NULL);
 }
 
 int pl_switcher_tick(Uint32 now)
@@ -597,11 +675,12 @@ void pl_switcher_draw(void)
         float pitch = dp(180) + dp(16), left = dp(48);
         float so = spring_value(&sw.scroll);
         gfx_push_clip(rectf(0, row_top - dp(24), SCREEN_W, dp(180) + dp(48) + dp(24)));
-        for (int k = 0; k < l->items.n; k++) {
-            int i = focus_draw_order(k, sw.focus, l->items.n);
+        for (int k = 0; k < l->n; k++) {
+            int i = focus_draw_order(k, sw.focus, l->n), focused = cards_focused && i == sw.focus;
             float x = left + i * pitch - so;
             if (x > SCREEN_W || x + dp(180) < 0) continue;
-            w_card(fid(&sw, sw.cur, i), &l->items.v[i], &o, x, row_top, cards_focused && i == sw.focus, 0);
+            w_card(fid(&sw, sw.cur, i), card_item(l, i), &o, x, row_top, focused, 0);
+            if (i == l->last) last_mark(fid(&sw, sw.cur, i), x, row_top, focused);
         }
         gfx_pop_clip();
     }
@@ -613,32 +692,47 @@ void pl_switcher_draw(void)
         text_draw(tr(S_channel_switcher_title), &ts, NULL, ROW_LEFT, by + (bh - text_line_height(&ts)) / 2, TV.c.text);
         for (int i = 0; i < TWP_LISTS; i++)
             if (ws[i] > 0) tab_draw(i, xs[i], by, ws[i], bh, pl.ov == OV_SWITCHER && sw.header && i == sw.tab);
+        multi_note(by - dp(10));
         gfx_pop_translate();
         gfx_pop_alpha();
         return;
     }
-    /* header: the list names, the selected one underlined */
+    /* header: the list names, the selected one underlined; right the count and the position. When both do not fit the
+     * count goes first, then the names before the selected one and those after it that have no room */
     float hy = row_top - dp(8) - dp(12) - dp(6) - text_line_height(&ns);
-    float x = dp(48);
-    int shown_n = 0, shown_at = 0;
+    float w[TWP_LISTS] = { 0 }, all = -dp(22), upto = 0;
+    int shown_n = 0, shown_at = 0, from = 0;
     for (int i = 0; i < TWP_LISTS; i++) {
         if (!visible_list(i)) continue;
         shown_n++;
-        if (i == sw.cur) shown_at = shown_n;
-        TextMetrics m = text_measure(tr(list_title(i)), &ns, NULL);
-        text_draw(tr(list_title(i)), &ns, NULL, x, hy, i == sw.cur ? TV.c.text : TV.c.textMuted);
-        if (i == sw.cur) gfx_line(x, hy + m.h + dp(4), x + m.w, hy + m.h + dp(4), dp(3), 1, TV.c.accent);
-        x += m.w + dp(22);
+        w[i] = text_measure(tr(list_title(i)), &ns, NULL).w + dp(22);
+        all += w[i];
+        if (i == sw.cur) { shown_at = shown_n; upto = all; }
     }
-    char right[96] = "", cnt[48];
+    char right[96], cnt[48];
+    int pos = 0;
     if (l->loaded && !l->empty) {
         TRF(cnt, sizeof cnt, S_switcher_count, TA_D(l->items.n));
-        snprintf(right, sizeof right, "%s   ", cnt);
+        pos = snprintf(right, sizeof right, "%s   ", cnt);
+        if (pos >= (int)sizeof right) pos = 0;
     }
-    size_t k = strlen(right);
-    snprintf(right + k, sizeof right - k, "\xE2\x96\xB2 \xE2\x96\xBC   %d/%d", shown_at, shown_n);
-    TextMetrics rm = text_measure(right, &cs, NULL);
-    text_draw(right, &cs, NULL, SCREEN_W - dp(48) - rm.w, hy + (text_line_height(&ns) - rm.h) / 2, TV.c.textMuted);
+    snprintf(right + pos, sizeof right - (size_t)pos, "\xE2\x96\xB2 \xE2\x96\xBC   %d/%d", shown_at, shown_n);
+    const char *rt = right;
+    TextMetrics rm = text_measure(rt, &cs, NULL);
+    float room = SCREEN_W - 2 * dp(48) - dp(22);
+    if (pos && all > room - rm.w) rm = text_measure(rt = right + pos, &cs, NULL);
+    room -= rm.w;
+    while (from < sw.cur && upto > room) upto -= w[from++];
+    float x = dp(48), end = x + room;
+    for (int i = from; i < TWP_LISTS; i++) {
+        if (w[i] <= 0) continue;
+        if (i > sw.cur && x + w[i] - dp(22) > end) break;
+        TextMetrics m = text_draw(tr(list_title(i)), &ns, NULL, x, hy, i == sw.cur ? TV.c.text : TV.c.textMuted);
+        if (i == sw.cur) gfx_line(x, hy + m.h + dp(4), x + m.w, hy + m.h + dp(4), dp(3), 1, TV.c.accent);
+        x += w[i];
+    }
+    text_draw(rt, &cs, NULL, SCREEN_W - dp(48) - rm.w, hy + (text_line_height(&ns) - rm.h) / 2, TV.c.textMuted);
+    multi_note(hy - dp(10));
     gfx_pop_translate();
     gfx_pop_alpha();
 }
@@ -646,7 +740,8 @@ void pl_switcher_draw(void)
 #ifdef SHRUG_DESKTOP
 #include "reg.h"
 #include "testdrive.h"
-/* "switcher_is style updown|buttons | focus header|cards | list <i> | tab <i> | card <i> | shown <n>" */
+/* "switcher_is style updown|buttons | focus header|cards | list <i> | tab <i> | card <i> | shown <n> | last <i> | note 0|1": last =
+ * the card of the channel watched before, -1 = none */
 REGISTER_TD("switcher_is", td_switcher_is);
 int td_switcher_is(const char *td_args_)
 {
@@ -661,6 +756,8 @@ int td_switcher_is(const char *td_args_)
     else if (!strcmp(w, "tab")) snprintf(have, sizeof have, "%d", sw.tab);
     else if (!strcmp(w, "card")) snprintf(have, sizeof have, "%d", sw.focus);
     else if (!strcmp(w, "shown")) snprintf(have, sizeof have, "%d", shown);
+    else if (!strcmp(w, "last")) snprintf(have, sizeof have, "%d", sw.l[sw.cur].loaded ? sw.l[sw.cur].last : -1);
+    else if (!strcmp(w, "note")) snprintf(have, sizeof have, "%d", pl.ov == OV_SWITCHER && multi_possible() && keyhints_multi_wanted());
     else return 1;
     if (strcmp(have, argv[1])) td_fail("switcher_is %s: \"%s\", expected \"%s\"", w, have, argv[1]);
     else td_log("switcher_is %s %s ok", w, have);

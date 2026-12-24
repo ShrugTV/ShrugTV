@@ -1,6 +1,7 @@
+/* LINK: utf.c unicode_tables.c */
 /* Unit test of P31's pure notice rules (src/services/quiet.c): QuietHoursTest and LiveCardGateTest of the Android app
  * (app/src/test/java/com/shrug/shrugtv/notification/QuietHoursTest.kt, ui/tv/player/LiveCardGateTest.kt), plus the
- * clamping of stored hours outside 0..23 and the 120 s gate on a fake monotonic clock.
+ * clamping of stored hours outside 0..23, the 120 s gate on a fake monotonic clock and "Only for these categories".
  * python tools/build.py test --pkg P31 --only test_quiet */
 #define SDL_MAIN_HANDLED
 #include "livecard.h"
@@ -50,6 +51,18 @@ int main(void)
     CHECK(livecard_gate(last + LIVECARD_GAP_MS, last, 9, 0, 0));
     CHECK(livecard_gate(5000, 0, 7, 0, 0));             /* nothing plays (id 0) */
     CHECK(LIVECARD_SHOW_MS == 10000 && NOTIFY_POLL_MS == 60000 && COMPANION_LINGER_MS == 120000);
+
+    /* only for these categories: nothing written = every category */
+    CHECK(category_wanted("", "Chess") && category_wanted(NULL, "Chess") && category_wanted(" , ;", "Chess"));
+    CHECK(category_wanted("Minecraft, Dota 2", "Dota 2") && category_wanted("Minecraft, Dota 2", "Minecraft"));
+    CHECK(!category_wanted("Minecraft, Dota 2", "Chess"));
+    CHECK(category_wanted("dota", "Dota 2") && category_wanted("CHATTING", "Just Chatting"));
+    CHECK(category_wanted("minecraft;chess", "Chess"));          /* the app's other lists use semicolons */
+    CHECK(!category_wanted("art", "Smart Living"));              /* in the middle of a word */
+    CHECK(category_wanted("art", "Makers: Art") && category_wanted("strike", "Counter-Strike"));
+    CHECK(category_wanted("pokemon", "Pokemon Go") && category_wanted("\xC3\x9C" "bung", "\xC3\xBC" "bung"));
+    CHECK(category_wanted("\xE5\xAF\x8C", "\xE8\xB1\xAA\xE5\xAF\x8C"));     /* no word gaps in Chinese */
+    CHECK(!category_wanted("Chess", "") && !category_wanted("Chess", NULL));
 
     printf("test_quiet: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;

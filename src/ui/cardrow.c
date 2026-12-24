@@ -10,9 +10,10 @@
  * The focused card is drawn last (it grows over its neighbours). Dimmed cards that are not focused share one group
  * layer per row (they never overlap each other), so a row costs 2 target switches, not 2 per card.
  * Scrolled, the card cut at the strip's left edge (next to the icon rail) fades out under a gradient in the page
- * background instead of ending in a hard stripe (H4): one baked, cached shade (gfx_shade) per row,
- * as wide as the scroll offset up to 120 dp, drawn before the focused card. A row of streams only shows no LIVE badges
- * (H5): the badge says something only next to cards that are not live.
+ * background instead of ending in a hard stripe (H4): one baked, cached shade per row, as wide as
+ * the scroll offset up to 120 dp, drawn before the focused card, in the colour the page has at this place
+ * (gfx_page_fade; on Ocean, Nord and Sunset the plain background was a dark patch). A row of streams
+ * only shows no LIVE badges (H5): the badge says something only next to cards that are not live.
  */
 #include "cards.h"
 #include "gfx.h"
@@ -21,7 +22,7 @@
 
 #include <string.h>
 
-/* v1 append requested in docs/arch/cr_P11.md 1 (declared here until cards.h has them) */
+/* v1 append requested in docs/arch/archive/cr_P11.md 1 (declared here until cards.h has them) */
 int   card_dimmed(const Item *it, const CardOpts *o);
 float w_cardrow_item_x(const CardRow *r, int i, float *w);
 void  w_cardrow_focus(const CardRow *r, int i);
@@ -177,10 +178,10 @@ float w_cardrow(const void *scope, const CardRow *r, float y, int row_focused)
             sh.from = 0;
             sh.to = 1;
             sh.n = 3;
-            sh.s[0].pos = 0;    sh.s[0].c = T.c.background | 0xFF000000u;
-            sh.s[1].pos = 0.4f; sh.s[1].c = argb_fade(T.c.background | 0xFF000000u, 0.75f);
-            sh.s[2].pos = 1;    sh.s[2].c = argb_fade(T.c.background | 0xFF000000u, 0.0f);
-            gfx_shade(rectf(left, strip_y - dp(12), fw, h + dp(24)), &sh);
+            sh.s[0].pos = 0;    sh.s[0].c = 0xFF000000u;
+            sh.s[1].pos = 0.4f; sh.s[1].c = argb_fade(0xFF000000u, 0.75f);
+            sh.s[2].pos = 1;    sh.s[2].c = 0x00000000u;
+            gfx_page_fade(rectf(left, strip_y - dp(12), fw, h + dp(24)), &sh);
         }
         if (pass == 0) {
             if (!layered) gfx_pop_alpha();

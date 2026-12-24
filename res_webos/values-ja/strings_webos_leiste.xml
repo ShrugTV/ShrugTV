@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">透明</string>
+    <string name="webos_switcher_hold_multi">長押し: マルチビュー</string>
+    <string name="webos_vod_muted_note">Twitchが音声を削除\nOKでスキップ</string>
+    <string name="webos_vod_muted_plain">Twitchが音声を削除</string>
+    <string name="webos_vod_muted_skip">無音部分をスキップ</string>
+    <string name="webos_captions_on">字幕をオン</string>
+    <string name="webos_captions_off">字幕をオフ</string>
+</resources>

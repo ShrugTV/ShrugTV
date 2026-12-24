@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- webOS-only strings of P31: crash and freeze hint. -->
 <resources>
-    <string name="webos_crash_notice">В прошлый раз ShrugTV неожиданно закрылся. Отчёт — на вкладке «Журнал» в компаньоне.</string>
-    <string name="webos_freeze_notice">В прошлый раз ShrugTV перестал отвечать. Отчёт — на вкладке «Журнал» в компаньоне.</string>
+    <string name="webos_crash_notice">В прошлый раз ShrugTV неожиданно закрылся. Отчёт — в «Телефон и браузер», вкладка «Журнал».</string>
+    <string name="webos_freeze_notice">В прошлый раз ShrugTV перестал отвечать. Отчёт — в «Телефон и браузер», вкладка «Журнал».</string>
 </resources>

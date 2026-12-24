@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the streaming schedule (src/twitch/tw_schedule.c) and of the search suggestions. -->
+<resources>
+    <string name="webos_plan_row">Yakında canlı</string>
+    <string name="webos_plan_row_summary">Önümüzdeki 24 saat içinde yayın planlayan favoriler (⭐)</string>
+    <string name="webos_plan_next">Sonraki yayın: %1$s</string>
+    <string name="webos_plan_when">%1$s, %2$s</string>
+    <string name="webos_search_recent">Son aramalar</string>
+    <string name="webos_search_clear">Geçmişi temizle</string>
+</resources>

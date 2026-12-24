@@ -14,6 +14,10 @@
 #define NS_GAP 16.0f
 #define NS_RADIUS 32.0f           /* 16 dp, like the toast card: fixed, not scaled by cornerScale */
 #define NS_FADE_MS 200
+/* A card that switches the channel takes OK only this long after it was first seen: a press meant
+ * for the picture (the bar) landed on "Switch now" when a card came up in that moment. Counted from the first frame
+ * that shows it: an overlay may hide it when it is offered. */
+#define NS_OK_AFTER_MS 800
 
 void ns_open(float right, float top);            /* this frame has a stack: its right edge and its top */
 int  ns_place(float w, float h, Rectf *out);     /* the next slot (w capped at NS_MAX_W); 0 = the stack is full */

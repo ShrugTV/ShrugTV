@@ -1,4 +1,4 @@
-/* LINK: jw.c */
+/* LINK: anim.c jw.c */
 /* NEEDS-CONTRACT: keyhints.h scr.h cards.h player.h */
 /*
  * Unit test of the key legend (src/app/keyhints.c, P00b): it shows 1 s after a page came up
@@ -35,6 +35,8 @@ static PerfStats perf;
 Theme T;
 
 Uint32 app_now(void) { return now; }
+static Uint32 idle_ms;                                   /* since the last key */
+Uint32 keys_last_interaction(void) { return now - idle_ms; }
 static int dirties;          /* app_dirty calls: the frames the legend asked for */
 void app_dirty(void) { dirties++; }
 /* one pending timer (keyhints keeps one), run by step() when due */
@@ -57,6 +59,8 @@ const char *keys_colour_cap(KeyCode c) { (void)c; return NULL; }
 unsigned nav_version(void) { return ver; }
 int card_focused_now(Item *out) { if (card_on && out) *out = focused; return card_on; }
 int mini_on(void) { return mini; }
+static int last_on;
+int last_channel(void) { return last_on; }               /* pl_last.c */
 const char *tr(StrId id) { (void)id; return "x"; }
 int priv_read(const char *name, char **json)
 {
@@ -162,6 +166,17 @@ int main(void)
     CHECK(settle(16) == 6);
     focused.kind = IT_STREAM;
 
+    /* a channel was watched before: its key too, cap and label */
+    last_on = 1;
+    CHECK(settle(16) == 9);
+    last_on = 0;
+
+    /* nobody there for 5 min: gone, back with the first key */
+    idle_ms = 300000;
+    CHECK(settle(300) == 0);
+    idle_ms = 0;
+    CHECK(settle(300) == 7);
+
     /* single arrow presses keep it, a held arrow hides it until 1 s after the last repeat */
     key(K_RIGHT, KA_DOWN);
     step(400);
@@ -251,6 +266,19 @@ int main(void)
     CHECK(settle(300) == 0);
     long_ok_menu();
     CHECK(writes == 3);
+
+    /* the channel switcher's multiview note: gone after two starts, both counters in the file */
+    CHECK(keyhints_parse_multi(NULL) == 0);
+    CHECK(keyhints_parse_multi("{\"menu_opens\":3}") == 0);
+    CHECK(keyhints_multi_wanted());
+    keyhints_multi_used();
+    CHECK(writes == 4 && keyhints_parse_multi(priv_json) == 1 && keyhints_multi_wanted());
+    keyhints_multi_used();
+    CHECK(!keyhints_multi_wanted());
+    CHECK(keyhints_parse_multi(priv_json) == KEYHINTS_MAX_MULTI);
+    CHECK(keyhints_parse_opens(priv_json) == KEYHINTS_MAX_OPENS);
+    keyhints_multi_used();
+    CHECK(writes == 5);
 
     printf("%s\n", failed ? "test_keyhints: FAILED" : "test_keyhints: ok");
     return failed ? 1 : 0;

@@ -17,7 +17,7 @@ Checks (the run fails, like Android's PrefsDefaultsTest): every value entry of s
 in FROM_XML and the other way round, defaults are equal, widget and stored class fit together, no key twice.
 
 The rules that live in Kotlin files outside the pinned inputs are copied here with their source (keep them in step
-when tools/android_ref.txt is bumped; docs/arch/cr_P02.md 1 asks to pin those files so this can read them):
+when tools/android_ref.txt is bumped; docs/arch/archive/cr_P02.md 1 asks to pin those files so this can read them):
   ADVANCED_KEYS  ui/tv/settings/SettingsModel.kt:53-59        -> PF_ADVANCED (also every key below such a page)
   SECRET_KEYS    ui/tv/settings/SettingsModel.kt:113          -> PF_SECRET, PF_NOBACKUP, PF_KEEP
   inBackup       companion/SettingsApi.kt:43-45                -> PF_NOBACKUP (prefixes pref_mqtt_, pref_companion_)
@@ -52,6 +52,12 @@ ADVANCED_KEYS = {
     'pref_player_replay_seconds', 'pref_player_rest_after', 'pref_player_self_heal', 'pref_clock_date_format',
     'prefs_autorefresh_minutes', 'pref_stream_preview_quality', 'pref_mqtt_advanced', 'pref_mqtt_interval',
     'pref_companion_log', 'prefs_notification_font_size', 'pref_notification_animation',
+    # the single colours and the charts of the statistics page
+    'pref_theme_background', 'pref_theme_surface', 'pref_theme_text', 'pref_theme_text_muted', 'pref_theme_live',
+    'pref_theme_focus', 'pref_stats_show_tiles', 'pref_stats_show_activity', 'pref_stats_show_hours',
+    'pref_stats_show_channels', 'pref_stats_show_categories', 'pref_stats_show_live', 'pref_stats_show_clips',
+    'pref_stats_top_count', 'pref_stats_rank_by', 'pref_stats_activity_style', 'pref_stats_highlight_busiest',
+    'pref_stats_hours_style', 'pref_stats_live_style',
 }
 SECRET_KEYS = {'pref_mqtt_password'}
 # + pref_win_: the Windows app's own device state and look (volume, interface size), never exported or imported
@@ -77,8 +83,15 @@ WEBOS_KEYS = [
     # the Windows app's volume (src/play/volume.c): device state, never exported or imported
     ('pref_win_volume', 'PT_INT', '100', 'Windows app: the listener\'s volume 0..100 (src/play/volume.c)'),
     ('pref_win_muted', 'PT_BOOL', 'false', 'Windows app: muted (src/play/volume.c)'),
+    # the switch in the player's bar, there only while a stream carries captions
+    ('pref_captions', 'PT_BOOL', 'false', 'player: a stream\'s captions are shown (src/play/captions.c)'),
+    # the last searches, one per line: this device's history, never exported or imported
+    ('pref_search_recent', 'PT_STRING', '', 'search page: the last searches (src/screens/search/suggest.c)'),
+    # multiview's arrangement as last chosen with the bar button
+    ('pref_multiview_large_small', 'PT_BOOL', 'false', 'multiview: one large and one small picture (pl_multi.c)'),
 ]
-WEBOS_FLAGS = {'pref_prefetch': ['PF_ADVANCED'], 'pref_win_volume': ['PF_NOBACKUP'], 'pref_win_muted': ['PF_NOBACKUP']}
+WEBOS_FLAGS = {'pref_prefetch': ['PF_ADVANCED'], 'pref_win_volume': ['PF_NOBACKUP'], 'pref_win_muted': ['PF_NOBACKUP'],
+               'pref_search_recent': ['PF_NOBACKUP']}
 
 CLASS_TYPE = {'BoolPref': 'PT_BOOL', 'StringPref': 'PT_STRING', 'IntListPref': 'PT_INTLIST', 'IntPref': 'PT_INT_TEXT'}
 # widget of settings.xml -> stored classes it may have in Prefs.kt

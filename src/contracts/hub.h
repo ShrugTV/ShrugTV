@@ -37,6 +37,9 @@ typedef struct HubState {
     /* v1 append: why playback failed (playerr.h perr_name: "network", "geo", "offline", ...),
        "" = nothing failed. Only MQTT's state carries it ("error", absent when ""); /api/state stays Android's */
     char error[24];
+    /* v1 append: nobody needs the picture: only sound plays, no chat, no key for 30 s. mqtt.c
+       sets it in its own copy (0 here); only MQTT's state carries it ("screen_idle", absent when 0) */
+    int screen_idle;
 } HubState;
 
 void hub_publish(const HubState *s);  /* main thread; copies under a mutex; WS "state" debounced 300 ms */

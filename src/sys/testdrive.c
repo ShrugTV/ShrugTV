@@ -9,13 +9,19 @@
  * run.
  * hold/long push real SDL key events (DOWN, repeats every 40 ms, UP), so key phases are exercised.
  * Environment: SHRUG_SHOT_DIR (where relative shot names go), SHRUG_DRAWLOG_DIR (a .tsv of the draw log per shot),
- * SHRUG_NET_DIR (where "net <scenario>" looks), SHRUG_FAKE_NOW (read by clock.c; "wait" advances the fake clock).
+ * SHRUG_NET_DIR (where "net <scenario>" looks), SHRUG_NET_REPLAY (the recording the app starts with),
+ * SHRUG_NET_OFFLINE (a real request fails the script), SHRUG_FAKE_NOW (read by clock.c; "wait" advances the fake clock).
  * Real mouse events are ignored during a run (SHRUG_SCRIPT_MOUSE=1 lets them through), so the cursor's position on the
  * desktop cannot move the focus.
  */
 #ifdef SHRUG_DESKTOP
 #include "testdrive.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 #include <SDL2/SDL_image.h>
 #include <ctype.h>
 #include <math.h>
@@ -38,6 +44,7 @@
 #include "app.h"
 #include "clock.h"
 #include "gfx.h"
+#include "img.h"
 #include "keys.h"
 #include "media.h"
 #include "net.h"
@@ -47,12 +54,136 @@
 #include "tr.h"
 #endif
 
+#if TD_KERNEL
+#include "jobs.h"
+int netreplay_real_requests(void);   /* netreplay.c */
+int netreplay_running(void);
+#endif
+
+static Uint64 kf_t0;                  /* the key of key_frame_ms, 0 = none open */
+static Uint32 wait_until;
+static Uint32 frame_retry_at;         /* frame_us is measured again, not before this real tick (#651) */
+
+/* ---- the test clock ----
+ * 3,570 of the 4,500 s all scripts took together were "wait", "until idle" and "assert idle". In the PC test build every
+ * SDL_GetTicks() of the program is clock_ticks() (build.py pc_cflags). It stands still during a pass of the loop, and
+ * td_sleep() moves it on before the next one:
+ *  - nothing to do: by the time the loop would have slept (at most 10 ms, and it does not sleep);
+ *  - after a frame of an animation: by 1/60 s, by 0.1 s once it runs on and on (a progress bar);
+ *  - while something is being worked on: by the real time, at most two frames a pass.
+ * The same timers come in the same order at the same times as on a screen, only sooner, and a slow moment of the PC
+ * shows neither in a picture nor in a duration. Other clocks stay real: sockets, the companion, MQTT, netstat's probes.
+ * A script about them says "# TIME: real" (build.py sets SHRUG_REAL_TIME=1). */
+#ifdef SHRUG_TEST_CLOCK
+#undef SDL_GetTicks
+extern DECLSPEC Uint32 SDLCALL SDL_GetTicks(void);
+static Uint32 real_ticks(void) { return SDL_GetTicks(); }
+
+#define FRAME_MS 16
+#define LONG_RUN 30                   /* frames in a row without a word of the script: from then on LONG_FRAME_MS */
+#define LONG_FRAME_MS 100
+#define SETTLE_MS 30                  /* a thread that was just started or woken gets that long to show work */
+#define LOAD_MS 1000                  /* a medium that loads longer is a stall the script waits for */
+#define THREAD_CYCLES 200000          /* about 0.05 ms of the other threads between two passes */
+#define HOLD_MS 1000                  /* in a pass longer than that the clock goes on, so nothing can wait for it forever */
+
+static Uint64 pass;                   /* real ticks << 32 | test clock at the start of this pass; 0 = real time */
+static Uint32 busy_at;                /* real ticks of the last pass in which something was being worked on */
+static int frames_run;                /* frames in a row */
+
+Uint32 clock_ticks(void);
+Uint32 clock_ticks(void)
+{
+    Uint64 p = __atomic_load_n(&pass, __ATOMIC_ACQUIRE);
+    Uint32 now = real_ticks(), since = now - (Uint32)(p >> 32);
+    if (!p) return now;
+    return (Uint32)p + (since > HOLD_MS ? since - HOLD_MS : 0);
+}
+#define SDL_GetTicks clock_ticks
+
+/* CPU cycles of all threads but this one: decoders, chat, sockets, whatever a page started */
+static Uint64 other_threads(void)
+{
+#ifdef _WIN32
+    ULONG64 all = 0, own = 0;
+    QueryProcessCycleTime(GetCurrentProcess(), &all);
+    QueryThreadCycleTime(GetCurrentThread(), &own);
+    return all > own ? all - own : 0;
+#else
+    struct timespec all, own;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &all);
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &own);
+    return (Uint64)((all.tv_sec - own.tv_sec) * 1000000000LL + all.tv_nsec - own.tv_nsec) * 4;
+#endif
+}
+
+enum { BUSY_NO, BUSY_JOBS, BUSY_NET, BUSY_IMAGES, BUSY_MEDIA, BUSY_THREADS, BUSY_SETTLE, BUSY_FRAME, BUSY_N };
+static Uint32 spent[BUSY_N];          /* real ms per reason, for the line at the end */
+
+static int working(Uint32 now)
+{
+    static Uint64 seen;
+    static Uint32 load_at;
+    /* Windows adds the running thread's cycles to the process late: the difference swings, only a new high counts */
+    Uint64 c = other_threads(), d = c > seen ? c - seen : 0;
+    seen += d;
+    if (media_state() != MEDIA_LOADING) load_at = 0;
+    else if (!load_at) load_at = now | 1;
+    if (jobs_queued(JP_IDLE)) return BUSY_JOBS;
+    if (netreplay_running()) return BUSY_NET;
+    if (img_waiting()) return BUSY_IMAGES;
+    if (load_at && now - load_at < LOAD_MS) return BUSY_MEDIA;
+    if (frame_retry_at) return BUSY_FRAME;      /* the pause lets a burst of the other programs pass: real time */
+    return d > THREAD_CYCLES ? BUSY_THREADS : BUSY_NO;
+}
+#else
+#define real_ticks SDL_GetTicks
+#endif
+
+Uint32 td_sleep(Uint32 ms)
+{
+    if (ms > 10) ms = 10;             /* a script steps on the clock: look at it often, draw only when asked */
+#ifdef SHRUG_TEST_CLOCK
+    static int fast = -1;
+    static Uint32 last;
+    if (fast < 0) fast = !getenv("SHRUG_REAL_TIME");
+    if (!fast) return ms;
+    Uint32 now = real_ticks(), t = clock_ticks(), real = last ? now - last : 0;
+    int why = working(now);
+    /* a pass the PC was slow in is not a long one of the app; a simulated delay (net_replay_delay) sleeps in real time */
+    Uint32 step = why != BUSY_NET && real > 2 * FRAME_MS ? 2 * FRAME_MS : real;
+    last = now;
+    if (why || !ms) busy_at = now;
+    if (ms) frames_run = 0;
+    if (!ms) {
+        if (!why) step = ++frames_run <= LONG_RUN ? FRAME_MS : LONG_FRAME_MS;
+        if (wait_until > t && wait_until - t < step) step = wait_until - t;
+    } else if (now - busy_at < SETTLE_MS) {
+        if (!why) step = 0;
+        spent[why ? why : BUSY_SETTLE] += real;
+        if (why) {
+            if (ms > 2) ms = 2;
+        } else {
+            Uint64 c = SDL_GetPerformanceCounter();
+            SDL_Delay(1);
+            if (kf_t0) kf_t0 += SDL_GetPerformanceCounter() - c;     /* the driver's own wait is not the app's */
+            ms = 0;
+        }
+    } else if (!SDL_HasEvents(SDL_FIRSTEVENT, SDL_LASTEVENT)) {       /* a post comes first */
+        step = ms;
+        if (kf_t0) kf_t0 -= ms * SDL_GetPerformanceFrequency() / 1000;    /* but the skipped time is */
+        ms = 0;
+    }
+    __atomic_store_n(&pass, (Uint64)now << 32 | (Uint32)(t + step), __ATOMIC_RELEASE);
+#endif
+    return ms;
+}
+
 /* ---- script state ---- */
 static char *script;
 static char *pos;
-static Uint32 wait_until, last_step;
+static Uint32 last_step;
 static int frame_tries;               /* frame_us measured again side by side */
-static Uint32 frame_retry_at;         /* not before this tick (#651) */
 static char shot_path[600];
 static char typing[256];        /* 0.6.x "type": one key per character */
 static size_t typing_pos;
@@ -92,7 +223,6 @@ static int n_metrics;
  * even under SHRUG_FAKE_NOW. Reported as the metrics key_frame_ms (last key) and key_frame_max_ms, summed up at the end
  * of the script. Every key starts its own measurement: a key that draws nothing leaves its time open, the next key
  * starts afresh and a settled "until idle" drops it uncounted, so a later key never inherits the wait (#444). */
-static Uint64 kf_t0;
 static int kf_n;
 static double kf_sum, kf_max;
 
@@ -130,6 +260,13 @@ int td_args(const char *args, char *argv[], int max, char *buf, size_t n)
         if (*p == '"') {
             p++;
             while (*p && *p != '"' && o + 1 < n) {
+                if (!strncmp(p, "{port}", 6)) {        /* the companion's port of this run (build.py free_port) */
+                    const char *port = getenv("SHRUG_COMPANION_PORT");
+                    int k = snprintf(buf + o, n - o, "%s", port && atoi(port) > 0 ? port : "8765");
+                    o = o + (size_t)k < n ? o + (size_t)k : n - 1;
+                    p += 6;
+                    continue;
+                }
                 if (*p == '\\' && p[1]) p++;
                 buf[o++] = *p++;
             }
@@ -185,6 +322,16 @@ static void dl_clear(DlFrame *f)
 
 /* ---- init ---- */
 
+#ifdef SHRUG_TEST_CLOCK
+/* SDL stamps an event with its own clock; keys.c compares the stamps with now_ms() */
+static int stamp(void *ud, SDL_Event *e)
+{
+    (void)ud;
+    e->common.timestamp = SDL_GetTicks();
+    return 1;
+}
+#endif
+
 int td_init(void)
 {
     const char *s = getenv("SHRUG_SCRIPT");
@@ -205,6 +352,9 @@ int td_init(void)
     pos = script;
     line_no = 1;
     last_step = SDL_GetTicks();
+#ifdef SHRUG_TEST_CLOCK
+    SDL_SetEventFilter(stamp, NULL);
+#endif
     /* The real pointer stays out of a script run: a window opened under the cursor otherwise gets
      * SDL_MOUSEMOTION, the pointer steers the focus to the card under it, and the same script ends on another card.
      * The script's own "mouse" words feed keys_feed_sdl directly and are not affected. SHRUG_SCRIPT_MOUSE=1 keeps it. */
@@ -250,6 +400,9 @@ static void push_key(SDL_Keycode sym, int down, int repeat)
     e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
     e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
     e.key.repeat = (Uint8)repeat;
+#ifdef SHRUG_TEST_CLOCK
+    frames_run = 0;                   /* a held key repeats every 40 ms: no long steps over it */
+#endif
     e.key.keysym.sym = sym;
     e.key.keysym.scancode = SDL_GetScancodeFromKey(sym);
     SDL_PushEvent(&e);
@@ -328,6 +481,18 @@ static int dl_find(const char *text, float x, float y, float dx, float dy, int a
 }
 #endif
 
+int td_text_at(const char *text, int *x, int *y)
+{
+    for (int i = dl_last.n - 1; i >= 0; i--) {     /* the one drawn last lies on top */
+        const DlEntry *e = &dl_last.e[i];
+        if (!e->text || strcmp(e->text, text)) continue;
+        *x = (int)(e->x + e->w / 2);
+        *y = (int)(e->y + e->h / 2);
+        return 1;
+    }
+    return 0;
+}
+
 static void cmd_assert(char *args)
 {
     char *av[12], buf[512];
@@ -335,6 +500,19 @@ static void cmd_assert(char *args)
     asserts++;
     if (ac < 1) { td_fail("assert: what?"); return; }
     memset(&pend, 0, sizeof pend);
+    /* over "<a>" "<b>": the last frame drew a after b, so a lies on top where they meet */
+    if (!strcmp(av[0], "over")) {
+        int ia = -1, ib = -1;
+        for (int i = 0; ac > 2 && i < dl_last.n; i++) {
+            const char *t = dl_last.e[i].text;
+            if (t && ia < 0 && !strcmp(t, av[1])) ia = i;
+            if (t && !strcmp(t, av[2])) ib = i;
+        }
+        if (ac < 3) td_fail("assert over \"<a>\" \"<b>\"");
+        else if (ia < 0 || ib < 0) td_fail("text \"%s\" not drawn in the last frame", ia < 0 ? av[1] : av[2]);
+        else if (ia < ib) td_fail("\"%s\" lies under \"%s\"", av[1], av[2]);
+        return;
+    }
     /* text "<s>" x=<n>+-<d> y=<n>+-<d> */
     if (!strcmp(av[0], "text")) {
         if (ac < 2) { td_fail("assert text \"<s>\" [x=<n>+-<d> y=<n>+-<d>]"); return; }
@@ -350,6 +528,21 @@ static void cmd_assert(char *args)
         pend.deadline = SDL_GetTicks() + 3000;
         pend.start_frames = td_frames;
         if (!TD_KERNEL) { pend.kind = PA_NONE; need_kernel("assert text"); }
+        return;
+    }
+    /* no_color <RRGGBB> [text]: nothing (no text) in the last frame has that colour, whatever its alpha
+     * */
+    if (!strcmp(av[0], "no_color")) {
+        Uint32 rgb = ac > 1 ? (Uint32)strtoul(av[1], NULL, 16) : 0;
+        int texts = ac > 2 && !strcmp(av[2], "text");
+        if (ac < 2 || (ac > 2 && !texts)) td_fail("assert no_color <RRGGBB> [text]");
+        for (int i = 0; ac > 1 && i < dl_last.n; i++) {
+            const DlEntry *e = &dl_last.e[i];
+            if ((e->c & 0xFFFFFFu) != rgb || !(e->c >> 24) || (texts && !e->text)) continue;
+            td_fail("%s %08X at %.0f,%.0f %.0fx%.0f [%s] %s", e->kind, (unsigned)e->c, e->x, e->y, e->w, e->h, e->tag,
+                    e->text ? e->text : "");
+            break;
+        }
         return;
     }
     if (!strcmp(av[0], "screen")) {
@@ -509,7 +702,7 @@ static int pend_settled(void)
         return 1;
     }
     case PA_FRAME:
-        if (frame_retry_at && now < frame_retry_at) return 0;          /* a pause between two measurements */
+        if (frame_retry_at && (Sint32)(real_ticks() - frame_retry_at) < 0) return 0;    /* between two measurements */
         frame_retry_at = 0;
         if (td_frames == pend.start_frames && now < pend.deadline) { app_dirty(); return 0; }
         {
@@ -524,7 +717,7 @@ static int pend_settled(void)
                     td_log("%s is %g, measuring again (%d)", pend.what, v, frame_tries);
                     pend.start_frames = td_frames;
                     pend.deadline = now + 3150;
-                    frame_retry_at = now + 150;
+                    frame_retry_at = (real_ticks() + 150) | 1;
                     return 0;
                 }
                 td_fail("%s is %g, not %s %g", pend.what, v, pend.op, pend.limit);
@@ -739,7 +932,17 @@ static int run_cmd(char *word, char *arg, SDL_Keycode *key)
 
 static void finish(int *quit)
 {
+#if TD_KERNEL
+    int real = netreplay_real_requests();
+    if (real) td_fail("%d real network request(s) in an offline script (a live one says \"# NET: real\")", real);
+#endif
     if (kf_n) fprintf(stderr, "testdrive key_frame: %d key(s), avg %.1f ms, max %.1f ms\n", kf_n, kf_sum / kf_n, kf_max);
+#ifdef SHRUG_TEST_CLOCK
+    fprintf(stderr, "testdrive clock: %u ms real, %d ms skipped; not skipped for jobs %u, net %u, images %u, media %u, "
+            "threads %u, settling %u, frame times %u ms\n", real_ticks(), (int)(SDL_GetTicks() - real_ticks()), spent[BUSY_JOBS],
+            spent[BUSY_NET], spent[BUSY_IMAGES], spent[BUSY_MEDIA], spent[BUSY_THREADS], spent[BUSY_SETTLE],
+            spent[BUSY_FRAME]);
+#endif
     if (failed) {
         fprintf(stderr, "testdrive FAIL: %d problem(s), %d assert(s)\n", failed, asserts);
         fflush(stderr);
@@ -798,6 +1001,10 @@ static int step(int *quit, SDL_Keycode *key)
         if (arg) { *arg++ = 0; while (*arg == ' ') arg++; }
         else arg = "";
         td_log("%s %s", line, arg);
+#ifdef SHRUG_TEST_CLOCK
+        busy_at = real_ticks();
+        frames_run = 0;
+#endif
         SDL_Keycode k = 0;
         int rc = run_cmd(line, arg, &k);
         if (rc < 0) { finish(quit); return 0; }

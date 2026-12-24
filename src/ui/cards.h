@@ -9,6 +9,7 @@
 #include "types.h"
 #include "model.h"
 #include "focus.h"
+#include "img.h"
 #include "scroll.h"
 
 typedef struct {
@@ -21,8 +22,12 @@ typedef struct {
     int show_rank;                /* clips: rank number */
     unsigned img_group;           /* Screen.gen of the page */
     int game_info;                /* v1 append: category name and viewers under the box art */
+    int starts;                   /* v1 append: channels with a planned stream: under the name
+                                     when it starts (Item.started_ms) and what it is (game, else title) */
     int own_channel;              /* v1 append (H21): the cards sit on their channel's page, so
                                      the info row of a VOD/clip shows its title and date instead of avatar and name */
+    int stream_title;             /* v1 append: a stream's info row shows its title instead of
+                                     its category, which every card of a category's page would repeat */
 } CardOpts;
 
 /* Size of the card for it: picture height and total height including the info row. Returns the width in px. */
@@ -31,9 +36,11 @@ float w_card_size(const Item *it, const CardOpts *o, float *h_card, float *h_tot
 int   card_focused_item(Item *out);
 /* v1 append: the card w_card drew focused in the frame being drawn now; 1 = there is one */
 int   card_focused_now(Item *out);
+/* v1 append: the picture of the stream card of `login` drawn focused in the last frame: its
+ * request (img.h) and where it stood on the screen. 1 = there is one and all of it was on the screen */
+int   card_focused_pic(const char *login, char *url, size_t n, ImgReq *rq, Rectf *at);
 /* One card with its focus effect (scale about its centre, border/glow per theme). */
 void  w_card(FocusId id, const Item *it, const CardOpts *o, float x, float y, int focused, int pressed);
-void  card_info_row(const Item *it, float x, float y, float w);
 void  card_rank(int rank, float x, float y, float h_px, int outlined);   /* clips stage/charts outlined numbers */
 
 /* A titled row of cards: title, horizontal strip with 24 px focus room, focused card drawn last, pivot scrolling. */
@@ -51,7 +58,8 @@ float w_cardrow(const void *scope, const CardRow *r, float y, int row_focused); 
 float w_cardrow_height(const CardRow *r);
 
 /* v1 append (P11, cr_P11.md 1) */
-int   card_vod_watched(const Item *it);             /* VodSeen.watched: a recording (not clip/stream/channel/game) >= 90 % */
+int   card_vod_watched(const Item *it);             /* VodSeen.watched: a recording (not clip/stream/channel/game) >= 90 %
+                                                       or watched live (Item.seen) */
 int   card_dimmed(const Item *it, const CardOpts *o);   /* drawn at 0.4: Item.dimmed, or CardOpts.dim and (a clip with
                                                        Item.seen, or a watched recording); never streams/channels/games */
 float w_cardrow_item_x(const CardRow *r, int i, float *w);   /* card i's left edge in the strip (first card 0), width */

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_device">Телевизор не воспроизводит этот стрим.</string>
+    <string name="webos_last_channel">Предыдущий канал</string>
+    <string name="webos_last_none">Предыдущего канала ещё нет</string>
+    <string name="webos_tour_key_last">0 или Вверх, затем Влево: назад к прежнему каналу</string>
+    <string name="webos_tour_key_last_pad">Вверх, затем Влево: назад к прежнему каналу</string>
+    <string name="webos_tour_key_last_pc">Tab: назад к прежнему каналу</string>
+</resources>

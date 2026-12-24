@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_library">A questa TV manca la libreria che decomprime questo stream.</string>
+</resources>

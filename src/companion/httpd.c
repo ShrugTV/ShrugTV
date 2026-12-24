@@ -739,7 +739,7 @@ const char *http_path_tail(const HttpReq *r, const char *prefix)
     return r && r->path && prefix && !strncmp(r->path, prefix, l) ? r->path + l : NULL;
 }
 
-/* Requested as appends to httpd.h (docs/arch/cr_P15.md 1): what a handler cannot see in HttpReq. */
+/* Requested as appends to httpd.h (docs/arch/archive/cr_P15.md 1): what a handler cannot see in HttpReq. */
 static const HttpReq *cur_req;
 static int cur_chunked;
 

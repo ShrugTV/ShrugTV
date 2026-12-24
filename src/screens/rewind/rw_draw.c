@@ -6,6 +6,7 @@
  */
 #include "accent.h"
 #include "rw_int.h"
+#include "chapterbar.h"
 
 #include "clock.h"
 #include "gfx.h"
@@ -43,7 +44,8 @@ static void behind_text(long ms, char *out, size_t n)
 static float live_pill(float right, float y, float lh, int at_edge)
 {
     TextStyle ps = text_style(11, FW_BOLD);
-    TextMetrics m = text_measure("LIVE", &ps, NULL);
+    const char *live_t = tr(S_home_live_badge);
+    TextMetrics m = text_measure(live_t, &ps, NULL);
     float ph = text_line_height(&ps) + dp(4), pw = m.w + dp(16);
     float x = right - pw, py = y + (lh - ph) / 2;
     gfx_tag("rewind_live_pill");
@@ -53,18 +55,8 @@ static float live_pill(float right, float y, float lh, int at_edge)
         gfx_rrect(rectf(x, py, pw, ph), ph / 2, 0x73000000);
         gfx_rrect_stroke(rectf(x, py, pw, ph), ph / 2, dp(1.5f), 0x2EFFFFFF);
     }
-    text_draw("LIVE", &ps, NULL, x + dp(8), py + dp(2), 0xFFFFFFFF);
+    text_draw(live_t, &ps, NULL, x + dp(8), py + dp(2), at_edge ? TV.on_live : 0xFFFFFFFF);
     return pw;
-}
-
-/* a piece of the bar with round outer ends: l / r = this piece starts / ends the bar */
-static void bar_piece(float x0, float x1, float y, float th, int l, int r, Argb c)
-{
-    if (x1 - x0 <= 0.5f) return;
-    float rr = th / 2;
-    if (rr > (x1 - x0) / 2) rr = (x1 - x0) / 2;
-    if (!l && !r) { gfx_fill(rectf(x0, y, x1 - x0, th), c); return; }
-    gfx_rrect_corners(rectf(x0, y, x1 - x0, th), l ? rr : 0, r ? rr : 0, r ? rr : 0, l ? rr : 0, c);
 }
 
 /* a seek step's HUD ("+1:30  ->  0:42:10") while the bar shows the timeline: a small line above the playhead instead
@@ -109,34 +101,8 @@ void rw_timeline_draw(Rectf area, int focused)
     }
     /* the bar: 6 px, 10 px with focus, round ends */
     float cy = area.y + lh + dp(6) + dp(10), w = area.w;
-    float th = focused ? 10.0f : 6.0f, ty = cy - th / 2;
-    float prog = (float)pos / (float)dur;
-    if (prog < 0) prog = 0;
-    if (prog > 1) prog = 1;
-    float played = w * prog;
-    if (!rw.nch) {
-        bar_piece(area.x, area.x + w, ty, th, 1, 1, glass(0.2f));
-        bar_piece(area.x, area.x + played, ty, th, 1, played >= w - 0.5f, accent_for(rw.cur.login, TV.c.accent));
-    } else {
-        for (int i = 0; i < rw.nch; i++) {
-            float x0 = w * (float)rw.ch[i].pos_ms / (float)dur;
-            float x1 = w * (float)chapter_end_ms(rw.ch, rw.nch, i, dur) / (float)dur;
-            int first = i == 0, last = i == rw.nch - 1 || x1 >= w;
-            float s = x0 + (!first ? dp(1) : 0), e = x1 - (!last ? dp(1) : 0);
-            if (e > w) e = w;                      /* a chapter of the growing recording past "now" stays inside */
-            if (e <= s) continue;
-            Argb c = chapter_color(rw.ch[i].name);
-            bar_piece(area.x + s, area.x + e, ty, th, first, last, argb_fade(c, 0.3f));
-            float pe = played < e ? played : e;
-            if (pe > s) bar_piece(area.x + s, area.x + pe, ty, th, first, last && pe >= e - 0.5f, c);
-            if (last) break;
-        }
-    }
-    /* the playhead: white, larger with focus, a soft shadow instead of a ring (the app's focus look) */
-    float r = focused ? dp(8) : dp(5);
-    float hx = played < r ? r : played > w - r ? w - r : played;
-    if (focused) gfx_glow(rectf(area.x + hx - r, cy - r + dp(1), 2 * r, 2 * r), r, dp(6), 0x80000000);
-    gfx_circle(area.x + hx, cy, r, 0xFFFFFFFF);
+    float played = chapterbar_track(area.x, w, cy, focused, pos, dur, rw.ch, rw.nch, accent_for(rw.cur.login, TV.c.accent));
+    float hx = chapterbar_playhead(area.x, w, cy, focused, played);
     if (hud_at_playhead()) {
         TextStyle hs = text_style(14, FW_SEMIBOLD);
         TextMetrics m = text_measure(rw.hud, &hs, NULL);
@@ -175,7 +141,7 @@ void rw_centre_draw(void)
         gfx_push_alpha(hud_a);
         Rectf r = rectf(cx - hud_w / 2, y, hud_w, hud_h);
         gfx_rrect(r, rad(12), 0xCC000000);
-        gfx_rrect_stroke(r, rad(12), dp(1), glass(0.2f));
+        gfx_rrect_stroke(r, rad(12), dp(1), glass_tv(0.2f));
         text_draw(rw.hud, &hs, NULL, r.x + dp(24), r.y + dp(12), 0xFFFFFFFF);
         gfx_pop_alpha();
         y += hud_h + dp(12);
@@ -185,7 +151,7 @@ void rw_centre_draw(void)
         gfx_tag("rewind_note");
         Rectf r = rectf(cx - note_w / 2, y, note_w, note_h);
         gfx_rrect(r, rad(16), 0xCC000000);
-        gfx_rrect_stroke(r, rad(16), dp(1), glass(0.2f));
+        gfx_rrect_stroke(r, rad(16), dp(1), glass_tv(0.2f));
         text_draw(nt, &ns, NULL, r.x + dp(28), r.y + dp(16), 0xFFFFFFFF);
     }
     gfx_tag(NULL);

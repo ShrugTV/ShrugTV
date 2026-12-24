@@ -18,6 +18,7 @@ int  td_active(void);
 /* Once per loop pass: injects due keys through keys_inject(KS_SCRIPT) and runs commands; *quit = 1 at the end. */
 int  td_step(int *quit);
 int  td_wants_frame(void);            /* a shot or an assert needs a drawn frame now */
+Uint32 td_sleep(Uint32 ms);           /* how long the loop may sleep; 0 after moving the test clock on instead */
 void td_after_draw(SDL_Renderer *r);  /* after drawing, before presenting: shots, draw-log flush */
 void td_fail(const char *fmt, ...);   /* marks the script failed (exit code 1) with a message */
 void td_log(const char *fmt, ...);
@@ -32,6 +33,8 @@ void td_drawlog_add(const char *kind, float x, float y, float w, float h, Uint32
 /* Named measurements for "assert <name> <op> <n>" and "until metric <name> <op> <n> <timeout>"; e.g. the start path
  * reports "start_ms" when the first picture plays (P18). Main thread. */
 void td_metric(const char *name, double value);
+/* v1 append: the middle of that text as the last frame drew it (frame px); 0 = not drawn */
+int  td_text_at(const char *text, int *x, int *y);
 
 #endif
 

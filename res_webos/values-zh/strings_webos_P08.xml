@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">强调色来源</string>
     <string name="design_from_stream">来自直播</string>
-    <string name="design_accent_source_summary">来自直播：主按钮、首页和频道页按钮的焦点框以及进度条使用直播画面中的颜色。</string>
+    <string name="design_accent_source_summary">来自直播：录像和回退的进度条使用直播画面中的颜色。</string>
     <string name="design_tint">带色调的灰色</string>
     <string name="design_tint_summary">背景、表面和次要文字略微偏向强调色。</string>
     <string name="design_placeholder_art">彩色占位</string>

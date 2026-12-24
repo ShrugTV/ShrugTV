@@ -5,8 +5,11 @@
  * feasibility probe without a signed-in live network. Compiles to nothing outside the Android build. */
 #ifdef SHRUG_ANDROID
 #include "media.h"
+#include "app.h"
+#include "captions.h"
 #include "log.h"
 #include "health.h"
+#include "mutedparts.h"
 #include "quality.h"
 
 #include <SDL2/SDL.h>
@@ -24,6 +27,36 @@ static int forced = 0;              /* media_force_error until the next play/sto
 static char forced_why[200];
 static char err[300];
 static int volume = 100;
+
+/* ShrugPlayer.reportMuted, on Java's main thread: "from-to,from-to" in ms */
+JNIEXPORT void JNICALL Java_com_shrug_shrugtv_c_ShrugPlayer_nativeMuted(JNIEnv *e, jclass c, jstring url, jstring parts)
+{
+    (void)c;
+    const char *u = (*e)->GetStringUTFChars(e, url, NULL), *p = (*e)->GetStringUTFChars(e, parts, NULL);
+    PlRange r[MUTED_MAX];
+    int n = 0;
+    for (const char *s = p; u && s && *s && n < MUTED_MAX; n++) {
+        char *end;
+        r[n].from_ms = strtol(s, &end, 10);
+        if (*end != '-') break;
+        r[n].to_ms = strtol(end + 1, &end, 10);
+        s = *end == ',' ? end + 1 : end;
+    }
+    if (u && p) muted_put(muted_vod_id(u), r, n);
+    if (u) (*e)->ReleaseStringUTFChars(e, url, u);
+    if (p) (*e)->ReleaseStringUTFChars(e, parts, p);
+}
+
+/* ShrugPlayer's cues, on Java's main thread: the captions' text now */
+static void caption_post(void *ud) { captions_say(ud); free(ud); }
+JNIEXPORT void JNICALL Java_com_shrug_shrugtv_c_ShrugPlayer_nativeCaption(JNIEnv *e, jclass c, jstring text)
+{
+    (void)c;
+    const char *t = (*e)->GetStringUTFChars(e, text, NULL);
+    char *copy = t ? strdup(t) : NULL;
+    if (t) (*e)->ReleaseStringUTFChars(e, text, t);
+    if (copy) app_post(caption_post, copy);
+}
 
 static JNIEnv *env(void) { return (JNIEnv *)SDL_AndroidGetJNIEnv(); }
 
@@ -112,6 +145,7 @@ static void load(const char *url, long start_ms, int at)
     const char *probe = getenv("SHRUG_PROBE_VIDEO");
     if (probe && *probe) url = probe;
     forced = 0;
+    captions_reset();
     if (!bind()) { snprintf(forced_why, sizeof forced_why, "player not bound"); forced = 1; return; }
     JNIEnv *e = env();
     jstring s = (*e)->NewStringUTF(e, url);
@@ -143,8 +177,6 @@ int media_state(void)
     return bind() ? (*env())->GetStaticIntField(env(), cls, f_state) : MEDIA_IDLE;
 }
 
-int media_shows_video(void) { return 1; }
-
 const char *media_error(void)
 {
     if (forced) return forced_why;
@@ -175,7 +207,6 @@ void media_set_volume(int pct)
 }
 
 int  media_volume(void) { return volume; }
-void media_keep_last_frame(int on) { (void)on; }   /* ExoPlayer keeps the last frame on its surface by itself */
 void media_sim(int what) { (void)what; }          /* PC only */
 
 void media_set_muted(int on) { CALL(m_muted, (jboolean)(on ? JNI_TRUE : JNI_FALSE)); }

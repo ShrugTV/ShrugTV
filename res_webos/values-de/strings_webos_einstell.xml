@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <string name="webos_ctx_hidden">„%1$s“ ist jetzt ausgeblendet. Rückgängig: Einstellungen → %2$s → %3$s</string>
+    <string name="webos_stats_under_minute">&lt; 1 min</string>
+    <string name="webos_stats_minutes">%1$d min</string>
+    <string name="webos_stats_hours_minutes">%1$d h %2$02d min</string>
+    <string name="webos_stats_colon">%1$d:%2$02d h</string>
+    <string name="webos_stats_decimal">%1$.1f h</string>
+    <string name="webos_stats_seconds">%1$d s</string>
+    <string name="webos_set_search_hint">Einstellungen durchsuchen</string>
+    <string name="webos_set_search_tip">Ein Wort genügt, zum Beispiel „Schrift“, „Uhr“ oder „Chat“.</string>
+    <string name="webos_on">An</string>
+    <string name="webos_off">Aus</string>
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|schriftgröße schrift größer kleiner lesbarkeit zoom</item>
+        <item>prefs_chat_font_size|schriftgröße schrift größer kleiner</item>
+        <item>pref_show_chat|untertitel chat ein aus</item>
+        <item>pref_app_language|deutsch englisch übersetzung</item>
+        <item>pref_skin|design theme dunkel hell</item>
+        <item>pref_theme_accent|farbe lila</item>
+        <item>pref_theme_animations|bewegung ruckeln schnell effekte</item>
+        <item>prefs_video_quality_v3|auflösung 1080p 720p bitrate datenverbrauch</item>
+        <item>prefs_VOD_video_quality_v3|auflösung 1080p 720p vod</item>
+        <item>pref_low_latency|verzögerung puffer delay</item>
+        <item>pref_clock_time_format|zeit 24 stunden 12 stunden</item>
+        <item>pref_notification_on|benachrichtigung hinweis meldung push</item>
+        <item>pref_notification_quiet|nicht stören nacht stumm</item>
+        <item>pref_mqtt_enabled|home assistant smart home</item>
+        <item>pref_companion_enabled|telefon fernbedienung smartphone tablet</item>
+        <item>pref_companion_pair|qr-code koppeln</item>
+        <item>pref_player_burn_in|oled einbrennen pixel</item>
+        <item>pref_player_rest_after|bildschirmschoner</item>
+        <item>pref_clear_caches|speicher löschen bilder</item>
+        <item>pref_update_check|version neu</item>
+        <item>pref_show_advanced|experten alles zeigen</item>
+        <item>pref_start_last_channel|autostart</item>
+        <item>pref_mainscreen_row_visibility|reihenfolge sortieren ordnen</item>
+        <item>prefs_video_card_size|kacheln größer kleiner</item>
+        <item>pref_live_rewind|pause zurückspulen timeshift</item>
+        <item>pref_player_vod_next|autoplay</item>
+        <item>pref_clips_autoplay|autoplay automatisch</item>
+        <item>pref_player_end_of_stream|autoplay raid offline</item>
+        <item>pref_chat_emotes_7tv|emojis smileys</item>
+        <item>pref_filter_users|blockieren ignorieren stummschalten</item>
+        <item>pref_filter_words|blockieren ignorieren schimpfwörter</item>
+        <item>pref_filtering_channels|blockieren ausblenden</item>
+        <item>pref_verbose_log|fehler debug protokoll</item>
+        <item>pref_watch_stats|watchtime gesehen</item>
+        <item>pref_player_self_heal|hänger standbild einfrieren</item>
+        <item>pref_player_controls_timeout|buttons sekunden verstecken</item>
+        <item>pref_theme_font|schriftart</item>
+        <item>pref_theme_reset|standard werkseinstellungen</item>
+        <item>pref_clear_vod_history|weiterschauen</item>
+        <item>pref_win_ui_scale|zoom skalierung dpi</item>
+        <item>pref_splash_style|splash logo intro</item>
+    </string-array>
+    <string name="webos_set_page_home">Start &amp; Startseite</string>
+    <string name="webos_set_page_playback">Wiedergabe</string>
+    <string name="webos_set_page_controls">Bedienung</string>
+    <string name="webos_set_page_clips_stats">Clips &amp; Statistik</string>
+    <string name="webos_set_page_phone">Handy &amp; Home Assistant</string>
+    <string name="webos_set_page_hide">Kanäle &amp; Kategorien ausblenden</string>
+    <string name="webos_set_cat_keys">Tasten</string>
+    <string name="webos_set_cat_bar">Steuerleiste</string>
+    <string name="webos_set_cat_messages">Nachrichten</string>
+    <string name="webos_set_cat_updates">Updates</string>
+    <string name="webos_set_cat_data">Daten löschen</string>
+    <string name="webos_set_cat_info">Info</string>
+    <string name="webos_set_row_move">Platz %1$d · ◀ ▶ verschiebt die Reihe</string>
+    <string name="webos_theme_animations_windows">Vom Skin: wie in Windows eingestellt.</string>
+</resources>

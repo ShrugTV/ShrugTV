@@ -207,6 +207,23 @@ void clips_duration(int seconds, char *out, size_t n)
     else snprintf(out, n, "%d:%02d", m, sec);
 }
 
+void clips_fit_widths(float *w, int n, float room)
+{
+    float left = room;
+    int open = n, fits[8] = { 0 };
+    for (int again = 1; again && open > 0;) {      /* the ones under an equal share keep their width, their rest is shared */
+        again = 0;
+        for (int i = 0; i < n && i < 8; i++) {
+            if (fits[i] || w[i] * open > left) continue;
+            fits[i] = again = 1;
+            left -= w[i];
+            open--;
+        }
+    }
+    for (int i = 0; i < n && i < 8; i++)
+        if (!fits[i]) w[i] = left > 0 ? left / open : 0;
+}
+
 void clips_join(char *out, size_t n, const char *a, const char *b, const char *c)
 {
     const char *p[3] = { a, b, c };

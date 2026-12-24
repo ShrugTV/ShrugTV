@@ -17,21 +17,19 @@
     <string name="pref_filter_words_summary">Mesajları içerdiği kelimelere göre gizler</string>
     <string name="pref_notification_font_size">Yazı boyutu</string>
     <string name="pref_notification_type_title">Tür</string>
-    <string name="pref_summary_Notification">\"Kanalları uygulama içinde \'favori\' yapabilirsiniz. Favoriler \'Takip edilen kanallar\' bölümünün önünde görünür; bildirimleri de yalnızca seçtiğiniz bu favori kanallarla sınırlayabilirsiniz.\"</string>
-    <string name="pref_summary_autorefresh">\"Bir yayına/VOD\'a/oyun kategorisine/kanala belirlenen \'X\' dakika boyunca girip izledikten sonra kapattığınızda, üstteki ekran (Ana ekran veya Oyun kategorisi) yenilenir.\"</string>
-    <string name="pref_summary_clear_vod_history">\"VOD geçmişindeki her şeyi siler. Her VOD\'un devam etme konumunu etkilemez.\"</string>
+    <string name="pref_summary_Notification">Kanalları uygulama içinde \'favori\' yapabilirsiniz. Favoriler \'Takip edilen kanallar\' bölümünün önünde görünür; bildirimleri de yalnızca seçtiğiniz bu favori kanallarla sınırlayabilirsiniz.</string>
+    <string name="pref_summary_autorefresh">Bir yayında, kayıtta veya kanalda bu kadar süre kaldıktan sonra, geri dönünce alttaki kategori yeniden yüklenir. Ana sayfa bunu her zaman yapar.</string>
+    <string name="pref_summary_clear_vod_history">VOD geçmişindeki her şeyi siler. Her VOD\'un devam etme konumunu etkilemez.</string>
     <string name="pref_summary_double_tap_back">Yanlışlıkla kapatmayı önlemek için</string>
-    <string name="pref_summary_filter_tip">\"\'Kategorileri filtrele\', o kategoride yayın yapan tek tek yayınları da filtreler.\"</string>
-    <string name="pref_summary_filtering_exclude">\"Bu öğeler filtrelenir ve hiçbir listede görünmez.\"</string>
-    <string name="pref_summary_live_notification">ShrugTV açıkken takip ettiğiniz bir yayıncı yayına başladığında bildirir.</string>
-    <string name="pref_summary_live_notification3">\"\'Test bildirimi\' hiçbir şey göstermiyorsa (göstermesi gerekir), bu uygulama için bildirimlerin AÇIK olduğundan emin olun. Android ayarları -> Uygulamalar -> İndirilen uygulamalar -> ShrugTV. Bildirimler AÇIK olmalıdır.\"</string>
+    <string name="pref_summary_filter_tip">\'Kategorileri filtrele\', o kategoride yayın yapan tek tek yayınları da filtreler.</string>
+    <string name="pref_summary_filtering_exclude">Bu öğeler filtrelenir ve hiçbir listede görünmez.</string>
+    <string name="pref_summary_live_notification">ShrugTV açıkken takip edilen bir kanal yayına başlayınca kısa bir bildirim. Yukarıdaki kart kapalıysa izlerken de.</string>
     <string name="pref_tip">İpucu:</string>
     <string name="settings_guide">Rehber</string>
     <string name="settings_guide_show">Rehberi göster</string>
     <string name="pref_title_Live_Notification">Bildirim</string>
     <string name="pref_title_Notification">Bildirimler</string>
     <string name="pref_title_accent_color">Vurgu rengi</string>
-    <string name="pref_title_auto_refresh">Otomatik yenileme</string>
     <string name="pref_title_chatsettings">Sohbet</string>
     <string name="pref_title_clear_vod_history">VOD geçmişini temizle</string>
     <string name="pref_title_default_VOD_video_quality">Varsayılan VOD video kalitesi</string>
@@ -41,7 +39,6 @@
     <string name="pref_title_filter_categories">Kategorileri filtrele</string>
     <string name="pref_title_filter_channels">Kanalları filtrele</string>
     <string name="pref_title_filter_reruns">Tekrar yayınlarını filtrele</string>
-    <string name="pref_title_filtering">Ana ekranda gizle</string>
     <string name="pref_title_filtering_exclude">Hariç tut</string>
     <string name="pref_title_appearance">Görünüm</string>
     <string name="pref_title_languagestream">Yayın dilleri</string>
@@ -53,12 +50,11 @@
     <string name="pref_title_show_incoming_raid_notification">Gelen baskın bildirimini göster</string>
     <string name="pref_title_stream_preview_quality">Önizleme kalitesi</string>
     <string name="pref_title_use_filtering">Filtreleri kullan</string>
-    <string name="pref_title_vod_history">VOD geçmişi</string>
     <string name="settings_notification_type_detailed">Ayrıntılı</string>
     <string name="settings_notification_type_minimal">Minimal</string>
     <string name="settings_summaryOFF_chat_show_subscriptions">Abonelik mesajları gizli</string>
     <string name="settings_summaryON_chat_show_subscriptions">Abonelik mesajları sohbette görünür</string>
-    <string name="settings_summary_chat_recent_messages">\"Katıldığınız her kanalın geçmiş mesajlarını \'https://recent-messages.robotty.de\' adlı üçüncü taraf hizmetten yükler. Bunu açarak bunu kabul etmiş ve bu özelliğe onay vermiş olursunuz.\"</string>
+    <string name="settings_summary_chat_recent_messages">Bir kanalın son mesajlarını üçüncü taraf hizmet https://recent-messages.robotty.de üzerinden yükler; hizmet kanalın adını öğrenir. Varsayılan olarak açık.</string>
     <string name="settings_summary_chat_show_timestamp">Canlı sohbette saat (24 saat), kayıtlarda konum</string>
     <string name="settings_title_chat_background_opacity">Sohbet arka planı opaklığı</string>
     <string name="settings_title_chat_default_position">Varsayılan sohbet konumu</string>
@@ -73,7 +69,7 @@
     <string name="settings_title_chat_font_size">Yazı boyutu</string>
     <string name="settings_title_chat_deleted_style">Silinen mesajlar</string>
     <string name="settings_title_chat_join_chat">Sohbet (ana anahtar)</string>
-    <string name="settings_title_chat_recent_messages">\"\'Son mesajları\' göster\"</string>
+    <string name="settings_title_chat_recent_messages">\'Son mesajları\' göster</string>
     <string name="settings_title_chat_show_chat_on_playback">Oynatma başlayınca sohbeti göster</string>
     <string name="settings_title_chat_show_gif">Animasyonlu GIF\'leri göster</string>
     <string name="settings_title_chat_show_gifted_subs">Hediye abonelikleri sohbette göster</string>
@@ -89,8 +85,8 @@
     <string name="settings_title_chat_show_prime">Prime abone simgesini göster</string>
     <string name="settings_title_chat_show_subscriptions">Abonelik mesajlarını sohbette göster</string>
     <string name="settings_title_chat_show_timestamp">Zaman damgasını göster</string>
-    <string name="summary_request_draw_over_permission">\"\'Süre\' ve \'Animasyon stili\' çalışmak için ek izin gerektirir\"</string>
-    <string name="summary_rowvisibilty_past_broadcast">\"Yalnızca \'Favori ⭐\' kanalların videolarını gösterir\"</string>
+    <string name="summary_request_draw_over_permission">\'Süre\' ve \'Animasyon stili\' çalışmak için ek izin gerektirir</string>
+    <string name="summary_rowvisibilty_past_broadcast">Yalnızca \'Favori ⭐\' kanalların videolarını gösterir</string>
     <string name="test_detailed_title">Bu ayrıntılı bir bildirimdir: yayının başlığı burada yer alır, uzun bir başlık ikinci satıra geçer.</string>
     <string name="title_request_draw_over_permission">Diğer uygulamaların üzerinde gösterme iznini iste</string>
     <string name="settings_player_keys_tip">OK kontrol çubuğunu açar · ≡ (menü) \"Daha fazla\"yı açar · ◀ ▶ kanalı değiştirir (canlı) veya 10 sn atlar (VOD) · ▲ kanal değiştirici (▲ ▼ tekrar basınca listeler arasında geçer) · kanal ± ve ⏮ ⏭ de kanalı değiştirir · Info istatistikleri gösterir · Altyazı sohbeti açıp kapatır · ⏩ canlıya geri atlar · OK\'e basılı tutmak tekrar etmez.</string>
@@ -102,7 +98,7 @@
     <string name="settings_player_info_corner">Sol üstte kanal bilgisi</string>
     <string name="settings_player_info_corner_summary">Kontrol çubuğu açıkken profil resmi, izleyici sayısı, yayın süresi, kategori ve başlık</string>
     <string name="settings_player_bar_labels">Kontrol çubuğundaki adlar</string>
-    <string name="settings_player_bar_labels_highlighted">Yalnızca seçili düğmenin altında (daha çok düğme sığar)</string>
+    <string name="settings_player_bar_labels_highlighted">Yalnızca seçili düğme (daha çok düğme sığar)</string>
     <string name="settings_player_bar_labels_all">Her düğmenin altında</string>
     <string name="settings_switcher_screen">Kanal değiştirici</string>
     <string name="settings_switcher_screen_summary">Yukarı/Aşağı hangi listelerde gezinsin</string>
@@ -130,7 +126,7 @@
     <string name="settings_player_end_suggest">Yalnızca sonraki kanalı öner (OK geçer)</string>
     <string name="settings_player_end_off">Hiçbir şey yapma</string>
     <string name="settings_player_raid_summary">Kanal bir başkasına baskın yaptığında bir kart takip etmeyi önerir: OK katılır, Geri kalır</string>
-    <string name="settings_chat_layout_tip">Sohbetin nerede olacağını Sohbet → Düzen → \"Sohbet düzeni\" altından seçin: videonun yanında (hiçbir şey örtülmez), videonun üzerinde veya saydam. Oynatıcıda kontrol çubuğundaki \"Sohbet düzeni\" düğmesi, videonun yanı ile üzeri arasında tek basışla geçiş yapar; \"Daha fazla\" → \"Sohbeti ayarla\" düzeni, genişliği ve tarafı ◀ ▶ ile canlı değiştirir.</string>
+    <string name="settings_chat_layout_tip">Sohbetin yeri: videonun yanında (hiçbir şey örtülmez), videonun üzerinde veya saydam. Oynatıcıda kontrol çubuğundaki \"Sohbet düzeni\" düğmesi, videonun yanı ile üzeri arasında tek basışla geçiş yapar; \"Daha fazla\" → \"Sohbeti ayarla\" düzeni, genişliği ve tarafı ◀ ▶ ile canlı değiştirir.</string>
     <string name="settings_chat_highlight_tip">Kelimeleri veya kullanıcı adlarını virgülle ayırın, büyük/küçük harf önemsizdir. Kelimeler arka plan alır; bu kullanıcıların (ve açıksa yayıncının, moderatörlerin veya VIP\'lerin) mesajları solda bir çubuk ve açık bir arka plan alır; hepsi vurgu renginde. Kendi adınızın geçtiği mesajlar her zaman işaretlenir.</string>
     <string name="settings_mqtt_category">Home Assistant (MQTT)</string>
     <string name="settings_mqtt_connection_category">Bağlantı</string>
@@ -162,7 +158,7 @@
     <string name="settings_mqtt_entities_category">Home Assistant\'taki varlıklar</string>
     <string name="settings_mqtt_entities_tip">Home Assistant\'ın hangi varlıkları alacağını seçin. Bir grubu kapatmak varlıklarını Home Assistant\'tan temiz biçimde kaldırır, açmak geri getirir. Tarayıcı ayarlarında her grup kaç varlığı olduğunu gösterir.</string>
     <string name="settings_mqtt_entities_info">Ne oynatılıyor</string>
-    <string name="settings_mqtt_entities_info_summary">Durum, kanal, başlık, kategori, izleyiciler, yayın süresi</string>
+    <string name="settings_mqtt_entities_info_summary">Durum, kanal, başlık, kategori, izleyiciler, yayın süresi, ekran gerekmiyor</string>
     <string name="settings_mqtt_entities_avatar">Kanal resmi</string>
     <string name="settings_mqtt_entities_avatar_summary">Oynatılan kanalın profil resmi</string>
     <string name="settings_mqtt_entities_preview">Yayın önizlemesi</string>
@@ -170,14 +166,14 @@
     <string name="settings_mqtt_entities_followed">Takip edilen kanallar</string>
     <string name="settings_mqtt_entities_followed_summary">Takip ettiğiniz kanallarla kimin canlı yayında olduğunu (başlık, oyun, izleyici) öznitelik olarak veren iki sensör, dinamik bir pano için; uygulama açıkken konu her dakika güncellenir</string>
     <string name="settings_mqtt_entities_events">Olaylar</string>
-    <string name="settings_mqtt_entities_events_summary">Baskın, yayın bitti, takip edilen kanal canlı – otomasyonlar için</string>
+    <string name="settings_mqtt_entities_events_summary">Baskın, yayın bitti, takip edilen kanal canlı, kategori değişikliği – otomasyonlar için</string>
     <string name="settings_companion_category">Telefon ve tarayıcı</string>
     <string name="settings_companion_tip">Telefon uygulamasız kumanda ve klavye olur: aç, \"Telefon bağla\"yı seç ve QR kodunu aynı Wi-Fi\'de tara. Telefon neyin oynadığını gösterir, TV\'yi kontrol eder, sohbete yazar ve kanal gönderir. Bir bilgisayarın tarayıcısında (adres ve PIN QR kodunun yanında) her ayarı değiştirir, canlı günlüğü izlersin. Eşlenen cihazlar kendiliğinden yeniden bağlanır.</string>
-    <string name="settings_companion_enabled">Telefon eşlikçisi</string>
+    <string name="settings_companion_enabled">Telefon ve tarayıcı</string>
     <string name="settings_companion_pair">Telefon bağla</string>
     <string name="settings_companion_pair_summary">Telefon için bir QR kodu ve PIN gösterir</string>
     <string name="settings_companion_chat">Telefondan sohbete izin ver</string>
-    <string name="settings_companion_chat_summary">Mesajlar bu TV\'nin Twitch hesabıyla gönderilir</string>
+    <string name="settings_companion_chat_summary">Eşleştirilmiş telefonlar bu TV\'nin Twitch hesabıyla yazar</string>
     <string name="settings_companion_settings">Tarayıcıdan ayarlara izin ver</string>
     <string name="settings_companion_settings_summary">Bağlı telefonlar ve bilgisayarlar bu uygulamanın tüm ayarlarını değiştirebilir</string>
     <string name="settings_companion_skin">Telefon sayfasında TV teması</string>
@@ -187,7 +183,7 @@
     <string name="settings_companion_disconnect">Tüm cihazları unut</string>
     <string name="settings_companion_disconnect_summary">Her telefon ve bilgisayarın QR kodunu tekrar taraması veya PIN\'i yeniden girmesi gerekir</string>
     <string name="settings_companion_require_pin">PIN iste</string>
-    <string name="settings_companion_require_pin_summary">Açık: telefon veya bilgisayar QR kodu ya da PIN ile bir kez eşleştirilmelidir. Kapalı (varsayılan): ev ağınızdaki her cihaz sayfayı adresten hemen açar ve kumandayı, bu TV\'nin Twitch hesabıyla sohbeti ve aşağıda izin verilmişse tüm ayarları kullanabilir. Ağınızın dışından asla erişilemez.</string>
+    <string name="settings_companion_require_pin_summary">Açık: telefon veya bilgisayar QR kodu ya da PIN ile bir kez eşleştirilmelidir. Kapalı (varsayılan): ev ağınızdaki her cihaz sayfayı adresten hemen açar ve kumandayı kullanabilir, sohbeti okuyabilir ve aşağıda izin verilmişse tüm ayarları değiştirebilir; sohbete yalnızca eşleştirilmiş olan yazabilir. Ağınızın dışından asla erişilemez.</string>
     <string name="settings_companion_remember">Bağlı cihazları hatırla</string>
     <string name="settings_companion_remember_summary">Bir kez eşleşen telefon ve bilgisayarlar, yeniden başlatmadan sonra da, yeni kod olmadan kendiliğinden yeniden bağlanır</string>
     <string name="settings_companion_devices_summary">Hatırlanan telefonlar ve bilgisayarlar, en son ne zaman kullanıldıkları; tek tek cihazları kaldırın</string>
@@ -199,9 +195,8 @@
     <string name="companion_devices_paired">Eşleşme %1$s</string>
     <string name="companion_devices_just_now">az önce</string>
     <string name="companion_devices_confirm">Bu cihazı kaldırmak için tekrar OK\'e basın</string>
-    <string name="settings_chat_look_category">Görünüm</string>
     <string name="settings_chat_look_tip">Sohbeti koltuktan okumayı kolaylaştırır (7TV tarayıcı eklentisi gibi): isim renkleri (seçildiği gibi, okunur hale getirilmiş veya hepsi vurgu renginde), değişen satır arka planları, mesajlar arasında ince bir çizgi, ekrana daha çok mesaj sığdıran sıkı aralık ve rozetleri açma/kapatma. Değişiklikler bir sonraki açtığınız kanalda geçerli olur.</string>
-    <string name="settings_clock_summary">Oynatıcının kontrol çubuğu açıkken sağ üstte saati gösterir. Biçim ve tarih aşağıda; dünya saatlerinin şimdilik etkisi yok.</string>
+    <string name="settings_clock_summary">Kontrol çubuğu açıkken oynatıcının sağ üstünde. Otomatik: 24 saat, İngilizcede 12.</string>
     <string name="settings_vod_chapters">VOD kategorileri</string>
     <string name="settings_vod_chapters_summary">Bir kaydın kategorilerini (oyunlarını) zaman çizelgesinde işaretler ve sonraki veya önceki kategoriye atlamak için düğmeler ve tuşlar (kanal yukarı/aşağı, sonraki/önceki) ekler. Sol/sağa tekrar tekrar basmak artan adımlarla sarar.</string>
     <string name="settings_chat_vod_chat">Kayıtlar için sohbet</string>
@@ -244,8 +239,6 @@
     <string name="settings_chat_highlight_vips_summary">VIP\'lerin mesajları çubuk ve arka planla</string>
     <string name="settings_chat_highlight_color">Vurgu rengi</string>
     <string name="settings_chat_highlight_color_summary">Vurgulanan kelimeler, kullanıcılar ve roller için</string>
-    <string name="settings_chat_history_category">Sohbet geçmişi</string>
-    <string name="settings_chat_history_tip">Kanalı açmadan önceki son mesajları gösterir, böylece sohbet başta boş kalmaz. Mesajlar, herkese açık Twitch kanallarının son mesajlarını tutan üçüncü taraf hizmet recent-messages.robotty.de\'den gelir; açıkken kanal adı oraya gönderilir. Varsayılan olarak açık.</string>
     <string name="clips_empty">Klip bulunamadı. Daha uzun bir dönem veya daha fazla kanal deneyin.</string>
     <string name="clips_empty_favorites">Favorilerinizden klip yok. Kanalları yıldızlayın veya takip ettiğiniz herkese geçin.</string>
     <string name="clips_source_followed">Takip edilenlerin hepsi</string>
@@ -335,13 +328,13 @@
     <string name="info_privacy_intro">ShrugTV\'nin kendi sunucusu yoktur ve kendisi için veri toplamaz. Bu sayfa, bu cihazda nelerin saklandığını ve uygulamanın hangi hizmetlerle doğrudan iletişim kurduğunu listeler. Bunların her biri IP adresinizi ve isteğin teknik ayrıntılarını alır.</string>
     <string name="info_privacy_h_controller">Sorumlu kim</string>
     <string name="info_privacy_h_device">Bu cihazda saklananlar</string>
-    <string name="info_privacy_device">Twitch girişiniz (erişim belirteci), ayarlarınız, favorileriniz, videoların izleme ilerlemesi, izleme istatistikleri (hangi kanalları, ne zaman ve ne kadar süre izlediğiniz; 25 ay saklanır, yedeklere dahil olmayan bir veritabanında, İstatistikler sayfasında silinir) ve yerel bir hata günlüğü. Hiçbiri cihazdan çıkmaz. Çıkış yapmak girişi kaldırır; sistem ayarlarından uygulama verilerini temizlemek her şeyi kaldırır.</string>
+    <string name="info_privacy_device">Twitch girişiniz (erişim belirteci), ayarlarınız, favorileriniz, videoların izleme ilerlemesi, izleme istatistikleri (hangi kanalları, ne zaman ve ne kadar süre izlediğiniz; 25 ay saklanır, İstatistikler sayfasında silinir) ve yerel bir hata günlüğü. Hiçbiri cihazdan çıkmaz. Çıkış yapmak girişi kaldırır; sistem ayarlarından uygulama verilerini temizlemek her şeyi kaldırır.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Yayınlar, videolar, sohbet, kanal verileri, giriş ve canlı olaylar doğrudan Twitch Interactive, Inc.\'ten gelir (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; kayıtlar ve ileri sarma önizlemeleri, Twitch\'in belirttiği cloudfront.net üzerindeki video sunucularından). Twitch bu verileri kendi gizlilik politikası uyarınca işler (twitch.tv/p/legal/privacy-notice). Hukuki dayanak: GDPR m. 6(1)(b), istediğiniz Twitch kullanımı.</string>
+    <string name="info_privacy_twitch">Yayınlar, videolar, klipler, sohbet, kanal verileri ve giriş doğrudan Twitch Interactive, Inc.\'ten gelir (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc.chat.twitch.tv; görseller static-cdn.jtvnw.net ve clips-media-assets2.twitch.tv üzerinden; canlı video, Twitch\'in belirttiği ttvnw.net üzerindeki video sunucularından; kayıtlar, ileri sarma önizlemeleri ve klipler cloudfront.net üzerindeki video sunucularından). Uygulama sohbeti oturumunuzu kullanmadan ve şifreli bir bağlantı üzerinden okur; yalnızca ağ şifreli bağlantıya izin vermiyorsa şifresiz okur. Twitch bu verileri kendi gizlilik politikası uyarınca işler (twitch.tv/p/legal/privacy-notice). Hukuki dayanak: GDPR m. 6(1)(b), istediğiniz Twitch kullanımı.</string>
     <string name="info_privacy_h_emotes">Emote hizmetleri</string>
-    <string name="info_privacy_emotes">Sohbette üçüncü taraf emote\'ları göstermek için uygulama emote listelerini ve resimlerini BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) ve 7TV\'den (7tv.io, cdn.7tv.app, events.7tv.io) yükler. Bunlar hangi kanalı izlediğinizi öğrenir. Hukuki dayanak: GDPR m. 6(1)(f), sohbetin Twitch\'teki gibi gösterilmesi.</string>
+    <string name="info_privacy_emotes">Sohbette üçüncü taraf emote\'ları göstermek için uygulama emote listelerini ve resimlerini BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) ve 7TV\'den (7tv.io, cdn.7tv.app, events.7tv.io) yükler. Bunlar hangi kanalı izlediğinizi öğrenir. Sohbette gönderilen GIF\'ler Giphy\'den (giphy.com ve alt alan adları) gelir; Giphy bu sırada IP adresinizi görür. Emote ayarlarındaki “GIF\'leri göster” bunları kapatır. Hukuki dayanak: GDPR m. 6(1)(f), sohbetin Twitch\'teki gibi gösterilmesi.</string>
     <string name="info_privacy_h_optional">Diğer hizmetler</string>
-    <string name="info_privacy_optional">Sohbet geçmişi: bir sohbeti açtığınızda recent-messages.robotty.de kanalın son mesajlarını sağlar ve böylece hangi kanal olduğunu öğrenir. Varsayılan olarak açıktır; sohbet ayarlarından kapatabilirsiniz. Güncelleme denetimi (genel sürüm): uygulama günde bir kez en yeni sürümün listesini github.com\'dan yükler; GitHub IP adresinizi görür. Varsayılan olarak açıktır; Ayarlar → Uygulama → Güncellemeleri denetle onu kapatır. Home Assistant: uygulama girdiğiniz MQTT aracısına bağlanır. Telefon sayfası: uygulama ev ağınızda küçük bir web sayfası açar. İkisi de ayarlardan etkinleştirene kadar kapalıdır. Sohbet geçmişi ve güncelleme denetimi için hukuki dayanak: GDPR m. 6(1)(f), başta boş olmayan bir sohbet ve yeni sürümlerin bildirilmesi.</string>
+    <string name="info_privacy_optional">Sohbet geçmişi: bir sohbeti açtığınızda recent-messages.robotty.de kanalın son mesajlarını sağlar ve böylece hangi kanal olduğunu öğrenir. Varsayılan olarak açıktır; sohbet ayarlarından kapatabilirsiniz. Güncelleme denetimi (genel sürüm): uygulama günde bir kez en yeni sürümün listesini github.com ve release-assets.githubusercontent.com üzerinden yükler, yeni sürümün kendisini ise yalnızca “Şimdi yükle” düğmesine bastığınızda (Windows ve Android); GitHub IP adresinizi görür. Varsayılan olarak açıktır; Ayarlar → Uygulama → Güncellemeleri denetle onu kapatır. Home Assistant: uygulama girdiğiniz MQTT aracısına bağlanır. Telefon sayfası: uygulama ev ağınızda küçük bir web sayfası açar. İkisi de ayarlardan etkinleştirene kadar kapalıdır. Sohbet geçmişi ve güncelleme denetimi için hukuki dayanak: GDPR m. 6(1)(f), başta boş olmayan bir sohbet ve yeni sürümlerin bildirilmesi.</string>
     <string name="info_privacy_h_rights">Haklarınız</string>
     <string name="info_privacy_rights">Erişim, düzeltme, silme, kısıtlama ve itiraz haklarına (GDPR m. 15–21) ve bir veri koruma denetim otoritesine şikâyette bulunma hakkına sahipsiniz. Uygulama verilerinizi yalnızca cihazınızda tuttuğundan, bu hakların çoğunu çıkış yaparak veya uygulama verilerini temizleyerek kendiniz kullanırsınız. Twitch\'in veya emote hizmetlerinin elindeki veriler için onlarla iletişime geçin.</string>
     <string name="info_licences_intro">ShrugTV aşağıdaki açık kaynaklı bileşenlerle geliştirilmiştir. Yazarlarına teşekkürler.</string>
@@ -454,7 +447,7 @@
     <string name="companion_pair_step_3">Veya bu adresi bir tarayıcıda açıp PIN\'i girin</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">2 dakika ve tek telefon için geçerli. Geri kapatır.</string>
-    <string name="companion_no_network">Ağ yok: TV\'yi Wi-Fi\'ye veya Ethernet\'e bağlayın ve ayarlarda \"Telefon eşlikçisi\"ni açın.</string>
+    <string name="companion_no_network">Ağ yok: TV\'yi Wi-Fi\'ye veya Ethernet\'e bağlayın ve ayarlarda \"Telefon ve tarayıcı\" seçeneğini açın.</string>
     <string name="companion_phone_connected">Telefon bağlandı: %1$s</string>
     <string name="player_more_phone">Telefon</string>
     <string name="player_btn_back10">−10 sn</string>
@@ -517,10 +510,8 @@
     <string name="dialog_menu_history_added">Geçmişe eklendi</string>
     <string name="dialog_menu_history_remove">Canlı geçmişten kaldır</string>
     <string name="dialog_menu_history_removed">Geçmişten kaldırıldı</string>
-    <string name="dialog_menu_use_filters">Filtreleri kullan</string>
     <string name="dialog_menu_hide_channel">Kanalı gizle</string>
     <string name="dialog_menu_hide_category">Kategoriyi gizle</string>
-    <string name="dialog_menu_hide_reruns">Tekrar yayınlarını gizle</string>
     <string name="settings_account">Hesap</string>
     <string name="settings_signed_in">%1$s · giriş yapıldı</string>
     <string name="settings_not_signed_in">Giriş yapılmadı</string>
@@ -554,22 +545,20 @@
     <string name="settings_pref_language_row_games">Oyunlarda \'Yayın dili satırı\'nı kullan</string>
     <string name="settings_pref_language_row_primary">Dil satırını oyun kategorisinde ilk satır yap</string>
     <string name="settings_pref_select_language">Dil seç</string>
-    <string name="settings_pref_live_history">Canlı yayın geçmişi</string>
     <string name="settings_pref_watch_stats_category">İstatistikler</string>
     <string name="settings_pref_watch_stats">İzleme istatistiklerini kaydet</string>
     <string name="settings_pref_watch_stats_card">Ay başında değerlendirme</string>
     <string name="settings_pref_watch_stats_card_summary">Bir ayın ilk günlerinde ana ekran, son 30 gününüzü içeren bir kartı bir kez gösterir.</string>
-    <string name="settings_pref_watch_stats_summary">Hangi kanalları ve ne kadar süre izlediğinizi sayar; yalnızca bu cihazda tutulur ve yedeklere dahil edilmez. Ana ekrandaki İstatistikler düğmesi bunu gösterir; silme işlemi orada yapılır. Bir oturum bir dakikadan itibaren sayılır.</string>
+    <string name="settings_pref_watch_stats_summary">Hangi kanalları ve ne kadar süre izlediğinizi sayar; yalnızca bu cihazda tutulur. Ana ekrandaki İstatistikler düğmesi bunu gösterir; silme işlemi orada yapılır. Bir oturum bir dakikadan itibaren sayılır.</string>
     <string name="settings_pref_start_last_channel">Başlangıçta son kanalı aç</string>
     <string name="settings_pref_start_last_channel_summary">Uygulama başlayınca en son izlediğiniz yayın canlıysa hemen açılır; değilse ana ekrana düşersiniz. Oynatıcıdan Geri ana ekrana götürür. Yalnızca bu açıkken başlatılan yayınlar hatırlanır ve yalnızca bu cihazda.</string>
     <string name="settings_pref_use_auto_refresh">Otomatik yenilemeyi kullan</string>
-    <string name="settings_pref_minutes">Dakika</string>
-    <string name="settings_pref_auto_refresh_tip">Bir karta uzun basarak yenilemeyi tetikleyebilirsiniz. Ana ekranda ve Oyun kategorisinde çalışır. Bir istisna Takip edilen kanallar satırıdır: orada uzun basış kanalı favori yapar.</string>
+    <string name="settings_pref_minutes">Yenileme süresi (dakika)</string>
     <string name="settings_pref_video_card_size">Video kartı boyutu</string>
     <string name="settings_pref_stream_preview_category">Yayın önizlemesi</string>
     <string name="settings_pref_show_stream_preview">Yayın önizlemesini göster</string>
     <string name="settings_pref_show_stream_preview_summary">Ana ekran, kategori veya arama kartlarında seçili yayının önizlemesini izleyebilirsiniz</string>
-    <string name="settings_pref_clear_history">Geçmişi temizle</string>
+    <string name="settings_pref_clear_history">Canlı yayın geçmişini temizle</string>
     <string name="settings_pref_favorites_first">Favoriler takip edilen yayınların önünde</string>
     <string name="settings_pref_favorites_first_summary">\'Favori\' (⭐) kanallarınız Takip edilen yayınlar bölümünün önünde yer alır</string>
     <string name="settings_pref_filter_users">Kullanıcıları filtrele</string>
@@ -577,15 +566,12 @@
     <string name="settings_pref_filter_words">Kelimeleri filtrele</string>
     <string name="settings_pref_filter_words_dialog">büyük/küçük harf duyarsız, kelimeleri virgülle ayırın</string>
     <string name="settings_pref_filter_bots">Botları gizle</string>
-    <string name="settings_pref_clock">Saat ayarları</string>
-    <string name="settings_pref_show_clock">Saati göster</string>
-    <string name="settings_pref_time_format">Saat biçimi</string>
+    <string name="settings_pref_clock">Saat</string>
+    <string name="settings_pref_time_format">Saat</string>
     <string name="settings_pref_date_format">Tarih biçimi</string>
-    <string name="settings_pref_local_clock">Yerel saat</string>
-    <string name="settings_pref_show_local_time">Yerel saati göster</string>
-    <string name="settings_pref_show_local_date">Yerel tarihi göster</string>
-    <string name="settings_pref_use_live_notification">Canlı bildirimini kullan</string>
-    <string name="settings_pref_live_card">Oynatıcıda canlı bildirimi</string>
+    <string name="settings_pref_show_local_date">Tarihi göster</string>
+    <string name="settings_pref_use_live_notification">Diğer tüm sayfalarda: bildirim</string>
+    <string name="settings_pref_live_card">İzlerken: oynatıcıda kart</string>
     <string name="settings_summary_live_card">İzlerken, takip edilen bir kanal yayına başlayınca bir kart gösterilir (en fazla 2 dakikada bir, 10 saniye boyunca). OK geçer, Geri kalır.</string>
     <string name="settings_pref_favorites_only">Yalnızca favori kanallarımı göster</string>
     <string name="settings_pref_tip_favorites">İpucu: Favori kanallar</string>
@@ -619,25 +605,18 @@
     <string name="preview_msg_4">Bu mesaj kaldırıldı</string>
     <string name="preview_msg_5">İlk kez buradayım, kurulumu çok sevdim</string>
     <string name="preview_msg_6">Katıldığınız için teşekkürler, herkese</string>
-    <string name="pref_title_home">Ana sayfa</string>
-    <string name="pref_title_player">Oynatıcı</string>
-    <string name="pref_title_connections">Bağlantılar</string>
     <string name="pref_title_advanced">Gelişmiş</string>
     <string name="pref_title_about">Uygulama</string>
     <string name="cat_home_start">Başlangıç</string>
     <string name="cat_home_content">Ana ekran</string>
-    <string name="cat_language">Dil</string>
-    <string name="cat_quality">Kalite ve videolar</string>
-    <string name="cat_controls">Kontroller</string>
     <string name="cat_live">Canlı davranışı</string>
     <string name="cat_protection">Ekran koruması</string>
     <string name="cat_layout">Düzen</string>
-    <string name="cat_events">Olaylar ve mesajlar</string>
     <string name="settings_show_advanced">Gelişmiş ayarları göster</string>
-    <string name="settings_show_advanced_summary">Nadiren gereken ayarları (zamanlamalar, 7TV ayrıntıları, MQTT konuları, bildirim görünümleri) ve \"Gelişmiş\" sayfasını gösterir. Gizlemek hiçbir şeyi kapatmaz.</string>
+    <string name="settings_show_advanced_summary">Nadiren gereken ayarları gösterir: tek tek renkler, istatistik grafikleri, zamanlamalar, 7TV ayrıntıları, MQTT konuları. Gizlemek hiçbir şeyi kapatmaz.</string>
     <string name="settings_verbose_log">Ayrıntılı günlük</string>
     <string name="settings_verbose_log_summary">Sorun gidermek için sayfaları, tuşları, oynatıcı geçişlerini, pencere ve ağ olaylarını günlüğe yazar. Asla token, parola veya yazdıklarınızı yazmaz. Açıkken günlük daha hızlı büyür.</string>
-    <string name="settings_home_tip" formatted="false">Ana sayfa ilk gördüklerini toplar: başlangıç, satırlar, gizlenecekler, yenileme ve kart boyutu; sağdaki önizleme kartları ve açılış ekranını gösterir. %90 izlenen kayıtlar soluk gösterilir veya gizlenir. Menü tuşu (≡) bir kartın, kanalın veya klibin menüsünü açar, OK\'a basılı tutmak gibi; başka yerde görünümü değiştirir veya oynatıcıda \"Daha fazla\"yı açar.</string>
+    <string name="settings_home_tip" formatted="false">Ana sayfanın neyi ne kadar büyük göstereceği. Menü tuşu (≡) bir kartın, kanalın veya klibin menüsünü açar, OK\'a basılı tutmak gibi; başka yerde görünümü değiştirir veya oynatıcıda \"Daha fazla\"yı açar.</string>
     <string name="settings_quality_tip">Canlı yayınlar ve kayıtlar (VOD) için varsayılan kalite, düşük gecikme ve kare hızı eşleme. Oynatıcıda Kalite düğmesi, izlediğiniz yayın için bunu değiştirir.</string>
     <string name="settings_live_tip">Oynatıcının canlı yayınla ne yaptığı: Canlıya dön düğmesi, canlı yayını geri sarma, takılan yayını kendiliğinden yeniden başlatma, tekrar oynat düğmesi ve bir yayın bittiğinde veya baskın başladığında ne olacağı.</string>
     <string name="pref_title_row_order">Satır sırası</string>
@@ -654,7 +633,7 @@
     <string name="settings_quiet_from">Başlangıç</string>
     <string name="settings_quiet_to">Bitiş</string>
     <string name="settings_update_check">Güncellemeleri denetle</string>
-    <string name="settings_update_check_summary">Uygulama günde bir kez ShrugTV\'nin GitHub sürüm sayfasına daha yeni bir sürüm olup olmadığını sorar ve sana söyler. Hiçbir şey indirmez veya yüklemez; GitHub IP adresini görür. Varsayılan olarak açık.</string>
+    <string name="settings_update_check_summary">Uygulama günde bir kez ShrugTV\'nin GitHub sürüm sayfasına daha yeni bir sürüm olup olmadığını sorar ve sana söyler. Kendiliğinden hiçbir şey indirmez veya yüklemez; GitHub IP adresini görür. Varsayılan olarak açık.</string>
     <string name="settings_update_check_now">Şimdi denetle</string>
     <string name="settings_update_check_now_summary">Hemen sorar, günlük sınır olmadan</string>
     <string name="update_available">%1$s sürümü hazır: %2$s</string>
@@ -667,12 +646,12 @@
     <string name="update_install">Şimdi yükle</string>
     <string name="update_downloading">İndiriliyor … %1$d %%</string>
     <string name="update_verifying">İndirme denetleniyor …</string>
-    <string name="update_need_permission">ShrugTV\'nin bir sonraki ekranda uygulama yüklemesine izin ver, geri dön ve tekrar dene</string>
-    <string name="update_permission_unavailable">Bu televizyonda bu izin için bir ekran yok. Sistem ayarlarında ShrugTV için «Bilinmeyen uygulamaları yükle» seçeneğini aç veya Downloader kodunu kullan</string>
-    <string name="update_no_file">Bu sürümün uygulama için sağlama toplamı veya dosyası yok. QR kodunu veya Downloader kodunu kullan</string>
-    <string name="update_bad_checksum">İndirme sağlama toplamıyla uyuşmuyor ve silindi</string>
+    <string name="update_need_permission">ShrugTV\'nin bir sonraki ekranda uygulama yüklemesine izin ver, geri dön ve tekrar dene.</string>
+    <string name="update_permission_unavailable">Bu televizyonda bu izin için bir ekran yok. Sistem ayarlarında ShrugTV için «Bilinmeyen uygulamaları yükle» seçeneğini aç veya Downloader kodunu kullan.</string>
+    <string name="update_no_file">Bu sürümün uygulama için sağlama toplamı veya dosyası yok. QR kodunu veya Downloader kodunu kullan.</string>
+    <string name="update_bad_checksum">İndirme sağlama toplamıyla uyuşmuyor ve silindi.</string>
     <string name="update_install_failed">Yükleme başarısız: %1$s</string>
-    <string name="update_download_failed">İndirme başarısız, daha sonra tekrar dene</string>
+    <string name="update_download_failed">İndirme başarısız, daha sonra tekrar dene.</string>
     <string name="update_up_to_date">ShrugTV güncel</string>
     <string name="update_failed">Güncellemeler denetlenemedi, daha sonra tekrar dene</string>
     <string name="settings_clear_caches">Önbellekleri temizle</string>
@@ -686,7 +665,7 @@
     <string name="theme_preview">Önizleme</string>
     <string name="theme_preview_line">Tasarımınız canlı: her değişiklik burada ve tüm uygulamada aynı anda görünür.</string>
     <string name="theme_skin">Tema</string>
-    <string name="theme_skin_summary">Bir tema tüm renkleri, köşeleri, odağı ve yazı tipini tek seferde belirler. Birini seçmek aşağıdaki kendi değişikliklerinizi temizler; sonra tek tek değerleri istediğiniz gibi ayarlayın. Kendi temalarınız, dışa ve içe aktarma: telefonunuzdaki tarayıcıda (Ayarlar → Bağlantılar → Telefon ve tarayıcı).</string>
+    <string name="theme_skin_summary">Bir tema tüm renkleri, köşeleri, odağı ve yazı tipini tek seferde belirler. Birini seçmek aşağıdaki kendi değişikliklerinizi temizler; sonra tek tek değerleri istediğiniz gibi ayarlayın. Kendi temalarınız, dışa ve içe aktarma: telefonunuzdaki tarayıcıda (Ayarlar → Telefon ve Home Assistant → Telefon ve tarayıcı).</string>
     <string name="theme_group_colors">Renkler</string>
     <string name="theme_group_shapes">Köşeler ve odak</string>
     <string name="theme_group_surfaces">Yüzeyler</string>
@@ -719,11 +698,11 @@
     <string name="theme_background_style">Sayfa arka planı</string>
     <string name="theme_background_style_summary">Düz, yumuşak bir gradyan veya vurgu renginden bir dokunuş.</string>
     <string name="theme_font">Yazı tipi</string>
-    <string name="theme_font_summary">Inter uygulamayla birlikte gelir; diğerleri cihazdan alınır.</string>
+    <string name="theme_font_summary">Tüm yazı tipleri uygulamayla birlikte gelir.</string>
     <string name="theme_text_scale">Metin boyutu</string>
-    <string name="theme_text_scale_summary">Uygulamanın tüm metni, cihazda ayarlanan boyutun üzerine.</string>
+    <string name="theme_text_scale_summary">Uygulamanın metni; sohbetin kendi boyutu var.</string>
     <string name="theme_animations">Animasyonlar</string>
-    <string name="theme_animations_summary">Kapalı: resimlerde, sayfalarda ve açılış ekranında geçiş efekti yok.</string>
+    <string name="theme_animations_summary">Azaltılmış: resimlerde, sayfalarda ve açılış ekranında geçiş efekti yok. Kapalı: hiçbir şey hareket etmez, odak ve listeler anında geçer, sohbetteki emote\'lar sabit durur.</string>
     <string name="theme_reset">Her şeyi temaya sıfırla</string>
     <string name="theme_reset_none">Hiçbir şey değişmedi, her şey temadan geliyor</string>
     <string name="theme_from_skin">Temadan</string>
@@ -752,15 +731,14 @@
     <string name="status_retry">Tekrar dene</string>
     <string name="settings_vods_seen">İzlediğim kayıtlar</string>
     <string name="settings_vods_seen_summary">%90 veya daha fazlası izlenmiş; kanal sayfasında ve ana ekran satırlarında</string>
-    <string name="settings_rows_tip">Ana sayfadaki her satır için bir grup, ana sayfadaki sırayla. \"Ana ekranda göster\" bir satırı açar veya kapatır; \"Yukarı taşı\" onu bir sıra yukarı alır, ilk satır sona gider. \"Yerleşik sıraya dön\" tüm taşımaları geri alır. Klip satırlarının içeriği Ana sayfa → Klipler altında ayarlanır.</string>
+    <string name="settings_rows_tip">OK bir satırı açar veya kapatır, ◀ ▶ onu taşır; telefonda bunu \"Yukarı taşı\" yapar. \"Yerleşik sıraya dön\" tüm taşımaları geri alır. Klip satırlarının içeriği \"Klipler ve istatistikler\" altında ayarlanır.</string>
     <string name="settings_row_move_up">Yukarı taşı</string>
     <string name="settings_languages_tip">Tüm uygulama için tek bir yayın dili, \"Dil seç\" altında seçilir. Kategori anahtarı açıkken her kategoride yalnızca o dildeki yayınları gösteren bir sekme olur; alttaki anahtar kategorileri doğrudan bu sekmede açar. \"Yalnızca yayın dilim\" ayarlı klipler de bu dili kullanır.</string>
-    <string name="settings_appearance_tip">Tema tüm görünümü belirler; renkler, şekiller, yüzeyler ve metin onun tek tek parçalarını değiştirir, \"Temadan\" yeniden temayı izler. Önizleme her değişikliği hemen gösterir. \"Her şeyi temaya sıfırla\" kendi değişikliklerini kaldırır. Yeni bir uygulama dili, her ekran değişsin diye ayarları yeniden başlatır.</string>
-    <string name="settings_clock_tip">Oynatıcının kontrol çubuğu açıkken sağ üstteki saat. \"Saat biçimi\" (24 veya 12 saat) dinlenme ekranı için de geçerlidir, tarih biçimi tarih satırı için. \"Yerel saat\" altında saati ve tarihi açar veya kapatırsın.</string>
+    <string name="settings_appearance_tip">Tema tüm görünümü belirler; renkler, şekiller, yüzeyler ve metin onun tek tek parçalarını değiştirir, \"Temadan\" yeniden temayı izler. Önizleme her değişikliği hemen gösterir. \"Her şeyi temaya sıfırla\" kendi değişikliklerini kaldırır.</string>
     <string name="settings_chat_filter_tip">Sohbet mesajlarını görünmeden gizler: iki listedeki kullanıcılardan ve kelimelerle, botlardan veya komutlar. \"Botları gizle\" Nightbot gibi bilinen botları, adı \"bot\" ile biten moderatörleri ve tüm komutları yakalar; \"Sohbet komutlarını gizle\" yalnızca \"!\" ile başlayan mesajları.</string>
     <string name="settings_pref_filter_bots_summary">Bilinen botlar (ör. Nightbot), adı \"bot\" ile biten moderatörler ve tüm sohbet komutları (!…)</string>
     <string name="settings_developer_tip">Yalnızca sorun gidermek için. Derleme türü, derleme varyantı ve kullanıcı kimliği (hesabının kısa bir özeti) hata raporlarına yardımcı olur. \"Derleme türü\" üzerinde altı kez OK geliştirici modundan çıkar, \"Derleme varyantı\" üzerinde üç kez hata ayıklama sayfasını açar.</string>
-    <string name="settings_about_tip">Sürüm ve bakım: \"Gelişmiş ayarları göster\" nadir gereken ayarları ve \"Gelişmiş\" grubunu gösterir, \"Önbellekleri temizle\" resimleri ve kayıtlı ana sayfayı boşaltır. Bu sürüm güncelleme arıyorsa, anahtarları da buradadır. Sürüm kodu üzerinde altı kez OK geliştirici modunu açar.</string>
+    <string name="settings_about_tip">Nadir gereken ayarlar ve hata aramaya yardım. Sürüm kodu üzerinde altı kez OK geliştirici modunu açar.</string>
     <string name="settings_join_chat_summary">Kapalı: ShrugTV ne canlıda ne kayıtlarda hiçbir sohbete katılmaz ve alttaki sohbet ayarlarının etkisi olmaz</string>
     <string name="settings_show_chat_summary">Kapalı: sohbet gizli çalışır, oynatıcıda açarsın</string>
     <string name="stats_total_label">İzleme süresi</string>
@@ -780,14 +758,10 @@
     <string name="stats_live_title">Canlı ve kayıtlar</string>
     <string name="stats_legend_live">Canlı</string>
     <string name="stats_legend_recordings">Kayıtlar</string>
-    <string name="settings_stats_screen">İstatistik sayfası</string>
-    <string name="settings_stats_screen_summary">Kartlar, grafikler, saat biçimi ve en çok listeleri</string>
     <string name="settings_stats_tip">İstatistik sayfasını biçimlendirir (ana sayfadaki düğme): başlangıç dönemi, görünen kartlar, sıralama listelerinin uzunluğu, grafikler ve süre biçimi. \"Görünüm\" beş görünümden birini seçer; sayfada \"Görünüm\" düğmesi veya menü tuşu (≡) değiştirir. \"Verileri şu süre sakla\" eski oturumları bir sonraki açılışta siler.</string>
-    <string name="settings_stats_cat_page">Sayfa</string>
     <string name="settings_stats_cat_cards">Kartlar</string>
     <string name="settings_stats_cat_lists">En çok listeleri</string>
     <string name="settings_stats_cat_charts">Grafikler</string>
-    <string name="settings_stats_cat_data">Veriler</string>
     <string name="settings_stats_period">Şununla açılır</string>
     <string name="settings_stats_time_format">Süre biçimi</string>
     <string name="settings_stats_compare">Önceki dönemle karşılaştır</string>
@@ -821,13 +795,13 @@
     <string name="stats_tab_30_days">Son 30 gün</string>
     <string name="stats_tab_year">Geçen yıl</string>
     <string name="stats_tab_month">Ay</string>
-    <string name="stats_empty">Bu dönem için henüz kayıt yok. Kayıt 1.21 sürümüyle başladı; sayfa siz izledikçe dolar (bir oturum bir dakikadan itibaren sayılır).</string>
+    <string name="stats_empty">Bu dönem için henüz kayıt yok. Sayfa siz izledikçe dolar (bir oturum bir dakikadan itibaren sayılır).</string>
     <string name="stats_vs_before">Önceki döneme göre %1$s</string>
     <string name="stats_top_channels">En çok izlenen kanallar</string>
     <string name="stats_top_categories">En çok izlenen kategoriler</string>
     <string name="stats_delete">İstatistikleri sil</string>
     <string name="stats_delete_confirm">Gerçekten silinsin mi? Tekrar OK</string>
-    <string name="stats_hint">Yalnızca bu cihazda saklanır, yedeklere dahil edilmez. Ayarlardan kapatın.</string>
+    <string name="stats_hint">Yalnızca bu cihazda saklanır. Ayarlardan kapatın.</string>
     <string name="home_nav_stats">İstatistikler</string>
     <string name="home_stats_card_title">Son 30 gününüz: %1$s</string>
     <string name="home_stats_card_top">En çok izlenen: %1$s</string>
@@ -1017,8 +991,10 @@
         <item>Sağ alt</item>
     </string-array>
     <string-array name="display_time_format">
-        <item>12 saatlik saat</item>
-        <item>24 saatlik saat</item>
+        <item>Otomatik</item>
+        <item>24 saat</item>
+        <item>12 saat</item>
+        <item>Kapalı</item>
     </string-array>
     <string-array name="display_video_card_size">
         <item>Normal (100%)</item>
@@ -1123,6 +1099,7 @@
     <string-array name="display_theme_animations">
         <item>Temadan</item>
         <item>Açık</item>
+        <item>Azaltılmış</item>
         <item>Kapalı</item>
     </string-array>
     <string-array name="display_player_replay_seconds">

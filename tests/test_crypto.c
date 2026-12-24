@@ -78,6 +78,17 @@ int main(void)
     /* SHA-256 */
     CHECK_STR(sha256_hex("abc", 3), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     CHECK_STR(sha256_hex("", 0), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    /* in pieces: every split of 200 bytes gives the hash of the whole */
+    for (size_t a = 0; a <= 200; a++) {
+        unsigned char whole[32], parts[32];
+        Sha256 s;
+        sha256(million, 200, whole);
+        sha256_init(&s);
+        sha256_add(&s, million, a);
+        sha256_add(&s, million + a, 200 - a);
+        sha256_end(&s, parts);
+        CHECK(!memcmp(whole, parts, 32));
+    }
     CHECK_STR(sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56),
               "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
     CHECK_STR(sha256_hex(million, 1000000), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");

@@ -4,7 +4,5 @@
     <!-- the volume button of the player bar and the volume sign over the video -->
     <string name="webos_volume">音量</string>
     <string name="webos_volume_muted">静音</string>
-    <!-- the tour's player card with the keyboard profile (tour.c) -->
-    <string name="webos_tour_key_volume_pc">+ 和 −、Ctrl+方向键或鼠标滚轮：音量；0：静音</string>
-    <string name="settings_player_bar_labels_focus">选中时展开为带名称的胶囊(按钮更少,更清爽)</string>
+    <string name="settings_player_bar_labels_focus">选中时展开为胶囊(按钮更少,更清爽)</string>
 </resources>

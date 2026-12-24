@@ -4,7 +4,5 @@
     <!-- the volume button of the player bar and the volume sign over the video -->
     <string name="webos_volume">Głośność</string>
     <string name="webos_volume_muted">Wyciszono</string>
-    <!-- the tour's player card with the keyboard profile (tour.c) -->
-    <string name="webos_tour_key_volume_pc">+ i −, Ctrl+strzałki lub kółko myszy: głośność; 0: wyciszenie</string>
-    <string name="settings_player_bar_labels_focus">Po zaznaczeniu rozszerza się w pigułkę z nazwą (mniej przycisków, spokojniej)</string>
+    <string name="settings_player_bar_labels_focus">Pigułka po zaznaczeniu (mniej przycisków, spokojniej)</string>
 </resources>

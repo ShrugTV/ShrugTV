@@ -6,7 +6,7 @@
  *; Android: #EB16161C with a 1 dp #1FFFFFFF stroke, radius 16 dp). Texts are TextViews: no letter
  * spacing (tracking 0), white.
  *   HINT / SYSTEM  LAYOUT_PLAIN: min width 150 dp, padding 16 x 10 dp, Inter SemiBold font_sp (default 20 sp)
- *   MINIMAL        LAYOUT_LIVE_TEXT: notice_is_live with the channel name in the skin's accent
+ *   MINIMAL        LAYOUT_LIVE_TEXT: notice_is_live (or ToastSpec.text) with the channel name in the skin's accent
  *   DETAILED       avatar 44 dp circle, 12 dp gap, "<name> is live" Bold (max 320 dp, 1 line, ellipsis) and the
  *                  stream title 12 sp #ADADB8 (2 dp below, max 320 dp, 1 line); padding 14/18 x 12 dp; without an
  *                  avatar address the avatar slot folds away (18 dp on both sides,: was a 44 dp
@@ -34,6 +34,7 @@
  * shared glass box, faded in over NS_FADE_MS. While the screen's own notes fill the stack a queued toast waits.
  */
 #include "toast.h"
+#include "anim.h"
 #include "app.h"
 #include "gfx.h"
 #include "img.h"
@@ -207,17 +208,18 @@ static TextStyle tv_style(float sp, int weight)
     return s;
 }
 
-/* "%1$s is live" split around the name, so the name can take the accent colour (formatIsNowLive). */
-static void live_parts(const char *name, char *pre, size_t pn, char *post, size_t sn)
+/* "%1$s is live" (or the toast's own line) split around the name, so the name can take the accent colour
+ * (formatIsNowLive). */
+static void live_parts(const Toast *t, char *pre, size_t pn, char *post, size_t sn)
 {
     char full[512];
-    TRF(full, sizeof full, S_notice_is_live, TA_S("\x01"));
+    if (t->text[0]) cpy(full, sizeof full, t->text);
+    else TRF(full, sizeof full, S_notice_is_live, TA_S("\x01"));
     char *m = strchr(full, '\x01');
     if (!m) { cpy(pre, pn, full); post[0] = 0; return; }
     *m = 0;
     cpy(pre, pn, full);
     cpy(post, sn, m + 1);
-    (void)name;
 }
 
 typedef struct { float w, h; } Size;
@@ -226,7 +228,7 @@ typedef struct { float w, h; } Size;
 static Size live_line(const Toast *t, const TextStyle *st, float x, float y, float max_w, int draw)
 {
     char pre[256], post[256];
-    live_parts(t->name, pre, sizeof pre, post, sizeof post);
+    live_parts(t, pre, sizeof pre, post, sizeof post);
     float pw = text_measure(pre, st, NULL).w, nw = text_measure(t->name, st, NULL).w;
     float sw = text_measure(post, st, NULL).w;
     Size s = { pw + nw + sw, text_line_height(st) };
@@ -343,13 +345,14 @@ void toast_draw(void)
     int stack = ns_active(), busy = ns_count(), was_busy = ns_last_busy();
     float fade = stack ? NS_FADE_MS : TOAST_FADE_MS;
     cap_w = stack ? NS_MAX_W : 0;
-    if (has_gone) {
+    int still = anim_still();
+    if (has_gone && !still) {
         float f = (float)(now - gone_at) / fade;
         if (f < 1) { draw_toast(&gone, 1 - f * f); app_animating(); }      /* accelerate_quad */
     }
     if (has_cur) {
         float f = (float)(now - cur.shown_at) / fade;
-        if (f < 1) { draw_toast(&cur, 1 - (1 - f) * (1 - f)); app_animating(); }   /* decelerate_quad */
+        if (f < 1 && !still) { draw_toast(&cur, 1 - (1 - f) * (1 - f)); app_animating(); }   /* decelerate_quad */
         else draw_toast(&cur, 1);
     }
     cap_w = 0;

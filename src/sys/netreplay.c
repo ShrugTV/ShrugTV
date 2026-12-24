@@ -6,6 +6,8 @@
  *                            recording gets status 0 (no answer) and a "netreplay: miss" line on stderr;
  *   SHRUG_NET_RECORD=<dir>   go to the network and write every answer into <dir>;
  * or by net_set_replay() (testdrive "net <scenario>" / "net record <scenario>").
+ * SHRUG_NET_OFFLINE=1 (build.py drive, every script that is not live): a request outside a replay is refused with
+ * status 0 and counted, and the script fails at its end (netreplay_real_requests).
  * A recording is one file per request, <dir>/<16 hex>.http, named by the FNV-1a 64 hash of the key
  * "<METHOD> <url> <body hash>", plus an index.tsv for humans. No request header and no request body is written (so no
  * token or client id lands on disk); query values named token, sig, client_id, access_token, oauth_token,
@@ -63,6 +65,7 @@ static char *img_fill;          /* ... and the bytes that answer a picture witho
 static size_t img_fill_len;
 static int mode;                /* 0 off, 1 replay, 2 record */
 static char dir[600];
+static int refused;             /* real requests refused under SHRUG_NET_OFFLINE */
 
 static const char *const SECRET_QUERY[] = { "token", "sig", "client_id", "access_token", "oauth_token",
                                             "refresh_token", "device_code", "code", "client_secret", NULL };
@@ -163,6 +166,46 @@ static void file_of(const char *d, const char *key, char *path, size_t n)
     snprintf(path, n, "%s/%016llx.http", d, fnv(key, strlen(key), 1469598103934665603ULL));
 }
 
+/* The usher address ends in p = rand() % 6 (tw_playback.c), and which number comes depends on how many starts the thread
+ * did before: a recording under any other digit answers too. */
+static FILE *open_any_p(const char *d, char *key)
+{
+    char path[700], *p = strstr(key, "&p=");
+    if (!p || p[3] < '0' || p[3] > '9') return NULL;
+    char own = p[3];
+    FILE *f = NULL;
+    for (p[3] = '0'; !f && p[3] <= '9'; p[3]++) {
+        file_of(d, key, path, sizeof path);
+        f = fopen(path, "rb");
+    }
+    p[3] = own;
+    return f;
+}
+
+/* <dir>/default.tsv answers what was never recorded, one line "<status>\t<start of the key>\t<body>": home asks every
+ * followed channel for its clips, and "no clips" is another answer than "no network". */
+static int default_answer(const char *d, const char *key, Buf *out)
+{
+    char path[700], line[1024];
+    snprintf(path, sizeof path, "%s/default.tsv", d);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    while (!out->data && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *start = strchr(line, '\t'), *body = start ? strchr(start + 1, '\t') : NULL;
+        if (!body) continue;
+        *start++ = 0;
+        *body++ = 0;
+        if (strncmp(key, start, strlen(start))) continue;
+        out->status = atol(line);
+        out->len = strlen(body);
+        out->data = malloc(out->len + 1);
+        if (out->data) memcpy(out->data, body, out->len + 1);
+    }
+    fclose(f);
+    return out->data != NULL;
+}
+
 /* Replayed pictures as over a slow line: every answer to a NETP_IMAGE request waits delay_ms,
  * and one without a recording gets the bytes of fill_path (a JPEG) with status 200 instead of a miss. So a drive script
  * measures the order of the image queue with a row of a hundred cards whose pictures were never recorded. 0/NULL =
@@ -197,10 +240,32 @@ void net_replay_delay(int delay_ms)
     UNLOCK();
 }
 
-int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
+int netreplay_real_requests(void);
+int netreplay_real_requests(void)
+{
+    LOCK();
+    int n = refused;
+    UNLOCK();
+    return n;
+}
+
+static int lookup(const char *url, const NetOpts *o, Buf *out)
 {
     char d[600], key[2048], path[700];
-    if (current(d, sizeof d) != 1) return 0;
+    int m = current(d, sizeof d);
+    if (m == 2) return 0;
+    if (m == 0) {
+        const char *e = getenv("SHRUG_NET_OFFLINE");
+        if (!e || !*e || *e == '0') return 0;
+        LOCK();
+        refused++;
+        UNLOCK();
+        make_key(url, o, key, sizeof key);
+        fprintf(stderr, "netreplay: real request refused, the script is offline: %s\n", key);
+        memset(out, 0, sizeof *out);
+        out->data = calloc(1, 1);
+        return 1;
+    }
     make_key(url, o, key, sizeof key);
     file_of(d, key, path, sizeof path);
     memset(out, 0, sizeof *out);
@@ -217,6 +282,7 @@ int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
         if (ms) sleep_ms(ms);
     }
     FILE *f = fopen(path, "rb");
+    if (!f) f = open_any_p(d, key);
     if (!f && image) {
         LOCK();
         if (img_fill && (out->data = malloc(img_fill_len + 1)) != NULL) {
@@ -228,8 +294,11 @@ int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
         UNLOCK();
         if (out->data) return 1;
     }
+    if (!f && default_answer(d, key, out)) return 1;
     if (!f) {
-        fprintf(stderr, "netreplay: miss %s\n", key);
+        /* a GraphQL key ends in the hash of its body, so say what was asked; other bodies may hold a token */
+        const char *q = o && o->body && strstr(url, "//gql.") ? o->body : "";
+        fprintf(stderr, "netreplay: miss %s%s%.160s\n", key, *q ? " " : "", q);
         out->data = calloc(1, 1);
         return 1;
     }
@@ -242,12 +311,25 @@ int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
     }
     out->data = malloc(len + 1);
     if (out->data) {
-        out->len = fread(out->data, 1, len, f);
+        out->len = feof(f) || ferror(f) ? 0 : fread(out->data, 1, len, f);
         out->data[out->len] = 0;
     }
     out->status = status;
     fclose(f);
     return 1;
+}
+
+/* Requests being answered now, the simulated delay included: the test clock waits for them (testdrive.c td_sleep) */
+static int running;
+int netreplay_running(void);
+int netreplay_running(void) { return __atomic_load_n(&running, __ATOMIC_ACQUIRE); }
+
+int netreplay_lookup(const char *url, const NetOpts *o, Buf *out)
+{
+    __atomic_add_fetch(&running, 1, __ATOMIC_ACQ_REL);
+    int r = lookup(url, o, out);
+    __atomic_sub_fetch(&running, 1, __ATOMIC_ACQ_REL);
+    return r;
 }
 
 /*: a scenario folder that does not exist ("net offline") simulates a network outage, its name
@@ -344,5 +426,9 @@ void net_replay_images(int delay_ms, const char *fill_path) { (void)delay_ms; (v
 void net_replay_delay(int delay_ms) { (void)delay_ms; }
 NetErr netreplay_miss_kind(void);
 NetErr netreplay_miss_kind(void) { return NETE_OTHER; }
+int netreplay_real_requests(void);
+int netreplay_real_requests(void) { return 0; }
+int netreplay_running(void);
+int netreplay_running(void) { return 0; }
 void netreplay_store(const char *url, const NetOpts *o, const Buf *in) { (void)url; (void)o; (void)in; }
 #endif

@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">Źródło akcentu</string>
     <string name="design_from_stream">Ze streamu</string>
-    <string name="design_accent_source_summary">Ze streamu: główny przycisk, ramka fokusu przycisków na stronie startowej i kanału oraz pasek postępu przyjmują kolor z obrazu streamu.</string>
+    <string name="design_accent_source_summary">Ze streamu: pasek postępu nagrań i przewijania przyjmuje kolor z obrazu streamu.</string>
     <string name="design_tint">Barwione szarości</string>
     <string name="design_tint_summary">Tło, powierzchnie i tekst pomocniczy lekko skłaniają się ku kolorowi akcentu.</string>
     <string name="design_placeholder_art">Kolorowe zastępniki</string>

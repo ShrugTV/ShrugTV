@@ -11,14 +11,22 @@
 #include "keys.h"
 
 #define KEYHINTS_MAX_OPENS 5
+#define KEYHINTS_BOTTOM 66.0f        /* the legend's lower edge: what a page shows at the top right starts below it */
 
 void keyhints_key(const KeyEv *k);   /* colorkeys.c, for every key before anything consumes it */
 int  keyhints_tick(Uint32 now);      /* app.c loop; 1 = needs a redraw */
 void keyhints_draw(void);            /* app.c draw_frame, after nav_draw (needs the focused card of this frame) */
 
+/* The channel switcher's note that a long OK on a card starts multiview (pl_switcher.c): until
+ * it was started from there KEYHINTS_MAX_MULTI times (the same priv/hints.json). */
+#define KEYHINTS_MAX_MULTI 2
+int  keyhints_multi_wanted(void);
+void keyhints_multi_used(void);
+
 /* pure, for the unit test: the legend wants to show (page open since ready_at, a card focused, not done) */
 int  keyhints_wanted(int opens, int page, int card, int mini, Uint32 now, Uint32 ready_at);
 int  keyhints_parse_opens(const char *json);   /* priv/hints.json -> the counter, 0 for anything unreadable */
+int  keyhints_parse_multi(const char *json);   /* the same for the starts of multiview */
 
 #ifdef SHRUG_DESKTOP
 int  keyhints_dbg(char *out, size_t n);        /* "shown <0|1> opens <n> alpha <0..1>" for testdrive */

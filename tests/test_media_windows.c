@@ -70,6 +70,30 @@ int main(void)
     CHECK(!mpvw_cause_line("Audio device underrun detected.\n"));
     CHECK(!mpvw_cause_line(NULL));
 
+    /* a refused certificate: the shipped libmpv's line (2026-12-22) and OpenSSL's with its texts */
+    CHECK(mpvw_cert_line("tls: error:0A000086:lib(20)::reason(134)\n"));
+    CHECK(mpvw_cert_line("tls: error:0A000086:SSL routines::certificate verify failed\n"));
+    CHECK(!mpvw_cert_line("tls: error:0A000126:lib(20)::reason(294)\n"));      /* unexpected end: no verdict on it */
+    CHECK(!mpvw_cert_line("Failed to open https://example.invalid/x.\n"));
+    CHECK(!mpvw_cert_line(NULL));
+
+    /* what the picture thread does: a new frame is always taken from mpv, drawn if somebody sees it */
+    CHECK(mpvw_pic_plan(1, 0, 1, 0, 16, 0) == PIC_DRAW);
+    CHECK(mpvw_pic_plan(0, 0, 1, 0, 16, 0) == PIC_NONE);       /* woken for nothing */
+    CHECK(mpvw_pic_plan(1, 0, 0, 0, 16, 0) == PIC_TAKE);       /* minimised, or no texture free */
+    CHECK(mpvw_pic_plan(1, 1, 0, 0, 16, 0) == PIC_TAKE);
+    CHECK(mpvw_pic_plan(0, 1, 0, 0, 16, 0) == PIC_NONE);
+    CHECK(mpvw_pic_plan(0, 1, 1, 0, 0, 0) == PIC_DRAW);        /* back in sight, another size: at once */
+    CHECK(mpvw_pic_plan(1, 0, 1, 1, 16, 0) == PIC_TAKE);       /* the last one was slow, the UI waits */
+    CHECK(mpvw_pic_plan(1, 1, 1, 1, 16, 0) == PIC_DRAW);
+    CHECK(mpvw_pic_plan(1, 0, 1, 0, 249, 250) == PIC_TAKE);    /* the warm neighbour: four a second */
+    CHECK(mpvw_pic_plan(1, 0, 1, 0, 250, 250) == PIC_DRAW);
+    /* slow: over 30 ms, but never what the screen's own refresh explains */
+    CHECK(mpvw_pic_slow_ms(144) == 30);
+    CHECK(mpvw_pic_slow_ms(0) == 30);
+    CHECK(mpvw_pic_slow_ms(60) == 41);
+    CHECK(mpvw_pic_slow_ms(30) == 83);
+
     /* the failure text: the URL (token) cut out, "HTTP <n>" for playerr.c */
     char t[200];
     mpvw_error_text("loading failed", "Failed to open https://usher.example.invalid/a.m3u8?sig=1&token=SECRET.\n", t, sizeof t);
@@ -90,6 +114,7 @@ int main(void)
     CHECK(cause_of("loading failed", "http: HTTP error 504 Gateway Timeout\n", 1) == PERR_NETWORK);
     CHECK(cause_of("loading failed", "tcp: Connection timed out\n", 1) == PERR_NETWORK);
     CHECK(cause_of("loading failed", "Failed to initialize a decoder for codec 'av1'.\n", 1) == PERR_DECODER);
+    CHECK(cause_of("loading failed", "certificate refused", 1) == PERR_GENERIC);
     CHECK(cause_of("loading failed", "", 1) == PERR_GENERIC);
 
     if (failures) return 1;

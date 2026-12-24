@@ -18,6 +18,7 @@
 
 #include "app.h"
 #include "gfx.h"
+#include "imgcheck.h"
 #include "jobs.h"
 #include "log.h"
 #include "media.h"
@@ -145,7 +146,7 @@ static void sheet_run(void *ud)
     o.max_bytes = 4 << 20;
     Buf b;
     memset(&b, 0, sizeof b);
-    if (net_request_ex(j->url, &o, &b) == 0 && b.status == 200 && b.len) {
+    if (net_request_ex(j->url, &o, &b) == 0 && b.status == 200 && imgcheck_ok(b.data, b.len, 0)) {
         SDL_RWops *rw = SDL_RWFromConstMem(b.data, (int)b.len);
         SDL_Surface *raw = rw ? IMG_Load_RW(rw, 1) : NULL;
         if (raw) {

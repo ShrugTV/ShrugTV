@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">Speichern nicht möglich: Speicher voll oder gesperrt. ShrugTV versucht es weiter.</string>
+    <string name="webos_backup_title">Daten sichern und zurückspielen</string>
+    <string name="webos_backup_summary">Als Datei auf dem Handy: verbinden, dort „Einstellungen“ öffnen. Die Datei enthält Einstellungen, Favoriten, Verlauf, Statistik und eigene Skins, nicht die Anmeldung.</string>
+    <string name="webos_privacy_h_copy">Zweite Kopie</string>
+    <string name="webos_privacy_copy">Die App hält eine zweite Kopie dieser Daten (mit der Anmeldung) und nutzt sie, wenn eine Datei fehlt oder beschädigt ist: auf Windows im Ordner %LOCALAPPDATA%\\ShrugTV\\backup (portable Kopie: data\\copy), auf Android TV im eigenen Speicher der App, den andere Apps nicht lesen können. Die Windows-Deinstallation löscht sie zusammen mit deinen Daten, Android zusammen mit der App.</string>
+    <string name="webos_privacy_h_file">Datei mit deinen Daten</string>
+    <string name="webos_privacy_file">„Daten sichern“ auf der Handy-Seite schreibt Einstellungen, Favoriten, Wiedergabestand, Verlauf, Statistik und eigene Skins in eine Datei auf dem Handy oder Computer, auf dem du es antippst. Die Anmeldung ist nicht dabei. ShrugTV schickt die Datei nirgendwohin.</string>
+    <string name="webos_live_history_auto">Geschaute Kanäle merken</string>
+    <string name="webos_live_history_auto_summary">Nach einer Minute Schauen steht ein Livestream hier und im Kanalwechsler vorn. Einzelne entfernst du im Menü der Karte, alle mit „Verlauf löschen“.</string>
+    <string name="webos_past_broadcasts_week">Nur die letzten sieben Tage</string>
+    <string name="webos_vods_seen_summary">Zu 90 % oder mehr gesehen oder mindestens zur Hälfte live; auf der Kanalseite und in den Reihen der Startseite</string>
+</resources>

@@ -74,7 +74,11 @@ void tween_set(Tween *tw, float value)
 void tween_to(Tween *tw, float to, int dur_ms, Ease e)
 {
     float cur = tween_value(tw);
-    if (dur_ms <= 0) { tween_set(tw, to); return; }   /* not gated by "Animations" (decision (b), cr_P08.md 3) */
+    if (dur_ms <= 0 || T.s.still) {
+        if (cur != to) app_dirty();          /* a running tween asks for its frames itself, a jump needs the one */
+        tween_set(tw, to);
+        return;
+    }
     if (!tw->running && cur == to) { tw->to = to; return; }
     tw->from = cur;
     tw->to = to;
@@ -115,6 +119,11 @@ void spring_snap(Spring *s, float value)
 
 void spring_to(Spring *s, float target, float stiffness)
 {
+    if (T.s.still) {
+        if (s->x != target) app_dirty();
+        spring_snap(s, target);
+        return;
+    }
     if (!s->running) { s->v = 0; s->last = app_now(); }
     else spring_value(s);                 /* integrate up to now with the old target, keep the velocity */
     s->target = target;
@@ -150,6 +159,17 @@ float spring_value(Spring *s)
 int spring_done(const Spring *s) { return !s->running; }
 
 int anim_enabled(void) { return T.s.animations; }
+int anim_still(void) { return T.s.still; }
+
+#define HEAD_MS 16                /* the first frame stands where a frame later would be */
+
+float anim_rise(Uint32 since)
+{
+    Uint32 el = app_now() - since + HEAD_MS;
+    if (el >= ANIM_FAST || !anim_enabled()) return 1;
+    mark();
+    return ease(EASE_COME, (float)el / ANIM_FAST);
+}
 
 /* app.c asks after drawing: was a running value read during this loop pass (same frame time)? */
 int anim_active(void) { return active_any && active_at == app_now(); }

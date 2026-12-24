@@ -6,7 +6,7 @@
  *    step of VOL_STEP each, held they repeat; 0 mutes and unmutes. Not while a text field has the focus (the chat's
  *    send field: keys_text_focus()), and 0 only over the picture or the bar.
  *  - The wheel over the video (no overlay, or the bar without "More") is the volume, one step per notch, through
- *    keys_mouse_hook before the key layer makes Up/Down of it. Over the chat beside the video it stays the chat's.
+ *    keys_mouse_hook before the key layer makes Up/Down of it. Over the chat it scrolls the chat (chat_panel_mouse).
  *  - The same hook gives the chat field of the side chat the first look at a click (chat_panel_mouse); while it
  *    has the focus a motion over the picture does not open the bar.
  *  - The bar's volume control (pl_bar.c): a click or a drag on its slider sets the level directly, the round button
@@ -54,7 +54,7 @@ void pl_volume_sign(void)
 {
     pv.until = app_now() + SIGN_MS;
     if (!pv.until) pv.until = 1;
-    tween_to(&pv.fade, 1.0f, 120, EASE_FAST_OUT_SLOW_IN);
+    tween_to(&pv.fade, 1.0f, ANIM_FAST, EASE_COME);
     app_dirty_at(pv.until);
     app_dirty();
 }
@@ -63,13 +63,6 @@ static void step(int dir)
 {
     vol_step(dir);
     pl_volume_sign();
-}
-
-/* the player is what the user sees and works with: not a page over it, not leaving, not the rest screen */
-static int seen(void)
-{
-    if (!pl.open || pl.leaving || pl.covered || pl.rest || !pl.scr) return 0;
-    return nav_top() == pl.scr;
 }
 
 static int vk_key(const KeyEv *k)
@@ -90,6 +83,13 @@ static int vk_key(const KeyEv *k)
 }
 
 #ifdef SHRUG_DESKTOP
+/* the player is what the user sees and works with: not a page over it, not leaving, not the rest screen */
+static int seen(void)
+{
+    if (!pl.open || pl.leaving || pl.covered || pl.rest || !pl.scr) return 0;
+    return nav_top() == pl.scr;
+}
+
 static void drag_to(float x)
 {
     Rectf t;
@@ -123,7 +123,9 @@ static int mouse(const SDL_Event *e)
     }
     if (!vol_ui() || !seen()) { pv.drag = 0; return 0; }
     /* a click into the chat field or beside it while it has the focus */
-    if (!pv.drag && chat_panel_mouse(e)) return 1;
+    /* the wheel over the chat scrolls its lines, unless a list of the player is open */
+    int list = pl.ov != OV_NONE && pl.ov != OV_CHAT && !(pl.ov == OV_CONTROLS && !pl.more_open);
+    if (!pv.drag && !(e->type == SDL_MOUSEWHEEL && list) && chat_panel_mouse(e)) return 1;
     /* desktop mouse mode: the pointer no longer steers the focus (which opened the bar), so a
      * motion over the picture shows the bar and keeps it up like a desktop player; the hover goes on in keys.c */
     if (e->type == SDL_MOUSEMOTION && !pv.drag && keys_mouse_mode() && wheel_here() && !chat_panel_field_focused()) {
@@ -170,7 +172,7 @@ static int vk_tick(Uint32 now)
 {
     if (pv.until && (Sint32)(now - pv.until) >= 0) {
         pv.until = 0;
-        tween_to(&pv.fade, 0.0f, 250, EASE_FAST_OUT_SLOW_IN);
+        tween_to(&pv.fade, 0.0f, ANIM_FAST, EASE_GO);
         return 1;
     }
     return !tween_done(&pv.fade);
@@ -193,11 +195,18 @@ static void vk_draw(void)
     if (tw < numw) tw = numw;
     float h = dp(52), ic = dp(24), track = dp(160);
     float w = dp(20) + ic + dp(16) + track + dp(16) + tw + dp(22);
-    float x = va.x + (va.w - w) / 2, y = dp(36) - (1.0f - a) * dp(12);
+    float x = va.x + (va.w - w) / 2, y = dp(36);
+    if (pl.ov == OV_STATS) {      /* beside the statistics card, below it where a side chat leaves no room (#649) */
+        Rectf b = pl_stats_box();
+        float left = b.x + b.w + dp(16);
+        if (x < left && left + w <= va.x + va.w - dp(16)) x = left;
+        else if (x < left) y = b.y + b.h + dp(12);
+    }
+    y -= (1.0f - a) * dp(12);
     gfx_tag("volume_sign");
     gfx_push_alpha(a);
     gfx_rrect(rectf(x, y, w, h), h / 2, 0xCC000000);
-    gfx_rrect_stroke(rectf(x, y, w, h), h / 2, 2, glass(0.2f));
+    gfx_rrect_stroke(rectf(x, y, w, h), h / 2, 2, glass_tv(0.2f));
     float cx = x + dp(20);
     icon_draw(pl_volume_icon(), cx, y + (h - ic) / 2, ic, 0xFFFFFFFF);
     cx += ic + dp(16);

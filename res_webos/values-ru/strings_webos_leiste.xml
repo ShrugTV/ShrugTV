@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">Прозрачный</string>
+    <string name="webos_switcher_hold_multi">удерж.: мультипросмотр</string>
+    <string name="webos_vod_muted_note">Twitch удалил звук\nOK — пропустить</string>
+    <string name="webos_vod_muted_plain">Twitch удалил звук</string>
+    <string name="webos_vod_muted_skip">Пропустить без звука</string>
+    <string name="webos_captions_on">Включить субтитры</string>
+    <string name="webos_captions_off">Выключить субтитры</string>
+</resources>

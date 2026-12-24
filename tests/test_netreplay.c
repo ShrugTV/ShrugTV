@@ -7,6 +7,8 @@
 #include <string.h>
 #include <windows.h>
 
+int netreplay_real_requests(void);   /* netreplay.c */
+
 static int failures;
 
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -69,6 +71,11 @@ int main(void)
     CHECK(b.status == 200);
     free(b.data);
     b.data = NULL;
+    /* so does another random digit in "&p=" of the usher address */
+    CHECK(netreplay_lookup("https://usher.example.test/api/channel/hls/a.m3u8?sig=zzz&token=yyy&p=2", &get, &b) == 1);
+    CHECK(b.status == 200);
+    free(b.data);
+    b.data = NULL;
     CHECK(netreplay_lookup("https://gql.example.test/gql", &post, &b) == 1 && b.status == 200 && b.len == 10);
     free(b.data);
     b.data = NULL;
@@ -76,9 +83,45 @@ int main(void)
     CHECK(netreplay_lookup("https://gql.example.test/gql", &post2, &b) == 1 && b.status == 0);   /* miss */
     free(b.data);
     b.data = NULL;
+    /* default.tsv answers by the start of the key, a recorded answer stays */
+    char def[MAX_PATH * 2];
+    snprintf(def, sizeof def, "%s/default.tsv", dir);
+    FILE *df = fopen(def, "wb");
+    CHECK(df != NULL);
+    if (df) {
+        fputs("200\tGET https://clips.example.test/?c=\t[]\n204\tPOST https://gql.example.test/\t{}\r\n", df);
+        fclose(df);
+    }
+    CHECK(netreplay_lookup("https://clips.example.test/?c=5", &get, &b) == 1 && b.status == 200 && !strcmp(b.data, "[]"));
+    free(b.data);
+    b.data = NULL;
+    CHECK(netreplay_lookup("https://gql.example.test/gql", &post2, &b) == 1 && b.status == 204 && !strcmp(b.data, "{}"));
+    free(b.data);
+    b.data = NULL;
+    CHECK(netreplay_lookup("https://gql.example.test/gql", &post, &b) == 1 && b.status == 200 && b.len == 10);
+    free(b.data);
+    b.data = NULL;
 
     net_set_replay(NULL, 0);
     CHECK(!net_replaying());
+
+    /* an offline script (build.py drive): a request outside a replay is refused and counted, recording still works */
+    CHECK(netreplay_real_requests() == 0);
+    putenv("SHRUG_NET_OFFLINE=1");
+    CHECK(netreplay_lookup(url, &get, &b) == 1 && b.status == 0 && b.data && !b.len);
+    free(b.data);
+    b.data = NULL;
+    CHECK(netreplay_real_requests() == 1);
+    net_set_replay(dir, 1);
+    CHECK(netreplay_lookup(url, &get, &b) == 0);
+    net_set_replay(dir, 0);
+    CHECK(netreplay_lookup(url, &get, &b) == 1 && b.status == 200);
+    free(b.data);
+    b.data = NULL;
+    CHECK(netreplay_real_requests() == 1);
+    net_set_replay(NULL, 0);
+    putenv("SHRUG_NET_OFFLINE=0");
+    CHECK(netreplay_lookup(url, &get, &b) == 0);
 
     /* clean up */
     char pat[MAX_PATH + 8], path[MAX_PATH * 2];

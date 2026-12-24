@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the chat, part two (package chat2). -->
+<resources>
+    <!-- the bar button that holds the chat to read back (pl_bar.c) -->
+    <string name="webos_chat_read">Read chat</string>
+    <!-- the pill under the held chat; %1$d = lines that came since (chatpanel.c) -->
+    <string name="webos_chat_paused">Paused</string>
+    <string name="webos_chat_paused_new">Paused · %1$d new</string>
+    <!-- what the keys do while reading, side by side in a narrow line; %1$s = the key -->
+    <string name="webos_chat_key_reply">%1$s: reply</string>
+    <string name="webos_chat_key_live">%1$s: live chat</string>
+    <string name="webos_chat_key_back">Back</string>
+    <!-- over the text of an answer; %1$s = who it answers, the message follows after a colon (chatsend.c) -->
+    <string name="webos_chat_reply_to">Reply to %1$s</string>
+    <!-- the head line of a message (chatview.c) -->
+    <string name="webos_chat_first">First message</string>
+    <string name="webos_set_chat_first_message">Mark first messages</string>
+    <string name="webos_set_chat_first_message_summary">Shows when somebody writes in this chat for the first time</string>
+    <!-- the GIFs Twitch lets people send -->
+    <string name="webos_set_chat_gifs">Show GIFs</string>
+    <string name="webos_set_chat_gifs_summary">GIFs in messages are loaded from Giphy. Off: their text is shown</string>
+</resources>

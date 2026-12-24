@@ -214,6 +214,28 @@ static void test_android_migration(void)
     free(json);
 }
 
+/* the clock of the player as one list: a switched-off clock stays off, the old switches go */
+static void test_clock(void)
+{
+    static const struct { const char *in, *want; } c[] = {
+        { "{\"pref_clock_showclock\":false,\"pref_clock_time_format\":\"h:mm a\"}", "off" },
+        { "{\"pref_clock_showlocal\":false}", "off" },
+        { "{\"pref_clock_showclock\":true,\"pref_clock_time_format\":\"H:mm\"}", "H:mm" },
+        { "{\"pref_clock_showlocal\":true}", "auto" },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        char dir[700];
+        fresh("clock", dir, sizeof dir);
+        put_file(dir, "prefs.json", c[i].in);
+        prefs_load(dir);
+        CHECKS(pref_str(pref_id("pref_clock_time_format")), c[i].want);
+        CHECK(!prefs_raw_get("pref_clock_showclock", NULL, NULL, NULL) && !prefs_raw_get("pref_clock_showlocal", NULL, NULL, NULL));
+        char *json = get_file(dir, "prefs.json");
+        CHECK(json && !strstr(json, "showclock") && !strstr(json, "showlocal"));
+        free(json);
+    }
+}
+
 int main(void)
 {
     const char *t = getenv("TEMP");
@@ -223,6 +245,7 @@ int main(void)
     test_quality();
     test_developer_file();
     test_android_migration();
+    test_clock();
     rm_tree(tmp_root);
     printf("test_prefs_migrate: %d checks, %d failed\n", checks, fails);
     return fails != 0;

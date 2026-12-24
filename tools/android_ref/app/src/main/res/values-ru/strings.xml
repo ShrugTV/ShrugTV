@@ -18,20 +18,18 @@
     <string name="pref_notification_font_size">Размер шрифта</string>
     <string name="pref_notification_type_title">Тип</string>
     <string name="pref_summary_Notification">Каналы можно добавлять в избранное прямо в приложении. Они будут показаны перед разделом «Отслеживаемые каналы», и уведомления можно ограничить только этими избранными каналами.</string>
-    <string name="pref_summary_autorefresh">Если вы смотрели трансляцию, запись, категорию или канал заданное число минут, то после закрытия родительский экран (главный или категория) обновится.</string>
+    <string name="pref_summary_autorefresh">Если столько времени провести в трансляции, записи или на канале, категория под ними обновится при возврате. Главный экран обновляется всегда.</string>
     <string name="pref_summary_clear_vod_history">Удаляет всю историю записей. Позиции продолжения просмотра отдельных записей не затрагиваются.</string>
     <string name="pref_summary_double_tap_back">Чтобы не закрыть трансляцию случайно</string>
     <string name="pref_summary_filter_tip">Фильтр категорий скрывает и отдельные трансляции этих категорий.</string>
     <string name="pref_summary_filtering_exclude">Эти элементы будут скрыты и не появятся ни в одном списке.</string>
-    <string name="pref_summary_live_notification">Пока ShrugTV открыт, сообщает, когда отслеживаемый стример выходит в эфир.</string>
-    <string name="pref_summary_live_notification3">Если «Проверка уведомления» ничего не показывает (а должна), проверьте, включены ли уведомления для приложения: настройки Android → Приложения → ShrugTV. Уведомления должны быть включены.</string>
+    <string name="pref_summary_live_notification">Короткое уведомление, когда отслеживаемый канал выходит в эфир, пока ShrugTV открыт. Если карточка выше выключена, то и во время просмотра.</string>
     <string name="pref_tip">Совет:</string>
     <string name="settings_guide">Справка</string>
     <string name="settings_guide_show">Показать справку</string>
     <string name="pref_title_Live_Notification">Уведомление</string>
     <string name="pref_title_Notification">Уведомления</string>
     <string name="pref_title_accent_color">Акцентный цвет</string>
-    <string name="pref_title_auto_refresh">Автообновление</string>
     <string name="pref_title_chatsettings">Чат</string>
     <string name="pref_title_clear_vod_history">Очистить историю записей</string>
     <string name="pref_title_default_VOD_video_quality">Качество записей по умолчанию</string>
@@ -41,7 +39,6 @@
     <string name="pref_title_filter_categories">Фильтр категорий</string>
     <string name="pref_title_filter_channels">Фильтр каналов</string>
     <string name="pref_title_filter_reruns">Фильтр повторов</string>
-    <string name="pref_title_filtering">Скрывать на главной</string>
     <string name="pref_title_filtering_exclude">Исключения</string>
     <string name="pref_title_appearance">Оформление</string>
     <string name="pref_title_languagestream">Языки трансляций</string>
@@ -53,12 +50,11 @@
     <string name="pref_title_show_incoming_raid_notification">Показывать уведомление о входящем рейде</string>
     <string name="pref_title_stream_preview_quality">Качество превью</string>
     <string name="pref_title_use_filtering">Использовать фильтры</string>
-    <string name="pref_title_vod_history">История записей</string>
     <string name="settings_notification_type_detailed">Подробное</string>
     <string name="settings_notification_type_minimal">Краткое</string>
     <string name="settings_summaryOFF_chat_show_subscriptions">Сообщения о подписках скрыты</string>
     <string name="settings_summaryON_chat_show_subscriptions">Сообщения о подписках появляются в чате</string>
-    <string name="settings_summary_chat_recent_messages">Загружает прежние сообщения каналов, к которым вы подключаетесь, через сторонний сервис «https://recent-messages.robotty.de». Включая эту настройку, вы соглашаетесь с этим и разрешаете эту функцию.</string>
+    <string name="settings_summary_chat_recent_messages">Загружает последние сообщения канала со стороннего сервиса https://recent-messages.robotty.de; он получает название канала. По умолчанию включено.</string>
     <string name="settings_summary_chat_show_timestamp">Время суток в чате эфира (24 часа), позиция в записях</string>
     <string name="settings_title_chat_background_opacity">Прозрачность фона чата</string>
     <string name="settings_title_chat_default_position">Положение чата по умолчанию</string>
@@ -102,7 +98,7 @@
     <string name="settings_player_info_corner">Информация о канале слева вверху</string>
     <string name="settings_player_info_corner_summary">Аватар, зрители, время в эфире, категория и название, пока открыта панель управления</string>
     <string name="settings_player_bar_labels">Названия на панели управления</string>
-    <string name="settings_player_bar_labels_highlighted">Только под выбранной кнопкой (помещается больше кнопок)</string>
+    <string name="settings_player_bar_labels_highlighted">Только у выбранной (помещается больше кнопок)</string>
     <string name="settings_player_bar_labels_all">Под каждой кнопкой</string>
     <string name="settings_switcher_screen">Переключатель каналов</string>
     <string name="settings_switcher_screen_summary">По каким спискам переходят кнопки «Вверх» и «Вниз»</string>
@@ -130,7 +126,7 @@
     <string name="settings_player_end_suggest">Только предлагать следующий канал (OK переключает)</string>
     <string name="settings_player_end_off">Ничего не делать</string>
     <string name="settings_player_raid_summary">Когда канал устраивает рейд на другой, карточка предлагает перейти: OK — перейти, «Назад» — остаться</string>
-    <string name="settings_chat_layout_tip">Расположение чата выбирается в Чат → Макет → «Расположение чата»: рядом с видео (ничего не закрывается), поверх видео или прозрачный. В плеере кнопка «Расположение чата» на панели управления одним нажатием переключает между «рядом» и «поверх»; «Ещё» → «Настроить чат» меняет расположение, ширину и сторону прямо на месте кнопками ◀ ▶.</string>
+    <string name="settings_chat_layout_tip">Расположение чата: рядом с видео (ничего не закрывается), поверх видео или прозрачный. В плеере кнопка «Расположение чата» на панели управления одним нажатием переключает между «рядом» и «поверх»; «Ещё» → «Настроить чат» меняет расположение, ширину и сторону прямо на месте кнопками ◀ ▶.</string>
     <string name="settings_chat_highlight_tip">Слова или имена пользователей разделяйте запятыми, регистр не важен. Слова получают фон, сообщения этих пользователей (а также стримера, модераторов и VIP, если включено) — полосу слева и светлый фон, всё цветом выделения. Упоминания вашего имени отмечаются всегда.</string>
     <string name="settings_mqtt_category">Home Assistant (MQTT)</string>
     <string name="settings_mqtt_connection_category">Подключение</string>
@@ -162,7 +158,7 @@
     <string name="settings_mqtt_entities_category">Сущности в Home Assistant</string>
     <string name="settings_mqtt_entities_tip">Выберите, какие сущности получит Home Assistant. Выключение группы аккуратно удаляет её сущности из Home Assistant, включение возвращает их. В настройках в браузере у каждой группы указано число сущностей.</string>
     <string name="settings_mqtt_entities_info">Что воспроизводится</string>
-    <string name="settings_mqtt_entities_info_summary">Статус, канал, название, категория, зрители, время в эфире</string>
+    <string name="settings_mqtt_entities_info_summary">Статус, канал, название, категория, зрители, время в эфире, экран не нужен</string>
     <string name="settings_mqtt_entities_avatar">Картинка канала</string>
     <string name="settings_mqtt_entities_avatar_summary">Аватар воспроизводимого канала</string>
     <string name="settings_mqtt_entities_preview">Превью трансляции</string>
@@ -170,14 +166,14 @@
     <string name="settings_mqtt_entities_followed">Отслеживаемые каналы</string>
     <string name="settings_mqtt_entities_followed_summary">Два датчика с каналами, на которые вы подписаны, и тем, кто в эфире (название, игра, зрители), в виде атрибутов, для динамической панели; тема обновляется каждую минуту, пока приложение открыто</string>
     <string name="settings_mqtt_entities_events">События</string>
-    <string name="settings_mqtt_entities_events_summary">Рейд, трансляция закончилась, отслеживаемый канал в эфире — для автоматизаций</string>
+    <string name="settings_mqtt_entities_events_summary">Рейд, трансляция закончилась, отслеживаемый канал в эфире, смена категории — для автоматизаций</string>
     <string name="settings_companion_category">Телефон и браузер</string>
     <string name="settings_companion_tip">Телефон как пульт и клавиатура, без приложения: включи, выбери «Подключить телефон» и отсканируй QR-код в той же Wi-Fi. Телефон показывает, что идёт, управляет ТВ, пишет в чат и отправляет каналы. В браузере компьютера (адрес и PIN у QR-кода) меняешь любую настройку и смотришь живой журнал. Сопряжённые устройства подключаются сами.</string>
-    <string name="settings_companion_enabled">Телефон-компаньон</string>
+    <string name="settings_companion_enabled">Телефон и браузер</string>
     <string name="settings_companion_pair">Подключить телефон</string>
     <string name="settings_companion_pair_summary">Показывает QR-код и PIN для телефона</string>
     <string name="settings_companion_chat">Разрешить чат с телефона</string>
-    <string name="settings_companion_chat_summary">Сообщения отправляются от аккаунта Twitch этого телевизора</string>
+    <string name="settings_companion_chat_summary">Сопряжённые телефоны пишут от аккаунта Twitch этого телевизора</string>
     <string name="settings_companion_settings">Разрешить настройки из браузера</string>
     <string name="settings_companion_settings_summary">Подключённые телефоны и компьютеры могут менять все настройки приложения</string>
     <string name="settings_companion_skin">Скин телевизора на странице телефона</string>
@@ -187,7 +183,7 @@
     <string name="settings_companion_disconnect">Забыть все устройства</string>
     <string name="settings_companion_disconnect_summary">Каждому телефону и компьютеру снова нужно отсканировать QR-код или ввести PIN</string>
     <string name="settings_companion_require_pin">Запрашивать PIN</string>
-    <string name="settings_companion_require_pin_summary">Вкл.: телефон или компьютер нужно один раз сопрячь по QR-коду или PIN. Выкл. (по умолчанию): каждое устройство в домашней сети сразу открывает страницу по адресу и может пользоваться пультом, чатом от аккаунта Twitch этого телевизора и, если разрешено ниже, всеми настройками. Снаружи сети недоступно.</string>
+    <string name="settings_companion_require_pin_summary">Вкл.: телефон или компьютер нужно один раз сопрячь по QR-коду или PIN. Выкл. (по умолчанию): каждое устройство в домашней сети сразу открывает страницу по адресу и может пользоваться пультом, читать чат и, если разрешено ниже, менять все настройки; писать в чат может только сопряжённое. Снаружи сети недоступно.</string>
     <string name="settings_companion_remember">Запоминать подключённые устройства</string>
     <string name="settings_companion_remember_summary">Однажды сопряжённые телефоны и компьютеры подключаются сами, в том числе после перезапуска, без нового кода</string>
     <string name="settings_companion_devices_summary">Запомненные телефоны и компьютеры, когда они использовались в последний раз; можно удалять отдельные устройства</string>
@@ -199,9 +195,8 @@
     <string name="companion_devices_paired">Сопряжено: %1$s</string>
     <string name="companion_devices_just_now">только что</string>
     <string name="companion_devices_confirm">Нажмите OK ещё раз, чтобы удалить это устройство</string>
-    <string name="settings_chat_look_category">Внешний вид</string>
     <string name="settings_chat_look_tip">Делает чат удобнее для чтения с дивана (как расширение 7TV для браузера): цвета имён (как выбрано, с улучшенной читаемостью или все акцентным цветом), чередующийся фон строк, тонкая линия между сообщениями, компактные отступы для большего числа сообщений на экране и значки вкл/выкл. Изменения применяются при открытии следующего канала.</string>
-    <string name="settings_clock_summary">Показывает время справа вверху, пока открыта панель управления плеера. Формат и дата ниже; мировые часы пока не действуют.</string>
+    <string name="settings_clock_summary">Справа вверху в плеере, пока открыта панель управления. Автоматически: 24 часа, на английском 12.</string>
     <string name="settings_vod_chapters">Категории записи</string>
     <string name="settings_vod_chapters_summary">Отмечает на шкале времени категории (игры) записи и добавляет кнопки и клавиши (канал вверх/вниз, следующий/предыдущий) для перехода к следующей или предыдущей. Повторные нажатия «влево/вправо» перематывают всё большими шагами.</string>
     <string name="settings_chat_vod_chat">Чат для записей</string>
@@ -244,8 +239,6 @@
     <string name="settings_chat_highlight_vips_summary">Сообщения VIP с полосой и фоном</string>
     <string name="settings_chat_highlight_color">Цвет выделения</string>
     <string name="settings_chat_highlight_color_summary">Для выделенных слов, пользователей и ролей</string>
-    <string name="settings_chat_history_category">История чата</string>
-    <string name="settings_chat_history_tip">Показывает последние сообщения, написанные до того, как вы открыли канал, чтобы чат не был пустым в начале. Они поступают от стороннего сервиса recent-messages.robotty.de, который хранит недавние сообщения публичных каналов Twitch; пока функция включена, туда отправляется название канала. По умолчанию включено.</string>
     <string name="clips_empty">Клипов не найдено. Выберите период подлиннее или больше каналов.</string>
     <string name="clips_empty_favorites">Нет клипов из избранного. Добавьте каналы в избранное или переключитесь на все отслеживаемые.</string>
     <string name="clips_source_followed">Все отслеживаемые</string>
@@ -335,13 +328,13 @@
     <string name="info_privacy_intro">У ShrugTV нет собственного сервера, и он не собирает данные для себя. На этой странице перечислено, что хранится на устройстве и к каким сервисам приложение обращается напрямую. Каждый из них получает ваш IP-адрес и технические сведения о запросе.</string>
     <string name="info_privacy_h_controller">Ответственное лицо</string>
     <string name="info_privacy_h_device">Хранится на этом устройстве</string>
-    <string name="info_privacy_device">Ваш вход в Twitch (токен доступа), настройки, избранное, прогресс просмотра видео, статистика просмотров (какие каналы вы смотрели, когда и как долго; хранится 25 месяцев в базе данных, не входящей в резервные копии, удаляется на странице статистики) и локальный журнал ошибок. Ничто из этого не покидает устройство. Выход из аккаунта удаляет вход; очистка данных приложения в системных настройках удаляет всё.</string>
+    <string name="info_privacy_device">Ваш вход в Twitch (токен доступа), настройки, избранное, прогресс просмотра видео, статистика просмотров (какие каналы вы смотрели, когда и как долго; хранится 25 месяцев, удаляется на странице статистики) и локальный журнал ошибок. Ничто из этого не покидает устройство. Выход из аккаунта удаляет вход; очистка данных приложения в системных настройках удаляет всё.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Трансляции, видео, чат, данные каналов, вход и события в эфире поступают напрямую от Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; записи и их превью при перемотке — с видеосерверов, которые указывает Twitch, на cloudfront.net). Twitch обрабатывает эти данные в соответствии со своей политикой конфиденциальности (twitch.tv/p/legal/privacy-notice). Правовое основание: ст. 6(1)(b) GDPR, использование Twitch по вашему запросу.</string>
+    <string name="info_privacy_twitch">Трансляции, видео, клипы, чат, данные каналов и вход поступают напрямую от Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc.chat.twitch.tv; изображения — с static-cdn.jtvnw.net и clips-media-assets2.twitch.tv; видео прямых эфиров — с видеосерверов, которые указывает Twitch, на ttvnw.net; записи, их превью при перемотке и клипы — с видеосерверов на cloudfront.net). Чат приложение читает без вашего входа и по зашифрованному соединению; без шифрования — только если сеть такое соединение не пропускает. Twitch обрабатывает эти данные в соответствии со своей политикой конфиденциальности (twitch.tv/p/legal/privacy-notice). Правовое основание: ст. 6(1)(b) GDPR, использование Twitch по вашему запросу.</string>
     <string name="info_privacy_h_emotes">Сервисы эмоутов</string>
-    <string name="info_privacy_emotes">Чтобы показывать сторонние эмоуты в чате, приложение загружает списки и изображения эмоутов с BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) и 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Они узнают, какой канал вы смотрите. Правовое основание: ст. 6(1)(f) GDPR, показ чата как на Twitch.</string>
+    <string name="info_privacy_emotes">Чтобы показывать сторонние эмоуты в чате, приложение загружает списки и изображения эмоутов с BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) и 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Они узнают, какой канал вы смотрите. GIF, которые отправляют в чат, загружаются с Giphy (giphy.com и его поддомены), и Giphy видит ваш IP-адрес; их отключает «Показывать GIF» в настройках эмоутов. Правовое основание: ст. 6(1)(f) GDPR, показ чата как на Twitch.</string>
     <string name="info_privacy_h_optional">Другие сервисы</string>
-    <string name="info_privacy_optional">История чата: при открытии чата recent-messages.robotty.de предоставляет последние сообщения канала и таким образом узнаёт, о каком канале идёт речь. По умолчанию включено; отключить можно в настройках чата. Проверка обновлений (публичная версия): раз в день приложение загружает с github.com список последней версии; GitHub видит ваш IP-адрес. По умолчанию включена; Настройки → Приложение → Проверять обновления отключает её. Home Assistant: приложение подключается к указанному вами MQTT-брокеру. Страница для телефона: приложение открывает небольшую веб-страницу в вашей домашней сети. Обе функции выключены, пока вы не включите их в настройках. Правовое основание для истории чата и проверки обновлений: ст. 6(1)(f) GDPR, чат, который не пуст в начале, и уведомление о новых версиях.</string>
+    <string name="info_privacy_optional">История чата: при открытии чата recent-messages.robotty.de предоставляет последние сообщения канала и таким образом узнаёт, о каком канале идёт речь. По умолчанию включено; отключить можно в настройках чата. Проверка обновлений (публичная версия): раз в день приложение загружает с github.com и release-assets.githubusercontent.com список последней версии, а саму новую версию — только когда вы нажимаете «Установить сейчас» (Windows и Android); GitHub видит ваш IP-адрес. По умолчанию включена; Настройки → Приложение → Проверять обновления отключает её. Home Assistant: приложение подключается к указанному вами MQTT-брокеру. Страница для телефона: приложение открывает небольшую веб-страницу в вашей домашней сети. Обе функции выключены, пока вы не включите их в настройках. Правовое основание для истории чата и проверки обновлений: ст. 6(1)(f) GDPR, чат, который не пуст в начале, и уведомление о новых версиях.</string>
     <string name="info_privacy_h_rights">Ваши права</string>
     <string name="info_privacy_rights">Вы имеете право на доступ, исправление, удаление, ограничение обработки и возражение (ст. 15–21 GDPR), а также на подачу жалобы в надзорный орган по защите данных. Поскольку приложение хранит ваши данные только на вашем устройстве, большинством этих прав вы пользуетесь сами, выходя из аккаунта или очищая данные приложения. По данным, которые хранят Twitch или сервисы эмоутов, обращайтесь к ним.</string>
     <string name="info_licences_intro">ShrugTV создан с использованием следующих компонентов с открытым кодом. Спасибо их авторам.</string>
@@ -454,7 +447,7 @@
     <string name="companion_pair_step_3">Или откройте этот адрес в браузере и введите PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Действует 2 минуты и для одного телефона. «Назад» закрывает.</string>
-    <string name="companion_no_network">Нет сети: подключите телевизор к Wi-Fi или Ethernet и включите «Телефон-компаньон» в настройках.</string>
+    <string name="companion_no_network">Нет сети: подключите телевизор к Wi-Fi или Ethernet и включите «Телефон и браузер» в настройках.</string>
     <string name="companion_phone_connected">Телефон подключён: %1$s</string>
     <string name="player_more_phone">Телефон</string>
     <string name="player_btn_back10">−10 с</string>
@@ -517,10 +510,8 @@
     <string name="dialog_menu_history_added">Добавлено в историю</string>
     <string name="dialog_menu_history_remove">Убрать из истории эфиров</string>
     <string name="dialog_menu_history_removed">Убрано из истории</string>
-    <string name="dialog_menu_use_filters">Использовать фильтры</string>
     <string name="dialog_menu_hide_channel">Скрыть канал</string>
     <string name="dialog_menu_hide_category">Скрыть категорию</string>
-    <string name="dialog_menu_hide_reruns">Скрыть повторы</string>
     <string name="settings_account">Аккаунт</string>
     <string name="settings_signed_in">%1$s · вход выполнен</string>
     <string name="settings_not_signed_in">Вход не выполнен</string>
@@ -554,22 +545,20 @@
     <string name="settings_pref_language_row_games">Показывать ряд «Языки трансляций» в играх</string>
     <string name="settings_pref_language_row_primary">Ставить ряд языка первым в категории игры</string>
     <string name="settings_pref_select_language">Выбрать язык</string>
-    <string name="settings_pref_live_history">История эфиров</string>
     <string name="settings_pref_watch_stats_category">Статистика</string>
     <string name="settings_pref_watch_stats">Вести статистику просмотров</string>
     <string name="settings_pref_watch_stats_card">Обзор в начале месяца</string>
     <string name="settings_pref_watch_stats_card_summary">В первые дни месяца на главном экране один раз показывается карточка с итогами последних 30 дней.</string>
-    <string name="settings_pref_watch_stats_summary">Считает, какие каналы вы смотрите и как долго, только на этом устройстве и не в резервных копиях. Кнопка «Статистика» на главном экране показывает её; удаление там же. Сеанс засчитывается от одной минуты.</string>
+    <string name="settings_pref_watch_stats_summary">Считает, какие каналы вы смотрите и как долго, только на этом устройстве. Кнопка «Статистика» на главном экране показывает её; удаление там же. Сеанс засчитывается от одной минуты.</string>
     <string name="settings_pref_start_last_channel">Открывать последний канал при запуске</string>
     <string name="settings_pref_start_last_channel_summary">При запуске приложения сразу открывается последняя просмотренная трансляция, если она в эфире; иначе вы попадаете на главный экран. «Назад» из плеера ведёт на главный экран. Запоминаются только трансляции, запущенные при включённой настройке, и только на этом устройстве.</string>
     <string name="settings_pref_use_auto_refresh">Использовать автообновление</string>
-    <string name="settings_pref_minutes">Минуты</string>
-    <string name="settings_pref_auto_refresh_tip">Обновление можно запустить долгим нажатием на карточку. Работает на главном экране и в категории игры. Исключение — ряд «Отслеживаемые каналы»: долгое нажатие делает канал избранным.</string>
+    <string name="settings_pref_minutes">Обновлять через (минуты)</string>
     <string name="settings_pref_video_card_size">Размер видеокарточек</string>
     <string name="settings_pref_stream_preview_category">Превью трансляции</string>
     <string name="settings_pref_show_stream_preview">Показывать превью трансляции</string>
     <string name="settings_pref_show_stream_preview_summary">На карточках главного экрана, категории или поиска можно смотреть превью выбранной трансляции</string>
-    <string name="settings_pref_clear_history">Очистить историю</string>
+    <string name="settings_pref_clear_history">Очистить историю эфиров</string>
     <string name="settings_pref_favorites_first">Избранные перед отслеживаемыми трансляциями</string>
     <string name="settings_pref_favorites_first_summary">Ваши избранные каналы (⭐) будут показаны перед разделом отслеживаемых трансляций</string>
     <string name="settings_pref_filter_users">Фильтр пользователей</string>
@@ -577,15 +566,12 @@
     <string name="settings_pref_filter_words">Фильтр слов</string>
     <string name="settings_pref_filter_words_dialog">без учёта регистра, слова через запятую</string>
     <string name="settings_pref_filter_bots">Скрывать ботов</string>
-    <string name="settings_pref_clock">Настройки часов</string>
-    <string name="settings_pref_show_clock">Показывать часы</string>
-    <string name="settings_pref_time_format">Формат часов</string>
+    <string name="settings_pref_clock">Часы</string>
+    <string name="settings_pref_time_format">Время</string>
     <string name="settings_pref_date_format">Формат даты</string>
-    <string name="settings_pref_local_clock">Местные часы</string>
-    <string name="settings_pref_show_local_time">Показывать местное время</string>
-    <string name="settings_pref_show_local_date">Показывать местную дату</string>
-    <string name="settings_pref_use_live_notification">Использовать уведомления об эфире</string>
-    <string name="settings_pref_live_card">Уведомление об эфире в плеере</string>
+    <string name="settings_pref_show_local_date">Показывать дату</string>
+    <string name="settings_pref_use_live_notification">На остальных страницах: уведомление</string>
+    <string name="settings_pref_live_card">Во время просмотра: карточка в плеере</string>
     <string name="settings_summary_live_card">Во время просмотра карточка показывает, что отслеживаемый канал вышел в эфир (не чаще раза в 2 минуты, на 10 секунд). OK переключает, «Назад» остаётся.</string>
     <string name="settings_pref_favorites_only">Показывать только мои избранные каналы</string>
     <string name="settings_pref_tip_favorites">Совет: избранные каналы</string>
@@ -619,25 +605,18 @@
     <string name="preview_msg_4">Это сообщение удалено</string>
     <string name="preview_msg_5">Я тут впервые, мне нравится обстановка</string>
     <string name="preview_msg_6">Спасибо, что заглянули, всем привет</string>
-    <string name="pref_title_home">Главная</string>
-    <string name="pref_title_player">Плеер</string>
-    <string name="pref_title_connections">Подключения</string>
     <string name="pref_title_advanced">Дополнительно</string>
     <string name="pref_title_about">Приложение</string>
     <string name="cat_home_start">Запуск</string>
     <string name="cat_home_content">Главный экран</string>
-    <string name="cat_language">Язык</string>
-    <string name="cat_quality">Качество и видео</string>
-    <string name="cat_controls">Управление</string>
     <string name="cat_live">Поведение в эфире</string>
     <string name="cat_protection">Защита экрана</string>
     <string name="cat_layout">Макет</string>
-    <string name="cat_events">События и сообщения</string>
     <string name="settings_show_advanced">Показывать расширенные настройки</string>
-    <string name="settings_show_advanced_summary">Показывает редко нужные настройки (тайминги, подробности 7TV, топики MQTT, вид уведомлений) и страницу «Дополнительно». Скрытие ничего не отключает.</string>
+    <string name="settings_show_advanced_summary">Показывает редко нужные настройки: отдельные цвета, графики статистики, тайминги, подробности 7TV, топики MQTT. Скрытие ничего не отключает.</string>
     <string name="settings_verbose_log">Подробный журнал</string>
     <string name="settings_verbose_log_summary">Записывает в журнал страницы, клавиши, переходы плеера, события окна и сети для поиска ошибок. Никогда не пишет токены, пароли и то, что вы вводите. Пока он включён, журнал растёт быстрее.</string>
-    <string name="settings_home_tip" formatted="false">Главная — то, что ты видишь первым: запуск, ряды, что скрывать, обновление и размер карточек; предпросмотр справа показывает карточки и стартовый экран. Записи, просмотренные на 90 %, затемняются или скрываются. Клавиша меню (≡) открывает меню карточки, канала или клипа, как долгое нажатие OK; в других местах меняет вид или открывает «Ещё» в плеере.</string>
+    <string name="settings_home_tip" formatted="false">Что показывает главный экран и насколько крупно. Клавиша меню (≡) открывает меню карточки, канала или клипа, как долгое нажатие OK; в других местах меняет вид или открывает «Ещё» в плеере.</string>
     <string name="settings_quality_tip">Качество по умолчанию для прямых трансляций и записей, низкая задержка и подстройка частоты кадров. В плеере кнопка «Качество» меняет его для текущей трансляции.</string>
     <string name="settings_live_tip">Что плеер делает с прямой трансляцией: кнопка «Вернуться в эфир», перемотка прямого эфира, самостоятельный перезапуск зависшей трансляции, кнопка повтора и что происходит, когда трансляция заканчивается или начинается рейд.</string>
     <string name="pref_title_row_order">Порядок рядов</string>
@@ -654,7 +633,7 @@
     <string name="settings_quiet_from">С</string>
     <string name="settings_quiet_to">До</string>
     <string name="settings_update_check">Проверять обновления</string>
-    <string name="settings_update_check_summary">Раз в сутки приложение спрашивает на странице релизов ShrugTV на GitHub, есть ли новая версия, и сообщает вам. Ничего не скачивает и не устанавливает; GitHub видит ваш IP-адрес. По умолчанию включено.</string>
+    <string name="settings_update_check_summary">Раз в сутки приложение спрашивает на странице релизов ShrugTV на GitHub, есть ли новая версия, и сообщает вам. Само ничего не скачивает и не устанавливает; GitHub видит ваш IP-адрес. По умолчанию включено.</string>
     <string name="settings_update_check_now">Проверить сейчас</string>
     <string name="settings_update_check_now_summary">Спрашивает сразу, без суточного ограничения</string>
     <string name="update_available">Доступна версия %1$s: %2$s</string>
@@ -667,12 +646,12 @@
     <string name="update_install">Установить сейчас</string>
     <string name="update_downloading">Загрузка … %1$d %%</string>
     <string name="update_verifying">Проверка загрузки …</string>
-    <string name="update_need_permission">Разрешите ShrugTV устанавливать приложения на следующем экране, вернитесь и повторите</string>
-    <string name="update_permission_unavailable">На этом телевизоре нет экрана для этого разрешения. Включите «Установка неизвестных приложений» для ShrugTV в системных настройках или используйте код Downloader</string>
-    <string name="update_no_file">У этого релиза нет контрольной суммы или файла для приложения. Используйте QR-код или код Downloader</string>
-    <string name="update_bad_checksum">Загруженный файл не совпадает с контрольной суммой и удалён</string>
+    <string name="update_need_permission">Разрешите ShrugTV устанавливать приложения на следующем экране, вернитесь и повторите.</string>
+    <string name="update_permission_unavailable">На этом телевизоре нет экрана для этого разрешения. Включите «Установка неизвестных приложений» для ShrugTV в системных настройках или используйте код Downloader.</string>
+    <string name="update_no_file">У этого релиза нет контрольной суммы или файла для приложения. Используйте QR-код или код Downloader.</string>
+    <string name="update_bad_checksum">Загруженный файл не совпадает с контрольной суммой и удалён.</string>
     <string name="update_install_failed">Не удалось установить: %1$s</string>
-    <string name="update_download_failed">Не удалось скачать, попробуйте позже</string>
+    <string name="update_download_failed">Не удалось скачать, попробуйте позже.</string>
     <string name="update_up_to_date">ShrugTV обновлён до последней версии</string>
     <string name="update_failed">Не удалось проверить обновления, попробуйте позже</string>
     <string name="settings_clear_caches">Очистить кэш</string>
@@ -686,7 +665,7 @@
     <string name="theme_preview">Превью</string>
     <string name="theme_preview_line">Ваше оформление в реальном времени: каждое изменение сразу видно здесь и во всём приложении.</string>
     <string name="theme_skin">Тема</string>
-    <string name="theme_skin_summary">Тема сразу задаёт все цвета, скругления, фокус и шрифт. Выбор темы сбрасывает ваши изменения ниже; затем можно подстроить отдельные значения. Свои темы, экспорт и импорт: в браузере на телефоне (Настройки → Подключения → Телефон и браузер).</string>
+    <string name="theme_skin_summary">Тема сразу задаёт все цвета, скругления, фокус и шрифт. Выбор темы сбрасывает ваши изменения ниже; затем можно подстроить отдельные значения. Свои темы, экспорт и импорт: в браузере на телефоне (Настройки → Телефон и Home Assistant → Телефон и браузер).</string>
     <string name="theme_group_colors">Цвета</string>
     <string name="theme_group_shapes">Углы и фокус</string>
     <string name="theme_group_surfaces">Поверхности</string>
@@ -719,11 +698,11 @@
     <string name="theme_background_style">Фон страницы</string>
     <string name="theme_background_style_summary">Сплошной, мягкий градиент или оттенок акцентного цвета.</string>
     <string name="theme_font">Шрифт</string>
-    <string name="theme_font_summary">Inter входит в приложение; остальные берутся с устройства.</string>
+    <string name="theme_font_summary">Все шрифты входят в приложение.</string>
     <string name="theme_text_scale">Размер текста</string>
-    <string name="theme_text_scale_summary">Весь текст приложения, поверх размера, заданного на устройстве.</string>
+    <string name="theme_text_scale_summary">Текст приложения; у чата свой размер.</string>
     <string name="theme_animations">Анимации</string>
-    <string name="theme_animations_summary">Выкл.: без плавного появления изображений, страниц и стартового экрана.</string>
+    <string name="theme_animations_summary">Меньше: без плавного появления изображений, страниц и стартового экрана. Выкл.: ничего не движется, фокус и списки переключаются сразу, эмоуты в чате неподвижны.</string>
     <string name="theme_reset">Сбросить всё до темы</string>
     <string name="theme_reset_none">Ничего не изменено, всё берётся из темы</string>
     <string name="theme_from_skin">Из темы</string>
@@ -752,15 +731,14 @@
     <string name="status_retry">Повторить</string>
     <string name="settings_vods_seen">Просмотренные записи</string>
     <string name="settings_vods_seen_summary">Просмотрено на 90 % и более; на странице канала и в рядах на главном экране</string>
-    <string name="settings_rows_tip">По группе на каждый ряд главного экрана, в его порядке. «Показывать на главном экране» включает или скрывает ряд; «Выше» поднимает его на одно место, первый ряд уходит в конец. «Вернуть встроенный порядок» отменяет все перемещения. Что показывают ряды клипов, настраивается в Главная → Клипы.</string>
+    <string name="settings_rows_tip">OK включает или скрывает ряд, ◀ ▶ перемещает его; на телефоне для этого есть «Выше». «Вернуть встроенный порядок» отменяет все перемещения. Что показывают ряды клипов, настраивается в «Клипы и статистика».</string>
     <string name="settings_row_move_up">Выше</string>
     <string name="settings_languages_tip">Один язык трансляций для всего приложения, выбирается в «Выбрать язык». Если включён переключатель для категорий, в каждой категории появляется вкладка только со стримами на этом языке, а переключатель ниже открывает категории сразу на ней. Клипы с «Только язык моих трансляций» тоже его используют.</string>
-    <string name="settings_appearance_tip">Тема задаёт весь облик; цвета, формы, поверхности и текст меняют отдельные его части, а «Из темы» снова следует теме. Предпросмотр сразу показывает каждое изменение. «Сбросить всё до темы» убирает твои изменения. Новый язык приложения перезапускает настройки, чтобы сменился каждый экран.</string>
-    <string name="settings_clock_tip">Часы в правом верхнем углу плеера, пока открыта его панель. «Формат часов» (24 или 12 часов) действует и на экран покоя, формат даты — на строку даты. В «Местные часы» включаются и выключаются время и дата.</string>
+    <string name="settings_appearance_tip">Тема задаёт весь облик; цвета, формы, поверхности и текст меняют отдельные его части, а «Из темы» снова следует теме. Предпросмотр сразу показывает каждое изменение. «Сбросить всё до темы» убирает твои изменения.</string>
     <string name="settings_chat_filter_tip">Скрывает сообщения чата до их появления: от пользователей и со словами из двух списков, от ботов или команды. «Скрывать ботов» ловит известных ботов вроде Nightbot, модераторов с именем на «bot» и все команды; «Скрывать команды чата» — только сообщения, начинающиеся с «!».</string>
     <string name="settings_pref_filter_bots_summary">Известные боты (например, Nightbot), модераторы с именем на «bot» и все команды чата (!…)</string>
     <string name="settings_developer_tip">Только для поиска ошибок. Тип и вариант сборки и ID пользователя (короткий хеш твоего аккаунта) помогают в отчётах об ошибках. Шесть раз OK на «Тип сборки» выключает режим разработчика, три раза на «Вариант сборки» открывает отладочную страницу.</string>
-    <string name="settings_about_tip">Версия и обслуживание: «Показывать расширенные настройки» открывает редкие настройки и группу «Дополнительно», «Очистить кэш» освобождает картинки и сохранённый главный экран. Где эта редакция ищет обновления, здесь же их переключатели. Шесть раз OK на коде версии включает режим разработчика.</string>
+    <string name="settings_about_tip">Редкие настройки и помощь в поиске неполадок. Шесть раз OK на коде версии включает режим разработчика.</string>
     <string name="settings_join_chat_summary">Выкл.: ShrugTV не подключается ни к одному чату, ни в прямом эфире, ни в записях, и настройки чата ниже не действуют</string>
     <string name="settings_show_chat_summary">Выкл.: чат работает скрыто, открыть его можно в плеере</string>
     <string name="stats_total_label">Время просмотра</string>
@@ -780,14 +758,10 @@
     <string name="stats_live_title">Эфиры и записи</string>
     <string name="stats_legend_live">Эфиры</string>
     <string name="stats_legend_recordings">Записи</string>
-    <string name="settings_stats_screen">Страница статистики</string>
-    <string name="settings_stats_screen_summary">Карточки, диаграммы, формат времени и топ-списки</string>
     <string name="settings_stats_tip">Настраивает страницу статистики (кнопка на главной): начальный период, какие карточки видны, длина топов, графики и формат длительности. «Вид» выбирает один из пяти стилей; на странице его меняет кнопка «Вид» или клавиша меню (≡). «Хранить данные» удаляет старые сеансы при следующем запуске.</string>
-    <string name="settings_stats_cat_page">Страница</string>
     <string name="settings_stats_cat_cards">Карточки</string>
     <string name="settings_stats_cat_lists">Топ-списки</string>
     <string name="settings_stats_cat_charts">Диаграммы</string>
-    <string name="settings_stats_cat_data">Данные</string>
     <string name="settings_stats_period">Открывать с периодом</string>
     <string name="settings_stats_time_format">Формат длительности</string>
     <string name="settings_stats_compare">Сравнивать с предыдущим периодом</string>
@@ -821,13 +795,13 @@
     <string name="stats_tab_30_days">Последние 30 дней</string>
     <string name="stats_tab_year">Прошлый год</string>
     <string name="stats_tab_month">Месяц</string>
-    <string name="stats_empty">За этот период пока ничего не записано. Запись началась с версии 1.21; страница заполняется по мере просмотра (сеанс засчитывается от одной минуты).</string>
+    <string name="stats_empty">За этот период пока ничего не записано. Страница заполняется по мере просмотра (сеанс засчитывается от одной минуты).</string>
     <string name="stats_vs_before">%1$s по сравнению с предыдущим периодом</string>
     <string name="stats_top_channels">Самые просматриваемые каналы</string>
     <string name="stats_top_categories">Самые просматриваемые категории</string>
     <string name="stats_delete">Удалить статистику</string>
     <string name="stats_delete_confirm">Точно удалить? Ещё раз OK</string>
-    <string name="stats_hint">Хранится только на этом устройстве, не в резервных копиях. Отключается в настройках.</string>
+    <string name="stats_hint">Хранится только на этом устройстве. Отключается в настройках.</string>
     <string name="home_nav_stats">Статистика</string>
     <string name="home_stats_card_title">Ваши последние 30 дней: %1$s</string>
     <string name="home_stats_card_top">Чаще всего: %1$s</string>
@@ -1019,8 +993,10 @@
         <item>Справа внизу</item>
     </string-array>
     <string-array name="display_time_format">
-        <item>12-часовой формат</item>
-        <item>24-часовой формат</item>
+        <item>Автоматически</item>
+        <item>24 часа</item>
+        <item>12 часов</item>
+        <item>Выкл.</item>
     </string-array>
     <string-array name="display_video_card_size">
         <item>Обычный (100%)</item>
@@ -1125,6 +1101,7 @@
     <string-array name="display_theme_animations">
         <item>Из темы</item>
         <item>Вкл.</item>
+        <item>Меньше</item>
         <item>Выкл.</item>
     </string-array>
     <string-array name="display_player_replay_seconds">

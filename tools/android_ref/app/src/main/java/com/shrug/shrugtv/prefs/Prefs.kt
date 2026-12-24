@@ -26,13 +26,16 @@ object Prefs {
 
     // pref_mainscreen_row_visibility ("Rows": one group per home screen row)
     val showFollowed = BoolPref("pref_show_Followed", true)
+    val showUpcoming = BoolPref("pref_show_upcoming", true)
     val showLiveStreamHistory = BoolPref("pref_show_LiveStreamHistory", true)
+    val liveHistoryAuto = BoolPref("pref_live_history_auto", true)
     val showVodHistory = BoolPref("pref_show_VodHistory", true)
     val showFollowedChannels = BoolPref("pref_show_FollowedChannels", true)
     val clipsRow = BoolPref("pref_clips_row", true)
     val clipsSurpriseRow = BoolPref("pref_clips_surprise_row", false)
     val showFollowedGames = BoolPref("pref_show_FollowedGames", true)
     val showPastBroadcasts = BoolPref("pref_show_PastBroadcasts", true)
+    val pastBroadcastsWeek = BoolPref("pref_past_broadcasts_week", false)
     val showTopGames = BoolPref("pref_show_top_games", true)
     val showTopStreamers = BoolPref("pref_show_top_streamers", true)
     val vodsSeen = StringPref("pref_vods_seen", "dim")
@@ -103,6 +106,7 @@ object Prefs {
     val themeLive = StringPref("pref_theme_live", "skin")
     val themeFocus = StringPref("pref_theme_focus", "skin")
     val accentSource = StringPref("pref_accent_source", "skin")
+    val homeLayout = StringPref("pref_home_layout", "classic")
     val tintNeutrals = BoolPref("pref_tint_neutrals", true)
     val themeCorners = StringPref("pref_theme_corners", "skin")
     val themeFocusStyle = StringPref("pref_theme_focus_style", "skin")
@@ -142,11 +146,9 @@ object Prefs {
     val switcherListTopStreams = BoolPref("pref_switcher_list_top_streams", true)
     val switcherListTopLanguage = BoolPref("pref_switcher_list_top_language", true)
 
-    // pref_ClockScreen
-    val clockShowclock = BoolPref("pref_clock_showclock", true)
-    val clockTimeFormat = StringPref("pref_clock_time_format", "H:mm")
+    // the clock (one list since: "auto" by the language, "H:mm", "h:mm a", "off")
+    val clockTimeFormat = StringPref("pref_clock_time_format", "auto")
     val clockDateFormat = StringPref("pref_clock_date_format", "yyyy-MM-dd")
-    val clockShowlocal = BoolPref("pref_clock_showlocal", true)
     val clockShowDateV2 = BoolPref("pref_clock_show_date_v2", false)
     val playerBackToLive = BoolPref("pref_player_back_to_live", true)
     val liveRewind = BoolPref("pref_live_rewind", true)
@@ -177,6 +179,7 @@ object Prefs {
     val showPrime = BoolPref("pref_show_prime", false)
     val showGiftedsubs = BoolPref("pref_show_giftedsubs", false)
     val showTimestamp = BoolPref("pref_show_timestamp", false)
+    val chatFirstMessage = BoolPref("pref_chat_first_message", true)
     val chatDeletedStyle = StringPref("pref_chat_deleted_style", "strike")
     val chatNameColors = StringPref("pref_chat_name_colors", "readable")
     val chatAlternate = BoolPref("pref_chat_alternate", true)
@@ -187,6 +190,7 @@ object Prefs {
     val chatMergeRepeats = IntListPref("pref_chat_merge_repeats", 5)
     val chatReplyChars = IntPref("pref_chat_reply_chars", 98)
     val chatShowBadges = BoolPref("pref_chat_show_badges", true)
+    val chatGifs = BoolPref("pref_chat_gifs", true)
     val chatEmotes7tv = BoolPref("pref_chat_emotes_7tv", true)
     val chatEmotesBttv = BoolPref("pref_chat_emotes_bttv", true)
     val chatEmotesFfz = BoolPref("pref_chat_emotes_ffz", true)
@@ -213,6 +217,8 @@ object Prefs {
     val notificationPlayerCard = BoolPref("pref_notification_player_card", true)
     val notificationOn = BoolPref("pref_notification_on", false)
     val notificationForegroundFavoriteOnly = BoolPref("pref_notification_foreground_favorite_only", false)
+    val notificationCategory = BoolPref("pref_notification_category", false)
+    val notificationCategoryOnly = StringPref("pref_notification_category_only", "")
     val notificationType = IntListPref("prefs_notification_type", 0)
     val notificationFontSize = IntListPref("prefs_notification_font_size", 20)
     val notificationPosition = IntListPref("prefs_notification_position", 1)
@@ -272,13 +278,16 @@ object Prefs {
         splashGreeting,
         splashMinMs,
         showFollowed,
+        showUpcoming,
         showLiveStreamHistory,
+        liveHistoryAuto,
         showVodHistory,
         showFollowedChannels,
         clipsRow,
         clipsSurpriseRow,
         showFollowedGames,
         showPastBroadcasts,
+        pastBroadcastsWeek,
         showTopGames,
         showTopStreamers,
         vodsSeen,
@@ -336,6 +345,7 @@ object Prefs {
         themeLive,
         themeFocus,
         accentSource,
+        homeLayout,
         tintNeutrals,
         themeCorners,
         themeFocusStyle,
@@ -369,10 +379,8 @@ object Prefs {
         switcherListHistory,
         switcherListTopStreams,
         switcherListTopLanguage,
-        clockShowclock,
         clockTimeFormat,
         clockDateFormat,
-        clockShowlocal,
         clockShowDateV2,
         playerBackToLive,
         liveRewind,
@@ -401,6 +409,7 @@ object Prefs {
         showPrime,
         showGiftedsubs,
         showTimestamp,
+        chatFirstMessage,
         chatDeletedStyle,
         chatNameColors,
         chatAlternate,
@@ -411,6 +420,7 @@ object Prefs {
         chatMergeRepeats,
         chatReplyChars,
         chatShowBadges,
+        chatGifs,
         chatEmotes7tv,
         chatEmotesBttv,
         chatEmotesFfz,
@@ -432,6 +442,8 @@ object Prefs {
         notificationPlayerCard,
         notificationOn,
         notificationForegroundFavoriteOnly,
+        notificationCategory,
+        notificationCategoryOnly,
         notificationType,
         notificationFontSize,
         notificationPosition,

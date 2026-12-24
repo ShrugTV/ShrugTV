@@ -14,8 +14,12 @@
  * Keys: arrows on DOWN/REPEAT move the focus (no wrap); Up from the top row and Down from the bottom row leave the
  * keyboard (OSK_LEAVE_UP/DOWN); OK (click) presses the focused key; the remote's digits type digits; K_DEL deletes
  * before the cursor; K_ENTER submits. Text from a PC keyboard or the phone arrives through osk_text().
+ * Pointer: every key reports its grid cell as a hit, so the Magic Remote moves the key focus and
+ * a click presses the key under it; the panel hides the hits of what lies beneath it.
+ * With the keyboard profile (the Windows app) the search and the dialogs never open it.
  */
 #include "osk.h"
+#include "focus.h"
 #include "gfx.h"
 #include "icons.h"
 #include "icons_ids.h"
@@ -225,7 +229,8 @@ int osk_key(Osk *o, const KeyEv *k)
     case K_ENTER: return k->act == KA_CLICK ? OSK_SUBMIT : OSK_NONE;
     case K_DEL: return move ? backspace(o) : OSK_NONE;
     default:
-        if (k->code >= K_0 && k->code <= K_9 && k->act == KA_CLICK) {
+        /* a PC keyboard's digits come as text too (SDL_TEXTINPUT): typed here as well they would arrive twice */
+        if (k->code >= K_0 && k->code <= K_9 && k->act == KA_CLICK && k->src != KS_KEYBOARD) {
             char d[2] = { (char)('0' + (k->code - K_0)), 0 };
             return insert(o, d);
         }
@@ -258,6 +263,38 @@ int osk_text(Osk *o, const char *utf8)
         i += len;
     }
     return changed;
+}
+
+#ifdef SHRUG_DESKTOP
+const char *osk_test_clip;    /* drive scripts ("paste"): stands in for the clipboard, which they must not touch */
+#endif
+
+int osk_paste(Osk *o, const KeyEv *k)
+{
+#ifdef SHRUG_DESKTOP
+    if (k->code != K_CHAR || k->act != KA_DOWN || (k->ch != 'v' && k->ch != 'V')) return OSK_NONE;
+    SDL_Keymod mod = SDL_GetModState();
+    if (!(mod & KMOD_CTRL) || (mod & KMOD_ALT)) return OSK_NONE;   /* AltGr is Ctrl+Alt */
+    char *clip = osk_test_clip || !SDL_HasClipboardText() ? NULL : SDL_GetClipboardText();
+    char buf[OSK_TEXT_MAX];
+    snprintf(buf, sizeof buf, "%s", osk_test_clip ? osk_test_clip : clip ? clip : "");
+    if (clip) SDL_free(clip);
+    size_t n = strlen(buf);
+    while (n > 0 && (buf[n - 1] == '\r' || buf[n - 1] == '\n')) buf[--n] = 0;   /* a copied line's end */
+    for (char *p = buf; *p; p++)
+        if (*p == '\r' || *p == '\n' || *p == '\t') *p = ' ';
+    return osk_text(o, buf);
+#else
+    (void)o; (void)k;
+    return OSK_NONE;
+#endif
+}
+
+int osk_click_beside(const Osk *o, const KeyEv *k)
+{
+    float x, y;
+    if (k->code < K_UP || k->code > K_RIGHT || k->act != KA_DOWN || keys_from_pointer(&x, &y) != 2) return 0;
+    return y < SCREEN_H - osk_height(o) || x < (SCREEN_W - PANEL_W) / 2 || x >= (SCREEN_W + PANEL_W) / 2;
 }
 
 float osk_height(const Osk *o)
@@ -331,6 +368,7 @@ float osk_draw(Osk *o, float x, float y, int focused)
     float h = osk_height(o);
     gfx_tag("osk");
     gfx_rrect_corners(rectf(x, y, PANEL_W, h), 12, 12, 0, 0, T.c.surface);
+    focus_hit_rect(0, rectf(x, y, PANEL_W, h), 0);      /* nothing beneath the panel is clickable */
     for (int r = 0; r < l->rows; r++) {
         const ORow *row = &l->r[r];
         for (int i = 0; i < row->n; i++) {
@@ -338,6 +376,10 @@ float osk_draw(Osk *o, float x, float y, int focused)
             int u = unit_start(row, i);
             Rectf kr = rectf(x + KEY_X0 + u * PITCH_X, y + KEY_Y0 + r * PITCH_Y, KEY_W + (k->span - 1) * PITCH_X, KEY_H);
             int f = focused && r == o->row && i == o->col;
+            FocusId id = fid(o, 900 + r, i);
+            float gx = PITCH_X - KEY_W, gy = PITCH_Y - KEY_H;      /* the cell: no dead gaps between the keys */
+            focus_hit_rect(id, rectf(kr.x - gx / 2, kr.y - gy / 2, kr.w + gx, kr.h + gy), f);
+            f = focus_lit(id, f);
             if (f) {
                 gfx_push_scale(kr.x + kr.w / 2, kr.y + kr.h / 2, FOCUS_SCALE);
                 gfx_glow(rectf(kr.x, kr.y + dp(2), kr.w, kr.h), KEY_R, dp(8), 0x8C000000u);

@@ -8,6 +8,7 @@
 #include "tr.h"
 #include "clock.h"
 #include "locale_tables.h"
+#include "strings_ids.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -94,6 +95,14 @@ void fmt_clock(long ms, char *out, size_t n)
 
 void fmt_hhmm(int hour, int minute, char *out, size_t n) { snprintf(out, n, "%02d:%02d", hour, minute); }
 
+void fmt_time_of_day(int hour, int minute, const char *mode, char *out, size_t n)
+{
+    int h24 = mode && !strcmp(mode, "H:mm"), two = mode && !strcmp(mode, "HH:mm");
+    if (two) fmt_hhmm(hour, minute, out, n);
+    else if (h24 || (tr_lang() != LANG_EN && !(mode && !strcmp(mode, "h:mm a")))) snprintf(out, n, "%d:%02d", hour, minute);
+    else snprintf(out, n, "%d:%02d %s", hour % 12 ? hour % 12 : 12, minute, hour < 12 ? "AM" : "PM");
+}
+
 /* Duration.between(startedAt, now).seconds: floor of the difference. */
 static long long secs_between(int64_t a_ms, int64_t b_ms)
 {
@@ -108,21 +117,22 @@ static void hm(long long sec, char *out, size_t n)
     snprintf(out, n, "%02lld:%02lld", s / 3600, s / 60 % 60);
 }
 
-/* Widgets.durationShort(m): hm without leading zeros, ":" -> "0:", + " h" ("3:51 h", "0:21 h"); "" without a start
- * (started_ms <= 0 stands for Movie.startedAt == null). */
+/* Widgets.durationShort(m): hm without leading zeros, ":" -> "0:", with the hour unit of the UI language ("3:51 h",
+ * "3:51 ч"); "" without a start (started_ms <= 0 stands for Movie.startedAt == null). */
 void fmt_uptime_short(int64_t started_ms, int64_t now_ms, char *out, size_t n)
 {
     if (!n) return;
     if (started_ms <= 0) { out[0] = 0; return; }
-    char t[32];
+    char t[32], u[32];
     hm(secs_between(started_ms, now_ms), t, sizeof t);
     const char *p = t;
     while (*p == '0') p++;
-    snprintf(out, n, "%s%s h", *p == ':' ? "0" : "", p);
+    snprintf(u, sizeof u, "%s%s", *p == ':' ? "0" : "", p);
+    TRF(out, n, S_player_info_length, TA_S(u));
 }
 
 /* Widgets.duration(m) = TimeUtil.hm of the uptime: "01:44" (hero, home.md 3.5); "" without a start. The player's info
- * corner uses StreamInfoText.uptime ("3:56", no leading zero), see fmt_hmm below and docs/arch/cr_P01.md 1. */
+ * corner uses StreamInfoText.uptime ("3:56", no leading zero), see fmt_hmm below and docs/arch/archive/cr_P01.md 1. */
 void fmt_uptime_hm(int64_t started_ms, int64_t now_ms, char *out, size_t n)
 {
     if (!n) return;
@@ -131,7 +141,7 @@ void fmt_uptime_hm(int64_t started_ms, int64_t now_ms, char *out, size_t n)
 }
 
 /* StreamInfoText.uptime(seconds): "3:56" (player info corner: player_info_since, player_info_length). Not in fmt.h yet
- * (contract request docs/arch/cr_P01.md 1). */
+ * (contract request docs/arch/archive/cr_P01.md 1). */
 void fmt_hmm(long sec, char *out, size_t n);
 void fmt_hmm(long sec, char *out, size_t n)
 {
@@ -278,4 +288,20 @@ void fmt_ago(int64_t then_ms, int64_t now_ms, char *out, size_t n)
         return;
     }
     expand(loc->date_ymmmd, then_tm.tm_year + 1900, then_tm.tm_mon + 1, then_tm.tm_mday, loc, out, n);
+}
+
+void fmt_when(int64_t then_ms, int64_t now_ms, const char *clock_mode, char *out, size_t n)
+{
+    const GenLocale *loc = L();
+    struct tm tm;
+    char date[64], at[16];
+    const char *day = date;
+    long long d = local_day(then_ms, &tm), ahead = d - local_day(now_ms, NULL);
+    if (ahead == -1) day = loc->yesterday;             /* a late start over midnight */
+    else if (ahead == 0) day = loc->today;
+    else if (ahead == 1) day = loc->tomorrow;
+    else if (ahead > 1 && ahead < 7) day = loc->wd_short[(d % 7 + 10) % 7];    /* day 0 = 1970-01-01, a Thursday */
+    else fmt_date_medium(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, date, sizeof date);
+    fmt_time_of_day(tm.tm_hour, tm.tm_min, clock_mode, at, sizeof at);
+    TRF(out, n, S_webos_plan_when, TA_S(day), TA_S(at));
 }

@@ -189,6 +189,19 @@ static void lines(void)
     CHECK(!strcmp(t, "X subscribed!") && shift == -1);
     s = line(&n, 7, pl, 1);
     CHECK(strstr(s, "\"e\":[]") != NULL);
+    /* an announcement tells the page to name its author, a "/me" that it is one */
+    memset(&n, 0, sizeof n);
+    n.flags = CHAT_NOTICE;
+    n.announcement = CHAT_ANN_BLUE;
+    snprintf(n.name, sizeof n.name, "Mod");
+    snprintf(n.user, sizeof n.user, "mod");
+    snprintf(n.text, sizeof n.text, "hear ye");
+    s = line(&n, 8, NULL, 0);
+    CHECK(strstr(s, "\"n\":\"Mod\"") && strstr(s, "\"no\":true") && strstr(s, "\"l\":\"mod\",\"an\":true}"));
+    n.flags = CHAT_ACTION;
+    n.announcement = 0;
+    s = line(&n, 9, NULL, 0);
+    CHECK(strstr(s, "\"l\":\"mod\",\"me\":true}") != NULL);
     /* a plain message keeps its text as is */
     memset(&n, 0, sizeof n);
     snprintf(n.text, sizeof n.text, "plain");

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_device">Televizyon bu yayını oynatmıyor.</string>
+    <string name="webos_last_channel">Önceki kanal</string>
+    <string name="webos_last_none">Henüz önceki kanal yok</string>
+    <string name="webos_tour_key_last">0 ya da Yukarı, sonra Sol: az önce izlediğin kanala dön</string>
+    <string name="webos_tour_key_last_pad">Yukarı, sonra Sol: az önce izlediğin kanala dön</string>
+    <string name="webos_tour_key_last_pc">Tab: az önce izlediğin kanala dön</string>
+</resources>

@@ -25,4 +25,11 @@ void chat_panel_open_send(void);              /* send message overlay (needs use
 void chat_panel_reload_emotes(void);
 float chat_panel_delay_s(void);               /* stats overlay "Chat delay" (chat-v4), -1 none */
 
+/* v1 append: a message written elsewhere, to the live chat that is open, in the name of the
+ * signed-in account. ws > 0: on a paired phone (the caller has checked that), no = the page's number of the message;
+ * ws 0: in Home Assistant. Main thread. Each one is answered: the phone gets WS "chat_sent" {"n":no,"ok":bool
+ * [,"code","text"]}; for Home Assistant a message that was not sent is the event "chat_not_sent" {"code","reason"} and
+ * shows on the screen. */
+void chat_panel_send(const char *text, unsigned ws, int no);
+
 #endif

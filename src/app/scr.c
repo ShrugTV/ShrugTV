@@ -15,8 +15,11 @@
  * Keys go to the new page from frame 0. Never with the "Animations" switch off, under a covering overlay, or with a
  * video screen (SCR_VIDEO: player, multiview) visible before or after: those cut hard as before. A second change while
  * a fade runs keeps the old snapshot and the fade's clock.
+ * Dialogs, the context menu and other overlays with in = TRANS_SLIDE_UP come in with rise.h instead:
+ * the dim fades in, the overlay fades in and rises 12 px, over ANIM_FAST. Closing cuts.
  * Log: every stack change as "nav <op> <page>: <stack>" (info; "^" marks the topmost opaque
- * screen, "+video" a screen that punches the picture through); at debug in the area draw, what a frame draws whenever
+ * screen, "+video" a screen that punches the picture through); "first tick of <page>: <ms> ms" from FIRST_TICK_MS on
+ * and "tick of <page>" from SLOW_TICK_MS on; at debug in the area draw, what a frame draws whenever
  * that changes (first screen drawn, cover, warm pass, fade, video punched).
  */
 #include "scr.h"
@@ -27,6 +30,7 @@
 #include "jobs.h"
 #include "reg.h"
 #include "anim.h"
+#include "rise.h"
 #include "theme.h"
 #include "log.h"
 
@@ -37,7 +41,9 @@
 
 #define MAX_SCREENS 16
 #define COVER_WARM_MS 100
-#define COVER_WARM_US 6000                /* a warm pass bakes shapes and texts for this long, the next frame goes on */
+#define COVER_WARM_US 6000                /* a warm pass makes new things for this long, the next frame goes on (gfx.h) */
+#define FIRST_TICK_MS 10
+#define SLOW_TICK_MS 50
 #define FADE_MS 160                       /* page transition */
 #define FADE_HEAD_MS 16                   /* frame 0 of a fade already shows one frame of progress: the key answers at once */
 #define SNAP_KEY 0x5C2EE0F1ADE00610ull    /* the snapshot's cached layer */
@@ -97,10 +103,13 @@ static void draw_screen(int i)
 {
     Screen *s = stack[i];
     unsigned f = s->def->flags;
+    int rise = s->def->in == TRANS_SLIDE_UP;
+    if (rise) rise_begin(s->entered_at);
     /* Dim behind a dialog-like overlay [assumption: Android dialog dim 0.6 until P12 measures it] */
     if ((f & SCR_SCRIM) && i > 0) gfx_scrim(ARGB(0x99, 0x000000));
     if (f & SCR_VIDEO) gfx_punch(rectf(0, 0, SCREEN_W, SCREEN_H));
     if (s->def->draw) s->def->draw(s);
+    if (rise) rise_end();
 }
 
 /* A video screen among the visible ones of the bottom m screens */
@@ -127,7 +136,7 @@ static int covered(void)
 /* Before a stack change with transition t: freezes what is visible now */
 static void fade_arm(Transition t)
 {
-    if (t == TRANS_NONE || fade.on || !n || covered() || !anim_enabled() || video_visible()) return;
+    if (t == TRANS_NONE || t == TRANS_SLIDE_UP || fade.on || !n || covered() || !anim_enabled() || video_visible()) return;
     /* a page with its muted preview running (hero, channel backdrop) punches a hole the snapshot would keep
      * see-through: cut hard there too (review of) */
     for (int i = top_opaque(); i < n; i++) if (preview_shown(stack[i]->gen) > 0) return;
@@ -358,6 +367,22 @@ void nav_text(const char *utf8)
     if (s && s->def->text) s->def->text(s, utf8);
 }
 
+/* app.c's "stall screen ticks" does not say whose tick held the loop (50 to 124 ms before the
+ * first frame, the backdrop's gradient baked in the hero's first tick) */
+static int tick_one(int i, Uint32 now)
+{
+    static unsigned ticked[MAX_SCREENS];  /* gen of the instance that ticked last at each depth */
+    Screen *s = stack[i];
+    const char *name = s->def->name;      /* s may be gone after its tick */
+    int first = ticked[i] != s->gen;
+    ticked[i] = s->gen;
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    int redraw = s->def->tick(s, now);
+    unsigned ms = (unsigned)((SDL_GetPerformanceCounter() - t0) * 1000 / SDL_GetPerformanceFrequency());
+    if (ms >= (first ? FIRST_TICK_MS : SLOW_TICK_MS)) LOGAI(LA_NAV, "%stick of %s: %u ms", first ? "first " : "", name, ms);
+    return redraw;
+}
+
 int nav_tick(Uint32 now)
 {
     ASSERT_MAIN();
@@ -367,7 +392,7 @@ int nav_tick(Uint32 now)
     for (int i = 0; i < n; i++) {
         Screen *s = stack[i];
         if (!s->def->tick || (i < o && !(s->def->flags & SCR_TICK_BELOW))) continue;
-        if (s->def->tick(s, now)) redraw = 1;
+        if (tick_one(i, now)) redraw = 1;
         if (version != v) return 1;   /* the stack changed under us: draw, the next pass ticks the rest */
     }
     return redraw;
@@ -445,6 +470,7 @@ void nav_draw(void)
     ASSERT_MAIN();
     int from = draw_from(top_opaque());
     if (LOG_ON(LA_DRAW, LOG_DEBUG)) log_frame(from);
+    if (fade.on && !fade.t0) gfx_defer_spent((int)fade.capture_us);      /* the snapshot was part of this frame */
     if (warm_below) gfx_defer_begin(COVER_WARM_US);
     for (int i = from; i < n; i++) {
         if (warm_below && i == warm_below) {

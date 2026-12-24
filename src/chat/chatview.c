@@ -4,9 +4,12 @@
  *
  * Left to right: timestamp (live HH:mm, recordings HH:MM:SS) / reply line "↪ @name: body" on its own line / badges
  * (Helix pictures, else the built-in ones in Android's fixed order) / name bold in the user colour / cheer " ◆N" /
- * ": " (" " for a /me of the history) / body white with emotes and highlight-word backgrounds / "  ×N". Notices: the
- * whole text #D6CCFF with the chatter's name bold, purple bar + fill. Client lines: grey italic. Deleted lines by
- * pref_chat_deleted_style. Row backgrounds (rounded fill + bar), alternate rows, row alpha (history 0.7, struck 0.65).
+ * ": " (" " for a /me) / body white (a /me in the user colour) with emotes and highlight-word backgrounds / "  ×N".
+ * Notices: Twitch's text #D6CCFF with the chatter's name bold, purple bar + fill, the user's message below it like any
+ * other; a chatter's first message has a head line and a bar of its own, one from another channel of a shared chat that
+ * channel's picture first; a GIF of Giphy a line of its own; an announcement: "Announcement from <name>" in the colour its author picked, the message below
+ *. Client lines: grey italic. Deleted lines by pref_chat_deleted_style. Row backgrounds (rounded
+ * fill + bar), alternate rows, row alpha (history 0.7, struck 0.65).
  *
  * A row is laid out once (chatlayout.c) and cached by line id until the line, the size settings or the emote maps
  * change; drawing a cached row costs one texture copy per run of text in one style on one line, plus the pictures.
@@ -44,8 +47,9 @@ typedef struct ChatRow ChatRow;
 /* The laid-out row of a line (cached; valid until the next cv_row call that evicts it, at least this frame) */
 ChatRow *cv_row(const ChatLine *l, const ChatViewCtx *c);
 float cv_row_height(const ChatRow *r);
-/* Draws the row with its top-left at (x, y); alpha multiplies the row's own alpha */
-void cv_row_draw(const ChatRow *r, const ChatViewCtx *c, float x, float y, float alpha);
+/* Draws the row with its top-left at (x, y); alpha multiplies the row's own alpha. look: CV_ROW_* */
+enum { CV_ROW_PLAIN, CV_ROW_HOVER, CV_ROW_SELECTED /* white ground, all text dark */ };
+void cv_row_draw(const ChatRow *r, const ChatViewCtx *c, float x, float y, float alpha, int look);
 /* Drops every cached row (chat restart, size change) */
 void cv_clear(void);
 /* Rows whose emote width was unknown until a picture arrived are laid out again (img_version moved) */
@@ -61,6 +65,7 @@ float cv_measure_drift(void);
 
 #include "app.h"
 #include "chatcolor.h"
+#include "chatsource.h"
 #include "clock.h"
 #include "emotes.h"
 #include "fmt.h"
@@ -75,6 +80,9 @@ float cv_measure_drift(void);
 
 #define CHATLAYOUT_DECLS_ONLY
 #include "chatlayout.c"
+#define CHATBIDI_DECLS_ONLY
+#include "chatbidi.c"
+#include "bidi.h"
 /* animated emotes, 7TV paints and badges (P36) */
 #define EMOTE_ANIM_DECLS_ONLY
 #include "emote_anim.c"
@@ -105,6 +113,10 @@ float cv_measure_drift(void);
 #define C_ACCENT 0xFF9F7AEAu
 #define C_REPEAT 0xFFBF94FFu
 #define C_GREY 0xFF8A8A94u
+#define C_FIRST 0xFF35C9B4u
+#define GIF_LINES 5.0f          /* height of a GIF in text sizes */
+/* announcements, by CHAT_ANN_* (PRIMARY, the channel's own colour, is not known here) */
+static const Argb C_ANNOUNCE[] = { C_ACCENT, C_ACCENT, 0xFF4FB3FFu, 0xFF00DB84u, 0xFFFFB31Au, C_ACCENT };
 
 typedef struct {
     float px;
@@ -115,7 +127,8 @@ typedef struct {
 } RowStyle;
 
 typedef struct {
-    char url[200];          /* "" = icon */
+    char url[360];          /* "" = icon; ChatMsg.gif_url is the longest */
+    unsigned char circle, gif;
     int icon;               /* IconId when url is "" */
     int rq_w, rq_h;         /* decode size, 0 = natural */
     float w, h;             /* drawn size */
@@ -125,6 +138,7 @@ struct ChatRow {
     long long id;           /* line id, -1 = free slot */
     unsigned stamp;         /* what the layout was made from (see row_stamp) */
     int pending;            /* an emote width is still unknown (picture not there) */
+    int gif_wait;           /* its GIF is on the way */
     float h;                /* row height including the paddings */
     float alpha;
     float pad_v;
@@ -143,6 +157,8 @@ struct ChatRow {
     int npieces;
     ClLine lines[MAX_LINES];
     int nlines;
+    short iso[2][2];        /* atoms that take their own reading direction: the message, the quoted one */
+    int niso;
 };
 
 static ChatRow *cache[CACHE];
@@ -256,6 +272,14 @@ static void add_text(ChatRow *r, int style, const char *s, int len)
     }
 }
 
+/* Atoms from `from` to the last one are what a user wrote (chatbidi.c) */
+static void user_text(ChatRow *r, int from)
+{
+    if (r->niso == COUNT_OF(r->iso)) return;
+    r->iso[r->niso][0] = (short)from;
+    r->iso[r->niso++][1] = (short)r->natoms;
+}
+
 static void add_cstr(ChatRow *r, int style, const char *s) { add_text(r, style, s, (int)strlen(s)); }
 
 static int add_image(ChatRow *r, const char *url, int icon, int rq_w, int rq_h, float w, float h)
@@ -265,6 +289,7 @@ static int add_image(ChatRow *r, const char *url, int icon, int rq_w, int rq_h, 
     if (!a) return -1;
     RowImage *im = &r->images[r->nimages];
     snprintf(im->url, sizeof im->url, "%s", url ? url : "");
+    im->circle = im->gif = 0;
     im->icon = icon;
     im->rq_w = rq_w;
     im->rq_h = rq_h;
@@ -303,6 +328,15 @@ static void add_badge_image(ChatRow *r, const ChatViewCtx *c, int body, const ch
     add_text(r, body, " ", 1);
 }
 
+/* where a message of a shared chat was written: that channel's profile picture, a person until it is known */
+static void add_source(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int body)
+{
+    const char *url = csrc_avatar(m->source_room);
+    int n = r->nimages;
+    add_badge_image(r, c, body, url, url ? IC_NONE : IC_ic_baseline_person_24px);
+    if (url && r->nimages > n) r->images[n].circle = 1;
+}
+
 static void add_badges(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int body)
 {
     char url[200];
@@ -337,16 +371,63 @@ static void add_badges(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int b
     if (f & CHAT_BROADCASTER) add_badge_image(r, c, body, NULL, IC_broadcaster);
 }
 
-/* The body with emote pictures and highlight-word backgrounds */
-static void add_body(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int body_style, int hl_style)
+/* The GIF on a line of its own, GIF_LINES high, less when it is wide */
+static void add_gif(ChatRow *r, const ChatViewCtx *c, const char *url)
 {
+    float h = roundf(c->text_px * GIF_LINES), aspect = 4.0f / 3.0f, most = c->row_w - ROW_PAD_L - ROW_PAD_R;
+    int natural;
+    ea_bind_gif(url, !c->cfg->still && c->cfg->animated, (int)h);
+    int known = ea_aspect(url, &aspect);
+    if (known < 0) aspect = picture_width(r, c, url, 0, 0, 100, &natural) / 100;     /* a still picture */
+    else if (!known) r->gif_wait = 1;
+    if (h * aspect > most) h = most / aspect;
+    new_atom(r, CL_BREAK);
+    int n = r->nimages;
+    add_image(r, url, IC_NONE, 0, 0, h * aspect, h);
+    if (r->nimages > n) r->images[n].gif = 1;
+}
+
+/* Takes the emotes out of the GIF's text and puts a place for the GIF among the others: its index, -1 = none */
+static int gif_place(const ChatMsg *m, EmotePlace *ep, int *ne, int max)
+{
+    int from = m->gif_start, to = m->gif_start + m->gif_len, k = 0, at;
+    int move[64];
+    for (int i = 0; i < *ne; i++) {
+        move[i] = -1;
+        if (ep[i].start < to && ep[i].start + ep[i].len > from) continue;
+        if (ep[i].base >= 0 && move[ep[i].base] < 0) continue;
+        move[i] = k;
+        ep[k] = ep[i];
+        if (ep[k].base >= 0) ep[k].base = move[ep[k].base];
+        k++;
+    }
+    if (k == max) k--;
+    for (at = 0; at < k && ep[at].start < from; at++) {}
+    for (int i = k; i > at; i--) {
+        ep[i] = ep[i - 1];
+        if (ep[i].base >= at) ep[i].base++;
+    }
+    memset(&ep[at], 0, sizeof ep[at]);
+    ep[at].start = from;
+    ep[at].len = m->gif_len;
+    ep[at].base = -1;
+    *ne = k + 1;
+    return at;
+}
+
+/* The body in the colour col with emote pictures and highlight-word backgrounds */
+static void add_body(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, Argb col)
+{
+    int body_style = add_style(r, c->text_px, FW_REGULAR, 0, col, 0);
+    int hl_style = add_style(r, c->text_px, FW_REGULAR, 0, col, (Argb)((c->cfg->hl_color & 0xFFFFFFu) | 0x66000000u));
     const char *t = m->text;
     int len = (int)strlen(t);
     EmotePlace ep[64];
     int ne = emotes_place(m, c->cfg->providers, c->cfg->zero_width, ep, 64);
+    int gif = m->gif_url[0] && c->cfg->gifs ? gif_place(m, ep, &ne, 64) : -1;
     int hr[32][2];
     int nh = c->filter ? chathl_word_ranges(c->filter, t, hr, 32) : 0;
-    int base_atom[64];
+    int base_atom[64], from = r->natoms;
     int p = 0, h = 0;
     for (int e = 0; e <= ne; e++) {
         int end = e < ne ? ep[e].start : len;
@@ -376,6 +457,14 @@ static void add_body(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int bod
             }
         }
         if (e == ne) break;
+        if (e == gif) {
+            add_gif(r, c, m->gif_url);
+            base_atom[e] = -1;
+            p = ep[e].start + ep[e].len;
+            while (p < len && t[p] == ' ') p++;
+            if (p < len) new_atom(r, CL_BREAK);
+            continue;
+        }
         const Emote *em = &ep[e].e;
         char url[200];
         int pw = em->w, ph = em->h;
@@ -395,6 +484,71 @@ static void add_body(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int bod
             r->atoms[idx].over = base_atom[ep[e].base];
         p = ep[e].start + ep[e].len;
     }
+    user_text(r, from);
+}
+
+/* Badges, the name in the user's colour, cheered bits and the text with its pictures */
+static void add_message(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int body)
+{
+    const ChatCfg *cfg = c->cfg;
+    float px = c->text_px;
+    int live = !c->vod && !(m->flags & CHAT_HISTORY);
+    if (live) sw_seen(m->user_id);       /* loads the chatter's personal 7TV set (P36) */
+    if (m->flags & CHAT_FOREIGN) add_source(r, c, m, body);
+    if (cfg->show_badges) {
+        add_badges(r, c, m, body);
+        /* the chatter's 7TV badge after Twitch's; history lines have none (chat-v2) */
+        char b7[200];
+        if (cfg->badges_7tv && live && sw_badge_url(m->user_id, b7, sizeof b7))
+            add_badge_image(r, c, body, b7, IC_NONE);
+    }
+    unsigned uc = chat_name_color(c->name_mode, m->color_tag, m->name, c->surface, c->accent);
+    Argb ucol = ARGB(0xFF, uc);
+    int action = (m->flags & CHAT_ACTION) != 0;
+    int ns = add_style(r, px, FW_BOLD, 0, ucol, 0);
+    if (cfg->paints_7tv && !c->vod && r->nstyles < MAX_STYLES && sw_paint(m->user_id, &r->paint)) {
+        r->styles[r->nstyles] = r->styles[ns];      /* an own style: the name alone is painted */
+        r->styles[r->nstyles].paint = 1;
+        ns = r->nstyles++;
+    }
+    add_cstr(r, ns, m->name[0] ? m->name : "?");
+    if (m->bits > 0) {
+        char cheer[32];
+        snprintf(cheer, sizeof cheer, " \xE2\x97\x86%d", m->bits);
+        add_cstr(r, add_style(r, px, FW_BOLD, 0, C_ACCENT, 0), cheer);
+    }
+    int sep = add_style(r, px, FW_REGULAR, 0, ucol, 0);
+    add_cstr(r, sep, action ? " " : ": ");
+    add_body(r, c, m, action ? ucol : C_WHITE);
+}
+
+/* What Twitch says about it, then the user's message (an announcement's head line names the author already) */
+static void add_notice(ChatRow *r, const ChatViewCtx *c, const ChatMsg *m, int body)
+{
+    float px = c->text_px;
+    int own = m->announcement && !m->system[0];
+    Argb col = C_ANNOUNCE[m->announcement], text = col == C_ACCENT ? C_NOTICE : col;
+    char buf[400];
+    if (m->sys == CHAT_SYS_HISTORY_END) snprintf(buf, sizeof buf, "%s", tr(S_player_chat_history_end));
+    else if (own) TRF(buf, sizeof buf, S_webos_chat_announcement, TA_S(m->name));
+    else snprintf(buf, sizeof buf, "%s", m->system);
+    int st = add_style(r, px, FW_REGULAR, 0, text, 0);
+    const char *at = m->name[0] && m->sys != CHAT_SYS_HISTORY_END ? strstr(buf, m->name) : NULL;
+    if (at) {
+        int a = (int)(at - buf), k = (int)strlen(m->name);
+        add_text(r, st, buf, a);
+        add_text(r, add_style(r, px, FW_BOLD, 0, text, 0), buf + a, k);
+        add_cstr(r, st, buf + a + k);
+    } else {
+        add_cstr(r, st, buf);
+    }
+    if (chatline_has_text(m)) {
+        if (buf[0]) new_atom(r, CL_BREAK);
+        if (own) add_body(r, c, m, C_WHITE);
+        else add_message(r, c, m, body);
+    }
+    r->bg.bar = col;
+    r->bg.fill = (col & 0xFFFFFFu) | 0x26000000u;
 }
 
 static void stamp_text(const ChatLine *l, const ChatViewCtx *c, char *out, size_t n)
@@ -419,8 +573,8 @@ static void build(ChatRow *r, const ChatLine *l, const ChatViewCtx *c)
     int system = (m->flags & CHAT_SYSTEM) && !notice;
     r->tlen = 0;
     r->text[0] = 0;
-    r->nstyles = r->natoms = r->nimages = 0;
-    r->pending = 0;
+    r->nstyles = r->natoms = r->nimages = r->niso = 0;
+    r->pending = r->gif_wait = 0;
     r->alternate = 0;
     r->paint.n = 0;
     memset(&r->bg, 0, sizeof r->bg);
@@ -441,76 +595,42 @@ static void build(ChatRow *r, const ChatLine *l, const ChatViewCtx *c)
         snprintf(buf, sizeof buf, "%s: %s", m->name, tr(S_player_chat_message_removed));
         add_cstr(r, st, buf);
     } else if (notice) {
-        char buf[1400];
-        if (m->sys == CHAT_SYS_HISTORY_END) snprintf(buf, sizeof buf, "%s", tr(S_player_chat_history_end));
-        else if (!chatline_notice_text(m, buf, sizeof buf)) buf[0] = 0;
-        int st = add_style(r, px, FW_REGULAR, 0, C_NOTICE, 0);
-        int bold = add_style(r, px, FW_BOLD, 0, C_NOTICE, 0);
-        const char *at = m->name[0] && m->sys != CHAT_SYS_HISTORY_END ? strstr(buf, m->name) : NULL;
-        if (at) {
-            int a = (int)(at - buf), k = (int)strlen(m->name);
-            add_text(r, st, buf, a);
-            add_text(r, bold, buf + a, k);
-            add_cstr(r, st, buf + a + k);
-        } else {
-            add_cstr(r, st, buf);
-        }
-        r->bg.bar = 0xFF9F7AEA;
-        r->bg.fill = 0x269F7AEA;
+        add_notice(r, c, m, body);
     } else if (system) {
         char buf[1200];
         switch (m->sys) {
         case CHAT_SYS_CONNECTED: snprintf(buf, sizeof buf, "%s", tr(S_player_chat_connected)); break;
         case CHAT_SYS_RECONNECTING: snprintf(buf, sizeof buf, "%s", tr(S_player_chat_reconnecting)); break;
-        case CV_SYS_SIGN_IN: snprintf(buf, sizeof buf, "%s", tr(S_player_chat_sign_in)); break;
+        case CHAT_SYS_UNENCRYPTED: snprintf(buf, sizeof buf, "%s", tr(S_webos_chat_unencrypted)); break;
+        case CV_SYS_SIGN_IN: snprintf(buf, sizeof buf, "%s", tr(S_webos_chat_field_signed_out)); break;
         case CV_SYS_SEND_FAILED: TRF(buf, sizeof buf, S_player_chat_send_failed, TA_S(m->text)); break;
         default: snprintf(buf, sizeof buf, "%s", m->text); break;
         }
         add_cstr(r, add_style(r, px, FW_REGULAR, 1, C_MUTED, 0), buf);
     } else {
+        int first = (m->flags & CHAT_FIRST) && cfg->first_message;
+        if (first) {
+            add_cstr(r, add_style(r, px * 0.85f, FW_BOLD, 0, C_FIRST, 0), tr(S_webos_chat_first));
+            new_atom(r, CL_BREAK);
+        }
         /* reply line */
         char rb[400];
         if (chatline_reply_body(m, cfg->reply_chars, rb, sizeof rb)) {
-            char line[520];
-            snprintf(line, sizeof line, "\xE2\x86\xAA @%s: %s", m->reply_name, rb);
-            add_cstr(r, add_style(r, px * 0.85f, FW_REGULAR, 0, C_MUTED, 0), line);
+            char head[120];
+            snprintf(head, sizeof head, "\xE2\x86\xAA @%s: ", m->reply_name);
+            int st = add_style(r, px * 0.85f, FW_REGULAR, 0, C_MUTED, 0);
+            add_cstr(r, st, head);
+            int from = r->natoms;
+            add_cstr(r, st, rb);
+            user_text(r, from);
             new_atom(r, CL_BREAK);
         }
-        int live = !c->vod && !(m->flags & CHAT_HISTORY);
-        if (live) sw_seen(m->user_id);       /* loads the chatter's personal 7TV set (P36) */
-        if (cfg->show_badges) {
-            add_badges(r, c, m, body);
-            /* the chatter's 7TV badge after Twitch's; history lines have none (chat-v2) */
-            char b7[200];
-            if (cfg->badges_7tv && live && sw_badge_url(m->user_id, b7, sizeof b7))
-                add_badge_image(r, c, body, b7, IC_NONE);
-        }
-        unsigned uc = chat_name_color(c->name_mode, m->color_tag, m->name, c->surface, c->accent);
-        Argb ucol = ARGB(0xFF, uc);
-        int action = (m->flags & CHAT_ACTION) != 0;
-        int ns = add_style(r, px, FW_BOLD, 0, ucol, 0);
-        if (cfg->paints_7tv && !c->vod && r->nstyles < MAX_STYLES && sw_paint(m->user_id, &r->paint)) {
-            r->styles[r->nstyles] = r->styles[ns];      /* an own style: the name alone is painted */
-            r->styles[r->nstyles].paint = 1;
-            ns = r->nstyles++;
-        }
-        add_cstr(r, ns, m->name[0] ? m->name : "?");
-        if (m->bits > 0) {
-            char cheer[32];
-            snprintf(cheer, sizeof cheer, " \xE2\x97\x86%d", m->bits);
-            add_cstr(r, add_style(r, px, FW_BOLD, 0, C_ACCENT, 0), cheer);
-        }
-        int sep = add_style(r, px, FW_REGULAR, 0, ucol, 0);
-        add_cstr(r, sep, action ? " " : ": ");
-        Argb text_col = C_WHITE;
-        if (action) {
-            unsigned raw;
-            text_col = chat_parse_color(m->color_tag, &raw) ? ARGB(0xFF, raw) : C_WHITE;
-        }
-        int bs = add_style(r, px, FW_REGULAR, 0, text_col, 0);
-        int hs = add_style(r, px, FW_REGULAR, 0, text_col, (Argb)((cfg->hl_color & 0xFFFFFFu) | 0x66000000u));
-        add_body(r, c, m, bs, hs);
+        add_message(r, c, m, body);
         r->bg = chat_row_style(c->filter, m, c->my_login, c->my_display, c->profile_loaded);
+        if (first && !r->bg.bar) {              /* a highlight the user set up wins */
+            r->bg.bar = C_FIRST;
+            r->bg.fill = (C_FIRST & 0xFFFFFFu) | 0x26000000u;
+        }
     }
 
     if (deleted) {
@@ -559,6 +679,8 @@ static void build(ChatRow *r, const ChatLine *l, const ChatViewCtx *c)
     float tw = c->row_w - ROW_PAD_L - ROW_PAD_R;
     float th = cl_layout(r->atoms, r->natoms, r->text, tw, &cm, r->pieces, MAX_PIECES, &r->npieces, r->lines,
                          MAX_LINES, &r->nlines);
+    if (bidi_text_rtl(r->text, r->tlen))
+        r->npieces = cl_bidi(r->atoms, r->natoms, r->text, r->iso, r->niso, &cm, r->pieces, r->npieces, MAX_PIECES);
     r->h = th + 2 * r->pad_v;
 }
 
@@ -568,6 +690,8 @@ static unsigned row_stamp(const ChatLine *l, const ChatViewCtx *c)
     h ^= (unsigned)l->deleted * 0x9E3779B9u;
     h ^= (unsigned)l->repeat * 0x85EBCA6Bu;
     h ^= emotes_changes() * 0xC2B2AE35u;
+    if (l->msg.flags & CHAT_FOREIGN) h ^= csrc_changes() * 0x165667B1u;
+    h ^= text_gen() * 0x27D4EB2Fu;          /* a fallback font arrived: the widths were measured without it */
     return h;
 }
 
@@ -622,16 +746,19 @@ float cv_measure_drift(void)
 
 void cv_images_changed(void)
 {
-    unsigned v = img_version();
-    if (v == img_seen) return;
+    static unsigned gif_seen;
+    unsigned v = img_version(), g = ea_changes();
+    if (v == img_seen && g == gif_seen) return;
+    int gifs = g != gif_seen;
     img_seen = v;
+    gif_seen = g;
     for (int i = 0; i < CACHE; i++)
-        if (cache[i] && cache[i]->pending) cache[i]->stamp ^= 1;   /* laid out again on the next cv_row */
+        if (cache[i] && (cache[i]->pending || (gifs && cache[i]->gif_wait))) cache[i]->stamp ^= 1;   /* laid out again on the next cv_row */
 }
 
 /* ---- drawing ---- */
 
-static void draw_run(const ChatRow *r, const ChatViewCtx *c, int style, int off, int len, float x, float y)
+static void draw_run(const ChatRow *r, const ChatViewCtx *c, int style, int dir, int off, int len, float x, float y, int look)
 {
     if (len <= 0) return;
     char buf[1400];
@@ -640,6 +767,13 @@ static void draw_run(const ChatRow *r, const ChatViewCtx *c, int style, int off,
     buf[len] = 0;
     const RowStyle *s = &r->styles[style];
     TextStyle ts = row_text_style(s);
+    ts.dir = (unsigned char)dir;
+    if (look == CV_ROW_SELECTED) {
+        Argb ink = TV.c.background | 0xFF000000u;
+        text_draw(buf, &ts, NULL, x, y, ink);
+        if (s->weight >= FW_BOLD) text_draw(buf, &ts, NULL, x + 1, y, ink);
+        return;
+    }
     if (c->shadow) {
         /* setShadowLayer(4, 0, 1, black): a soft dark copy one px lower */
         static const float d[4][2] = { { -1, 1 }, { 1, 1 }, { 0, 0 }, { 0, 2 } };
@@ -654,19 +788,22 @@ static void draw_run(const ChatRow *r, const ChatViewCtx *c, int style, int off,
     if (s->weight >= FW_BOLD) text_draw(buf, &ts, NULL, x + 1, y, s->color);
 }
 
-void cv_row_draw(const ChatRow *r, const ChatViewCtx *c, float x, float y, float alpha)
+void cv_row_draw(const ChatRow *r, const ChatViewCtx *c, float x, float y, float alpha, int look)
 {
     if (!r) return;
-    float a = r->alpha * alpha;
+    float a = (look == CV_ROW_SELECTED ? 1.0f : r->alpha) * alpha;
     if (a <= 0.004f) return;
     gfx_push_alpha(a);
-    if (r->bg.bar) {
+    if (look == CV_ROW_SELECTED) {
+        gfx_rrect(rectf(x, y, c->row_w, r->h), 10, TV.c.ink | 0xFF000000u);
+    } else if (r->bg.bar) {
         Rectf b = rectf(x, y + 2, c->row_w, r->h - 4);
         gfx_rrect(b, 10, (Argb)r->bg.fill);
         gfx_rrect(rectf(x, y + 2, 6, r->h - 4), 3, (Argb)r->bg.bar);
     } else if (r->alternate) {
         gfx_fill(rectf(x, y, c->row_w, r->h), 0x14FFFFFFu);
     }
+    if (look == CV_ROW_HOVER) gfx_rrect(rectf(x, y, c->row_w, r->h), 10, 0x1FFFFFFFu);
     float tx = x + ROW_PAD_L, ty = y + r->pad_v;
     /* text: highlight backgrounds, then runs of one style per line */
     int i = 0;
@@ -686,6 +823,8 @@ void cv_row_draw(const ChatRow *r, const ChatViewCtx *c, float x, float y, float
                 rq.h = im->rq_h;
                 rq.group = c->group;
                 rq.visible = 1;
+                rq.circle = im->circle;
+                if (im->gif) gfx_rrect(dst, 8, 0x1FFFFFFFu);       /* its place until it is there */
                 if (!ea_draw(im->url, dst)) img_draw(im->url, &rq, dst, 0, 1.0f);
             } else if (im->icon != IC_NONE) {
                 icon_draw((IconId)im->icon, dst.x, dst.y, im->h, 0xFFFFFFFFu);
@@ -697,10 +836,11 @@ void cv_row_draw(const ChatRow *r, const ChatViewCtx *c, float x, float y, float
         int j = i + 1;
         int end = p->off + p->len;
         float w = p->w;
-        while (j < r->npieces) {
+        while (!p->dir && j < r->npieces) {
             const ClPiece *q = &r->pieces[j];
             const ClAtom *qa = &r->atoms[q->atom];
-            if (qa->kind == CL_IMAGE || q->line != p->line || qa->style != at->style || q->off != end) break;
+            if (qa->kind == CL_IMAGE || q->line != p->line || qa->style != at->style || q->off != end ||
+                q->dir) break;
             end = q->off + q->len;
             w = q->x + q->w - p->x;
             j++;
@@ -716,15 +856,14 @@ void cv_row_draw(const ChatRow *r, const ChatViewCtx *c, float x, float y, float
             baseline_off = tm.baseline;
         }
         float yy = ty + ln->baseline - baseline_off;
-        if (s->bg && len > 0) {
-            float ink_w = w;
+        if (s->bg && len > 0 && look != CV_ROW_SELECTED) {
             /* the background ends at the last glyph */
-            ink_w = len == end - p->off ? w : measure_cb((void *)r, at->style, r->text + p->off, len);
+            float ink_w = len == end - p->off ? w : measure_cb((void *)r, at->style, r->text + p->off, len);
             TextStyle ls = row_text_style(s);
             float lh = text_line_height(&ls);
             gfx_fill(rectf(tx + p->x, ty + ln->baseline - baseline_off, ink_w, lh), s->bg);
         }
-        draw_run(r, c, at->style, p->off, len, tx + p->x, yy);
+        draw_run(r, c, at->style, p->dir, p->off, len, tx + p->x, yy, look);
         i = j;
     }
     gfx_pop_alpha();

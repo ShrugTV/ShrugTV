@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">Não foi possível salvar: armazenamento cheio ou bloqueado. O ShrugTV continua tentando.</string>
+    <string name="webos_backup_title">Salvar e restaurar dados</string>
+    <string name="webos_backup_summary">Como arquivo no celular: conecte-o e abra “Configurações” nele. O arquivo contém configurações, favoritos, histórico, estatísticas e temas próprios, não o login.</string>
+    <string name="webos_privacy_h_copy">Segunda cópia</string>
+    <string name="webos_privacy_copy">O app guarda uma segunda cópia desses dados (com o login) e a usa quando um arquivo falta ou está danificado: no Windows, na pasta %LOCALAPPDATA%\\ShrugTV\\backup (versão portátil: data\\copy); no Android TV, no armazenamento próprio do app, que outros apps não conseguem ler. O desinstalador do Windows a exclui junto com seus dados; o Android, junto com o app.</string>
+    <string name="webos_privacy_h_file">Arquivo com seus dados</string>
+    <string name="webos_privacy_file">“Salvar dados” na página do celular grava configurações, favoritos, progresso, histórico, estatísticas e temas próprios em um arquivo no celular ou computador em que você toca. O login não está nele. O ShrugTV não envia o arquivo a lugar nenhum.</string>
+    <string name="webos_live_history_auto">Lembrar os canais assistidos</string>
+    <string name="webos_live_history_auto_summary">Depois de um minuto assistindo, uma transmissão ao vivo fica em primeiro aqui e no seletor de canais. Remova uma no menu do cartão, todas com “Limpar histórico”.</string>
+    <string name="webos_past_broadcasts_week">Somente os últimos sete dias</string>
+    <string name="webos_vods_seen_summary">Assistidas até 90 % ou mais, ou pelo menos metade ao vivo; na página do canal e nas linhas da tela inicial</string>
+</resources>

@@ -18,7 +18,8 @@ Plurals: the language's own <plurals> when it has one (quantity missing there ->
 
 Decoding follows aapt2 (ResourceUtils StringBuilder): unquoted whitespace runs collapse to one space and are trimmed at
 both ends, "..." keeps whitespace verbatim and the quotes go, \n \t \uXXXX \' \" \\ \@ \? \# decode (any other
-escaped character stands for itself), XML entities are the parser's.
+escaped character stands for itself; an escaped letter is an error here, it is a path written with one backslash), XML
+entities are the parser's.
 
 Outputs (file names and tables of gen_bootstrap.py, appended to):
   strings_ids.h     enum { S_<name>... S__N }, enum { A_<name>... A__N }, enum { P_<name>... P__N }
@@ -382,6 +383,8 @@ def decode(raw, where):
                 out.append((chr(int(h, 16)), False))
                 i += 6
                 continue
+            if n.isascii() and n.isalpha() and n not in 'nt':
+                raise GenError('%s: \\%s: write a backslash as \\\\' % (where, n))
             out.append(({'n': '\n', 't': '\t'}.get(n, n), False))
             i += 2
             continue

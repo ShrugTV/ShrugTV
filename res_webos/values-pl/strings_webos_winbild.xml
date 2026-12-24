@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Windows only (English and notes in values/). Translated by Claude, review. -->
+<resources>
+    <string name="webos_media_prev_channel">Poprzedni kanał</string>
+    <string name="webos_media_next_channel">Następny kanał</string>
+    <string name="webos_media_prev_chapter">Poprzedni rozdział</string>
+    <string name="webos_media_next_chapter">Następny rozdział</string>
+</resources>

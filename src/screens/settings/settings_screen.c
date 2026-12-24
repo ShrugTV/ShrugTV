@@ -1,21 +1,23 @@
 /*
  * The settings screen (P29; settings.md 1-6; Android ui/tv/settings/SettingsScreen.kt, SettingsActivity.kt).
  *
- * Left the rail: "Settings", the Account row, the groups (the visible top-level pages of settings_model.h) and the
- * info pages About / Changes / Privacy / Licences. Right the open page: a breadcrumb, the list panel with every row
- * type of settings.md 3 and, on the four preview pages (Home, Appearance, Player, Chat), the live preview pinned
- * beside the list; while the focus is in such a list the rail shrinks to icons over 300 ms (FastOutSlowIn) and the
- * list + preview block slides left with it.
+ * Left the rail: "Settings", the search (settings_search.c), the Account row and the groups (the
+ * visible top-level pages of settings_model.h). Right the open page: a breadcrumb, the list panel with every row type of
+ * settings.md 3 and, on the pages with a preview entry (Home, Playback, Controls, Chat, Appearance), the live preview
+ * pinned beside the list; while the focus is in such a list the rail shrinks to icons over 300 ms (FastOutSlowIn) and
+ * the list + preview block slides left with it. The info pages (About, Changes, Privacy, Licences, Imprint) are pages
+ * below the group "App" (SN_LINK rows): ip_draw fills the right side instead of the list.
  *
  * Behaviour copied from the Android app (its current effective behaviour, also where it looks odd):
- *  - focus moving in the rail selects the group (the right side follows the D-pad); Account never selects;
- *  - Right in the rail scrolls the selected page to the top and aims at its first row (also from Account);
+ *  - focus moving in the rail selects the group (the right side follows the D-pad); Search and Account never select;
+ *  - Right in the rail scrolls the selected page to the top and aims at its first row (also from Search and Account);
  *  - a sub-page opens on OK, Back returns to the row that opened it; Back on the top level closes the settings;
  *  - each page keeps its scroll position while the screen lives; the focused row's top goes to 30 % of the panel;
- *  - settings.md 6.1 point 5 / settings-v2: the open page shows the structure captured when its group was selected
- *    (values, greying, markers and "Place n" stay live; rows that appear or vanish and the "Rows" re-sort show after
- *    the group is selected again), and `selected` is an index into the rail, so a group inserted before it moves the
- *    highlight. Re-resolving by id would fix both; that is a visible change and stays a proposal (docs/arch/P29.md).
+ * Unlike the Android app:
+ *  - rows that appear, vanish or move show at once (recapture: "Show advanced settings", developer mode, a moved home
+ *    row, a change from the phone); the rail keeps its page by its node, a page that is gone closes;
+ *  - "Rows" is one list: one row per home screen row, OK switches it, Left/Right move it. The browser keeps Android's
+ *    groups with a switch and "Move up" (the tree is the same, add_list folds a group into one row).
  * Dialogs are P12's (dialog.h); the colour dialog and the skin tiles are settings_color.c, the preview
  * settings_preview.c, the actions settings_actions.c, the info pages src/screens/infopages.
  *
@@ -48,6 +50,7 @@
 #include "tr.h"
 #include "widgets.h"
 
+#include <SDL2/SDL.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -82,6 +85,15 @@ float st_block(const char *s, const TextStyle *st0, float line_h_sp, float max_w
     return (m.lines - 1) * lh + nat;
 }
 
+int st_rested(void)
+{
+    enum { REST_MS = 250 };
+    Uint32 due = keys_last_interaction() + REST_MS;
+    if ((Sint32)(app_now() - due) >= 0) return 1;
+    app_dirty_at(due);
+    return 0;
+}
+
 void st_round_corners(Rectf r, float radius, Argb bg)
 {
     if (radius <= 0.5f) return;
@@ -90,32 +102,52 @@ void st_round_corners(Rectf r, float radius, Argb bg)
     gfx_pop_clip();
 }
 
+void st_round_corners_page(Rectf r, float radius, Rectf page)
+{
+    if (T.s.background == BG_SOLID) { st_round_corners(r, radius, T.c.background); return; }
+    if (radius <= 0.5f) return;
+    for (int i = 0; i < 4; i++) {
+        int right = i & 1, low = i >> 1;
+        gfx_push_clip(rectf(right ? r.x + r.w - radius : r.x, low ? r.y + r.h - radius : r.y, radius, radius));
+        st_round_corners(r, radius, gfx_page_color(page, right ? r.x + r.w : r.x, low ? r.y + r.h : r.y));
+        gfx_pop_clip();
+    }
+}
+
 /* ---------------------------------------------------------------- state */
 
 #define MAX_ROWS 200
 #define MAX_DEPTH 8
 #define MAX_RAIL 48
 
+/* the rail's places: the search, the account, then the groups */
+enum { RAIL_SEARCH, RAIL_ACCOUNT, RAIL_FIRST };
+
 /* DR_EMPTY: an item that draws nothing but still takes the list's 2 dp gap: Android's rows() emits an item for the
  * preview entry (EntryRow draws Unit for it) and for a blank guide (GuideRow returns early); measured in refs 59 / 62 /
  * 64: preview pages start 4 px lower than the others */
-typedef enum { DR_HEADER, DR_GUIDE, DR_ENTRY, DR_STATIC, DR_SKINS, DR_RESET, DR_EMPTY } DrKind;
+typedef enum { DR_HEADER, DR_GUIDE, DR_ENTRY, DR_STATIC, DR_SKINS, DR_RESET, DR_EMPTY,
+               DR_HOMEROW                /* a group of the "Rows" page as one row; node = its switch */
+} DrKind;
 
 typedef struct {
     unsigned char kind;
     short node;                   /* SetNode index (-1 for the reset row) */
     short guide;                  /* header: its first guide child (the (i) button), -1 none */
+    unsigned char sub;            /* a setting of the home row above it: indented */
     float y, h;                   /* in the list content (y from the panel's top inside edge) */
 } DRow;
 
 typedef struct {
     /* rail */
-    int sel;                      /* selected rail entry: groups 0..G-1, then the info pages (Android `selected`) */
-    int rail_focus;               /* 0 Account, 1 + k = entry k */
+    int sel;                      /* selected group (Android `selected`) */
+    int rail_focus;               /* RAIL_SEARCH, RAIL_ACCOUNT, RAIL_FIRST + k = entry k */
     int in_list;                  /* the focus is in the right column */
     Scroller rail_sc;
-    /* path of open pages (node indices) and the structure captured when the group was selected */
+    /* path of open pages (node indices, the last one may be an info page) and the structure captured for them */
     int path[MAX_DEPTH], depth;
+    int search_depth;             /* the depth of the page the search jumped to: Back goes back to the search, 0 none */
+    int close_depth;              /* the depth of the info page another screen opened: Back goes back there, 0 none */
     int *snap_first, *snap_n, *pool, pool_n;
     short *opened_from;           /* per page node: the row node that opened its sub-page */
     Scroller *page_sc;            /* per page node: its scroll position */
@@ -126,8 +158,11 @@ typedef struct {
     float content_h;
     int focus;                    /* row index with the list focus, -1 none */
     int tile;                     /* skin row: focused tile */
+    int move;                     /* home row, mouse mode: 1 / 2 = its button "up" / "down" is the target, 0 = the row */
     Scroller tiles_sc;
     int focus_key_node;           /* LocalFocusReport: the last focused entry row (preview scene), -1 none */
+    int shown_scene, shown_node;  /* the preview last on screen; scene -1 none */
+    unsigned shown_theme;
     /* info pages */
     int info_focus;               /* card index, -1 none */
     Scroller info_sc;
@@ -137,6 +172,7 @@ typedef struct {
     /* shrink of the rail */
     Tween shrink;
     int shrink_to;
+    float laid_shrink;            /* the shrink the row heights were computed for */
     /* what the layout was built from */
     unsigned seen_prefs, seen_theme, seen_font, seen_sm;
     int seen_lang, seen_signed;
@@ -156,6 +192,7 @@ static int xml_of(int i) { return i >= 0 && i < sm_count() ? gen_set_x[i].xml : 
 static int is_guide(int i) { return xml_of(i) == SX_GUIDE; }
 static int is_preview(int i) { return xml_of(i) == SX_PREVIEW; }
 static int is_container(int i) { const SetNode *n = N(i); return n && (n->kind == SN_SCREEN || n->kind == SN_CATEGORY); }
+static int is_page(int i) { const SetNode *n = N(i); return n && (n->kind == SN_SCREEN || n->kind == SN_LINK); }
 static const char *title_of(int i) { const SetNode *n = N(i); return n && n->title >= 0 ? tr(n->title) : ""; }
 
 /* an action row the user can press: selectable and with a key (rowId != null) */
@@ -168,15 +205,13 @@ static int is_action_row(int i)
 
 static int groups(int *out, int max) { return sm_children(sm_root(), out, max); }
 
-/* live rail: Account, groups, info pages */
-static int rail_entries(void) { int g[MAX_RAIL]; return groups(g, MAX_RAIL) + INFO__N; }
+static int rail_entries(void) { int g[MAX_RAIL]; return groups(g, MAX_RAIL); }
 
-static int info_of(int sel)
-{
-    int g[MAX_RAIL], n = groups(g, MAX_RAIL);
-    int k = sel - n;
-    return k >= 0 && k < INFO__N ? k : -1;
-}
+/* a row's node of "Rows" (settings_model.c) */
+int sm_row_place(const char *saved, const char *id);
+int sm_row_step(const char *saved, const char *id, int dir, char *out, size_t n);
+const char *sm_row_of(int i);
+int sm_row_switch(int i);
 
 /* ---------------------------------------------------------------- snapshot (the captured page structure) */
 
@@ -262,6 +297,15 @@ static void add_list(St *st, const int *c, int n, int skip)
         if (s->kind == SN_CATEGORY) {
             const int *cc;
             int m = snap_children(st, e, &cc), guide = -1;
+            if (sm_row_of(e)) {                                /* a home row, below it the settings of that row */
+                for (int j = 0; j < m; j++) {
+                    int own = cc[j] == sm_row_switch(e);
+                    if (!own && (N(cc[j])->kind == SN_ACTION || is_guide(cc[j]))) continue;     /* "Move up" */
+                    add_row(st, own ? DR_HOMEROW : DR_ENTRY, cc[j], -1);
+                    if (st->nrows) st->rows[st->nrows - 1].sub = (unsigned char)!own;
+                }
+                continue;
+            }
             for (int j = 0; j < m; j++) if (is_guide(cc[j])) { guide = cc[j]; break; }
             add_row(st, DR_HEADER, e, guide >= 0 && !blank(guide_text(guide)) ? guide : -1);
             add_list(st, cc, m, guide);
@@ -302,21 +346,31 @@ static int own_changes(St *st, int node)
 
 static int top_page(St *st) { return st->depth > 0 ? st->path[st->depth - 1] : -1; }
 
+/* the open info page (INFO_*), -1 = a page with rows */
+static int info_now(St *st)
+{
+    const SetNode *n = N(top_page(st));
+    return n && n->kind == SN_LINK ? ip_by_id(n->key + 5) : -1;      /* "info_about" */
+}
+
 static int focusable(const DRow *r)
 {
     switch (r->kind) {
-    case DR_GUIDE: case DR_ENTRY: case DR_SKINS: case DR_RESET: return 1;
+    case DR_GUIDE: case DR_ENTRY: case DR_SKINS: case DR_RESET: case DR_HOMEROW: return 1;
     case DR_HEADER: return r->guide >= 0;
     default: return 0;
     }
 }
+
+/* a row of the tree, not a heading, tip or the reset row: what a page aims at */
+static int is_entry(const DRow *r) { return r->kind == DR_ENTRY || r->kind == DR_SKINS || r->kind == DR_HOMEROW; }
 
 static void build_rows(St *st)
 {
     int page = top_page(st);
     int keep = st->focus >= 0 && st->focus < st->nrows ? st->rows[st->focus].node : -2;
     int keep_kind = st->focus >= 0 && st->focus < st->nrows ? st->rows[st->focus].kind : -1;
-    int same = page == st->rows_page;
+    int same = page == st->rows_page, was = st->focus;
     st->nrows = 0;
     st->rows_page = page;
     if (page < 0) { st->focus = -1; return; }
@@ -327,10 +381,10 @@ static void build_rows(St *st)
     st->focus = -1;
     for (int i = 0; i < st->nrows && keep != -2; i++)
         if (st->rows[i].node == keep && st->rows[i].kind == keep_kind) { st->focus = i; break; }
-    if (st->focus < 0 && keep_kind == DR_RESET) {
-        /* the reset row went away: Compose moves the focus to the nearest row above */
-        for (int i = st->nrows - 1; i >= 0; i--) if (focusable(&st->rows[i])) { st->focus = i; break; }
-    }
+    /* the row went away (the reset row after a reset, an advanced row): the nearest one above, else the first */
+    if (keep != -2 && was >= st->nrows) was = st->nrows - 1;
+    for (int i = was; st->focus < 0 && keep != -2 && i >= 0; i--) if (focusable(&st->rows[i])) st->focus = i;
+    for (int i = 0; st->focus < 0 && keep != -2 && i < st->nrows; i++) if (focusable(&st->rows[i])) st->focus = i;
 }
 
 /* ---------------------------------------------------------------- geometry */
@@ -343,6 +397,7 @@ static void build_rows(St *st)
 #define PAD_END_SLIM 8.0f
 #define LIST_PAD dp(8)
 #define ROW_GAP dp(2)
+#define SUB_IN dp(20)             /* a setting of a home row stands in by this much */
 #define PINNED_LIST_W dp(380)
 #define PREVIEW_GAP dp(16)
 
@@ -359,16 +414,15 @@ static TextStyle ts_breadcrumb(void) { return st_font(16, FW_BOLD, 0.5f); }
 
 static int pinned_now(St *st)
 {
-    if (info_of(st->sel) >= 0) return 0;
     int page = top_page(st);
     return page >= 0 && page_has_preview(st, page);
 }
 
-static Geo geo(St *st)
+static Geo geo_at(St *st, float shrink)
 {
     Geo g;
     TextStyle tt = ts_rail_title(), bt = ts_breadcrumb();
-    g.shrink = tween_value(&st->shrink);
+    g.shrink = shrink;
     g.rail_w = RAIL_WIDE + (RAIL_SLIM - RAIL_WIDE) * g.shrink;
     g.pad_s = PAD_START_WIDE + (PAD_START_SLIM - PAD_START_WIDE) * g.shrink;
     g.pad_e = PAD_END_WIDE + (PAD_END_SLIM - PAD_END_WIDE) * g.shrink;
@@ -392,6 +446,8 @@ static Geo geo(St *st)
     return g;
 }
 
+static Geo geo(St *st) { return geo_at(st, tween_value(&st->shrink)); }
+
 static float panel_view_h(const Geo *g) { return SCREEN_H - g->panel_y; }
 
 /* ---------------------------------------------------------------- entry rows (ListRow from the model) */
@@ -401,6 +457,26 @@ typedef struct {
     char desc[2400];
     char own_hex[24];
 } RowText;
+
+#define MOVE_D dp(30)             /* mouse mode: the two buttons of a home row, before its switch */
+#define MOVE_ROOM (2 * MOVE_D + dp(6))
+
+/* One row for a group of "Rows": its title, its switch and its place; with the focus also how to move it and what the
+ * row shows (the switch's own text, the clip rows have one). The mouse has two buttons for the move instead. */
+static void fill_home_row(int node, int focused, ListRow *lr, RowText *t)
+{
+    const SetNode *n = N(node);
+    int place = sm_row_place(pref_str(PREF_pref_row_order), sm_row_of(n->parent)), mouse = keys_mouse_mode();
+    memset(lr, 0, sizeof *lr);
+    lr->icon = IC_NONE;
+    lr->title = title_of(n->parent);
+    lr->toggle = n->pref >= 0 ? pref_bool(n->pref) : 0;
+    TRF(t->desc, sizeof t->desc, focused && !mouse ? S_webos_set_row_move : S_settings_row_place, TA_D(place));
+    size_t o = strlen(t->desc);
+    if (focused && n->summary >= 0 && o + 2 < sizeof t->desc) snprintf(t->desc + o, sizeof t->desc - o, "\n%s", tr(n->summary));
+    lr->desc = t->desc;
+    if (mouse) lr->room = MOVE_ROOM;
+}
 
 static void fill_row(int node, ListRow *lr, RowText *t)
 {
@@ -422,6 +498,9 @@ static void fill_row(int node, ListRow *lr, RowText *t)
         lr->icon = n->icon >= 0 ? n->icon : IC_NONE;
         lr->chevron = 1;
         lr->changed_n = sm_changed_count(node);
+        break;
+    case SN_LINK:
+        lr->chevron = 1;
         break;
     case SN_SWITCH:
         lr->toggle = n->pref >= 0 ? pref_bool(n->pref) : 0;
@@ -468,13 +547,15 @@ static float header_h(const DRow *r)
 {
     TextStyle hs = ts_header();
     float lh = text_line_height(&hs);
-    float c = r->guide >= 0 && lh < dp(30) ? dp(30) : lh;
-    return dp(10) + c;
+    /* the (i) button's 30 dp also without one: the heading stuck to the focused row below */
+    (void)r;
+    return dp(10) + (lh < dp(30) ? dp(30) : lh);
 }
 
 static float row_h(St *st, const DRow *r, float w, int focused)
 {
     (void)st;
+    if (r->sub) w -= SUB_IN;
     switch (r->kind) {
     case DR_HEADER: return header_h(r);
     case DR_GUIDE: {
@@ -504,13 +585,24 @@ static float row_h(St *st, const DRow *r, float w, int focused)
         if (N(r->node)->kind == SN_COLOR) return color_row_h(&lr, t.own_hex, w, focused);
         return w_list_row_height(&lr, w, focused);
     }
+    case DR_HOMEROW: {
+        ListRow lr;
+        static RowText t;
+        fill_home_row(r->node, focused, &lr, &t);
+        return w_list_row_height(&lr, w, focused);
+    }
     }
     return 0;
 }
 
+/* The row heights belong to the narrowest list this shrink shows: its end while it narrows (computed at its start, the
+ * texts broke into more lines than their rows had and the next row stood inside the focused one until the next key,
+ *), what is shown while it widens; ss_tick lays out once more when it is wide. */
 static void layout(St *st)
 {
-    Geo g = geo(st);
+    float now = tween_value(&st->shrink), to = pinned_now(st) && st->in_list ? 1.0f : 0.0f;
+    st->laid_shrink = to > now ? to : now;
+    Geo g = geo_at(st, st->laid_shrink);
     float w = g.list_w - 2 * LIST_PAD, y = LIST_PAD;
     for (int i = 0; i < st->nrows; i++) {
         DRow *r = &st->rows[i];
@@ -526,7 +618,7 @@ static void layout(St *st)
         sc->content = st->content_h;
         sc->viewport = panel_view_h(&g);
     }
-    int info = info_of(st->sel);
+    int info = info_now(st);
     if (info >= 0) {
         st->info_n = ip_layout(info, SCREEN_W - dp(60) - g.col_x, st->info_y, st->info_h, 64, &st->info_first,
                                &st->info_content);
@@ -556,25 +648,25 @@ static void report_focus(St *st)
 {
     if (st->focus >= 0 && st->focus < st->nrows && st->rows[st->focus].kind == DR_ENTRY)
         st->focus_key_node = st->rows[st->focus].node;
+    st->move = 0;
 }
 
 /* ---------------------------------------------------------------- rail */
 
 static void rail_item_geo(St *st, int idx, float *y, float *h, int compact)
 {
-    /* idx 0 = Account; its subtitle makes it 64 dp in the wide rail */
+    /* Account's subtitle makes it 64 dp in the wide rail */
     (void)st;
     float acc_h = compact ? dp(48) : dp(64);
-    if (idx == 0) { *y = dp(4); *h = acc_h; return; }
-    *y = dp(4) + acc_h + dp(4) + (idx - 1) * (dp(48) + dp(4));
-    *h = dp(48);
+    *y = dp(4) + idx * (dp(48) + dp(4)) + (idx > RAIL_ACCOUNT ? acc_h - dp(48) : 0);
+    *h = idx == RAIL_ACCOUNT ? acc_h : dp(48);
 }
 
 /* content height of the rail list: the items with their 4 dp gaps and the 4 dp content padding at both ends */
 static float rail_content_h(St *st, int compact)
 {
     float y, h;
-    rail_item_geo(st, 1 + rail_entries(), &y, &h, compact);   /* where an item after the last one would start */
+    rail_item_geo(st, RAIL_FIRST + rail_entries(), &y, &h, compact);   /* where an item after the last one would start */
     return y - dp(4) + dp(4);
 }
 
@@ -596,6 +688,7 @@ static void select_entry(St *st, int i)
 {
     if (i == st->sel) return;
     st->sel = i;
+    st->search_depth = st->close_depth = 0;
     /* LaunchedEffect(selected): path = [groups[selected]]; inList = false; focusKey = null */
     snap_reset(st);
     st->depth = 0;
@@ -617,8 +710,7 @@ static void select_entry(St *st, int i)
 
 static int first_key_row(St *st)
 {
-    for (int i = 0; i < st->nrows; i++)
-        if (st->rows[i].kind == DR_ENTRY || st->rows[i].kind == DR_SKINS) return i;
+    for (int i = 0; i < st->nrows; i++) if (is_entry(&st->rows[i])) return i;
     return -1;
 }
 
@@ -639,10 +731,7 @@ static void aim(St *st, int node)
     st->in_list = 1;
     st->focus = -1;
     for (int i = 0; i < st->nrows && node >= 0; i++)
-        if ((st->rows[i].kind == DR_ENTRY || st->rows[i].kind == DR_SKINS) && st->rows[i].node == node) {
-            st->focus = i;
-            break;
-        }
+        if (is_entry(&st->rows[i]) && st->rows[i].node == node) { st->focus = i; break; }
     if (st->focus < 0) st->focus = first_visible_focusable(st);
     st->tile = 0;
     if (st->focus >= 0 && st->rows[st->focus].kind == DR_SKINS) {
@@ -655,6 +744,16 @@ static void aim(St *st, int node)
     report_focus(st);
 }
 
+/* the right side of an info page takes the focus: its first card with a use, else the page as a whole */
+static void enter_info(St *st)
+{
+    layout(st);
+    st->in_list = 1;
+    st->info_focus = st->info_first < st->info_n ? st->info_first : -1;
+    if (st->info_focus < 0) return;
+    scroller_focus(&st->info_sc, st->info_y[st->info_focus], st->info_h[st->info_focus], PIVOT_DEFAULT);
+}
+
 static void open_page(St *st, int row_node)
 {
     int page = top_page(st);
@@ -662,6 +761,11 @@ static void open_page(St *st, int row_node)
     st->opened_from[page] = (short)row_node;
     st->path[st->depth++] = row_node;
     build_rows(st);
+    if (info_now(st) >= 0) {
+        scroller_snap(&st->info_sc, 0);
+        enter_info(st);
+        return;
+    }
     int first = first_key_row(st);
     aim(st, first >= 0 ? st->rows[first].node : -1);
 }
@@ -670,6 +774,7 @@ static void go_up(St *st)
 {
     if (st->depth <= 1) return;
     st->depth--;
+    st->info_focus = -1;
     build_rows(st);
     aim(st, st->opened_from[top_page(st)]);
 }
@@ -682,15 +787,65 @@ static void enter_list_from_rail(St *st)
     aim(st, first >= 0 ? st->rows[first].node : -1);
 }
 
-static void enter_info(St *st)
+/* The structure changed under the open page (a home row moved, "Show advanced settings", developer mode, the phone):
+ * captured anew. The group and its rail place are found by the node, pages that are gone close. */
+static void recapture(St *st)
 {
-    int info = info_of(st->sel);
-    if (info < 0) return;
-    layout(st);
-    if (st->info_first >= st->info_n) return;           /* a page without a focusable card */
-    st->in_list = 1;
-    st->info_focus = st->info_first;
-    scroller_focus(&st->info_sc, st->info_y[st->info_focus], st->info_h[st->info_focus], PIVOT_DEFAULT);
+    int g[MAX_RAIL], n = groups(g, MAX_RAIL), k = 0;
+    while (k < n && (st->depth < 1 || g[k] != st->path[0])) k++;
+    int on_rail = st->rail_focus == RAIL_FIRST + st->sel;
+    if (k >= n) {                                              /* the group itself is gone: its neighbour */
+        k = st->sel < n ? st->sel : n - 1;
+        st->sel = -1;
+        select_entry(st, k < 0 ? 0 : k);
+    } else {
+        int d = 1;
+        while (d < st->depth && sm_visible(st->path[d])) d++;
+        int closed = d < st->depth;
+        st->sel = k;
+        st->depth = d;
+        snap_reset(st);
+        snap_capture(st, st->path[0]);
+        build_rows(st);
+        if (closed) {
+            st->info_focus = -1;
+            if (st->in_list) aim(st, st->opened_from[top_page(st)]);
+        }
+    }
+    if (on_rail) st->rail_focus = RAIL_FIRST + st->sel;
+}
+
+/* A page of the tree opens itself, a row opens its page and takes the focus (NAV_SETTINGS_PAGE, the search); without
+ * the shrink's animation, the page was not there before. 0 = not in the tree now. */
+static int open_at(St *st, int node)
+{
+    int chain[MAX_DEPTH], cn = 0, g[MAX_RAIL], gn = groups(g, MAX_RAIL);
+    for (int p = node; p > 0 && cn < MAX_DEPTH; p = N(p)->parent) if (is_page(p)) chain[cn++] = p;
+    for (int k = 0; cn > 0 && k < gn; k++) {
+        if (g[k] != chain[cn - 1]) continue;
+        st->sel = -1;                                          /* captured anew: the search may show more rows now */
+        select_entry(st, k);
+        st->rail_focus = RAIL_FIRST + k;
+        for (int j = cn - 2; j >= 0; j--) open_page(st, chain[j]);
+        if (!is_page(node)) aim(st, node);
+        else if (cn == 1) enter_list_from_rail(st);
+        st->shrink_to = pinned_now(st);
+        tween_set(&st->shrink, st->shrink_to ? 1.0f : 0.0f);
+        layout(st);
+        bring_focus(st, 1);
+        rail_bring(st, 1);
+        return 1;
+    }
+    return 0;
+}
+
+void ss_open_row(int node)
+{
+    if (!the_screen || !N(node)) return;
+    St *st = the_screen->st;
+    sm_reveal(node);
+    if (open_at(st, node)) st->search_depth = st->depth;
+    app_dirty();
 }
 
 /* ---------------------------------------------------------------- dialogs of the rows */
@@ -754,7 +909,7 @@ static void open_entry(Screen *s, St *st, int node)
     st->dlg_node = node;
     st->dlg_orig[0] = 0;
     switch (n->kind) {
-    case SN_SCREEN:
+    case SN_SCREEN: case SN_LINK:
         open_page(st, node);
         break;
     case SN_SWITCH:
@@ -810,11 +965,23 @@ static void open_entry(Screen *s, St *st, int node)
     st->dirty_layout = 1;
 }
 
+/* a home row one place up (-1) or down (1); the list follows with the structure (recapture), the focus stays on it */
+static void move_home_row(int node, int dir)
+{
+    char next[256];
+    if (sm_row_step(pref_str(PREF_pref_row_order), sm_row_of(N(node)->parent), dir, next, sizeof next))
+        pref_set_str(PREF_pref_row_order, next);
+}
+
 static void activate_row(Screen *s, St *st)
 {
     if (st->focus < 0 || st->focus >= st->nrows) return;
     DRow *r = &st->rows[st->focus];
     switch (r->kind) {
+    case DR_HOMEROW:
+        if (st->move) { move_home_row(r->node, st->move == 1 ? -1 : 1); break; }
+        open_entry(s, st, r->node);
+        break;
     case DR_ENTRY: open_entry(s, st, r->node); break;
     case DR_HEADER:
         if (r->guide >= 0) dialog_info(title_of(r->node), guide_text(r->guide), NULL, NULL);
@@ -858,12 +1025,19 @@ static int ok_click(const KeyEv *k) { return (k->code == K_OK || k->code == K_EN
 
 static void rail_move(St *st, int to)
 {
-    int n = 1 + rail_entries();
+    int n = RAIL_FIRST + rail_entries();
     if (to < 0 || to >= n || to == st->rail_focus) return;
     st->rail_focus = to;
-    if (to >= 1) select_entry(st, to - 1);
+    if (to >= RAIL_FIRST) select_entry(st, to - RAIL_FIRST);
     rail_bring(st, 0);
     app_dirty();
+}
+
+/* a new search: Back after closing it stays on the page */
+static void open_search(const char *text)
+{
+    if (the_screen) ((St *)the_screen->st)->search_depth = 0;
+    ssr_open(text, 0);
 }
 
 static int key_rail(Screen *s, St *st, const KeyEv *k)
@@ -872,7 +1046,7 @@ static int key_rail(Screen *s, St *st, const KeyEv *k)
     if (k->code == K_UP && arrow(k)) { rail_move(st, st->rail_focus - 1); return 1; }
     if (k->code == K_DOWN && arrow(k)) { rail_move(st, st->rail_focus + 1); return 1; }
     if (k->code == K_RIGHT) {
-        if (info_of(st->sel) >= 0) {
+        if (info_now(st) >= 0) {
             if (arrow(k)) enter_info(st);
             app_dirty();
             return 1;
@@ -883,8 +1057,8 @@ static int key_rail(Screen *s, St *st, const KeyEv *k)
         return 1;
     }
     if (ok_click(k)) {
-        if (st->rail_focus == 0) account_ok();
-        else if (info_of(st->sel) >= 0) enter_info(st);   /* runCatching { right.requestFocus() } */
+        if (st->rail_focus == RAIL_SEARCH) open_search("");
+        else if (st->rail_focus == RAIL_ACCOUNT) account_ok();
         app_dirty();
         return 1;
     }
@@ -944,8 +1118,27 @@ static void list_focus(St *st, int i)
 static void to_rail(St *st)
 {
     st->in_list = 0;
+    st->info_focus = -1;
+    st->search_depth = 0;
     layout(st);
     app_dirty();
+}
+
+/* Left/Right on a home row: a key moves it, held keys go on. The pointer passes with the same arrows and must not: its
+ * steps reach the row's two buttons in mouse mode; elsewhere (Magic Remote) they leave to the rail as on every row. */
+static int key_home_row(St *st, const DRow *r, const KeyEv *k)
+{
+    if (!keys_steering()) {
+        st->move = 0;
+        move_home_row(r->node, k->code == K_RIGHT ? 1 : -1);
+        app_dirty();
+        return 1;
+    }
+    if (!keys_mouse_mode() || (k->code == K_LEFT && !st->move)) return 0;
+    if (k->code == K_LEFT) st->move--;
+    else if (st->move < 2) st->move++;
+    app_dirty();
+    return 1;
 }
 
 static int key_list(Screen *s, St *st, const KeyEv *k)
@@ -953,6 +1146,7 @@ static int key_list(Screen *s, St *st, const KeyEv *k)
     DRow *r = st->focus >= 0 && st->focus < st->nrows ? &st->rows[st->focus] : NULL;
     if (k->code == K_UP && arrow(k)) { list_focus(st, next_focusable(st, st->focus, -1)); return 1; }
     if (k->code == K_DOWN && arrow(k)) { list_focus(st, next_focusable(st, st->focus, 1)); return 1; }
+    if (r && r->kind == DR_HOMEROW && (k->code == K_LEFT || k->code == K_RIGHT) && arrow(k) && key_home_row(st, r, k)) return 1;
     if (k->code == K_LEFT && arrow(k)) {
         if (r && r->kind == DR_SKINS && st->tile > 0) {
             st->tile--;
@@ -986,24 +1180,54 @@ static int key_info(St *st, const KeyEv *k)
         }
         return 1;
     }
-    if (k->code == K_LEFT && k->act == KA_DOWN) { st->in_list = 0; st->info_focus = -1; app_dirty(); return 1; }
+    if (k->code == K_LEFT && k->act == KA_DOWN) { to_rail(st); return 1; }
     /* About's card "Tour" */
-    if (ok_click(k) && info_of(st->sel) == INFO_ABOUT && st->info_focus == 1) { tour_open(); return 1; }
+    if (ok_click(k) && info_now(st) == INFO_ABOUT && st->info_focus == 1) { tour_open(); return 1; }
     return 1;
+}
+
+/* A keyboard searches the page by typing: letters arrive as text while the settings are in front. keys_text_mode stays
+ * off, or Space, Backspace, M, + and - would be text here instead of their keys (keys.c). */
+static void typing(int on)
+{
+#ifdef SHRUG_DESKTOP
+    if (on) SDL_StartTextInput();
+    else SDL_StopTextInput();
+#else
+    (void)on;
+#endif
+}
+
+/* typed on a keyboard or sent from the phone's text field; "/" opens the search empty */
+static void ss_text(Screen *s, const char *utf8)
+{
+    (void)s;
+    unsigned char c = (unsigned char)utf8[0];
+    if (c == '/') open_search("");
+    else if (c >= 0x80 || (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z')) open_search(utf8);
 }
 
 static int ss_key(Screen *s, const KeyEv *k)
 {
     St *st = s->st;
     if (st->dirty_layout) layout(st);
+    if (k->code == K_CHAR && k->act == KA_DOWN && k->ch == 'k' && (SDL_GetModState() & KMOD_CTRL)) {
+        open_search("");
+        return 1;
+    }
     if (k->code == K_BACK) {
         if (k->act != KA_DOWN) return 1;
-        if (st->depth > 1 && info_of(st->sel) < 0) { go_up(st); app_dirty(); return 1; }
+        if (st->search_depth && st->depth == st->search_depth) {
+            st->search_depth = 0;
+            ssr_open("", 1);
+            return 1;
+        }
+        if (st->depth > 1 && st->depth != st->close_depth) { go_up(st); app_dirty(); return 1; }
         nav_pop();
         return 1;
     }
     if (!st->in_list) return key_rail(s, st, k);
-    if (info_of(st->sel) >= 0) return key_info(st, k);
+    if (info_now(st) >= 0) return key_info(st, k);
     return key_list(s, st, k);
 }
 
@@ -1036,34 +1260,21 @@ static void ss_enter(Screen *s, const void *arg)
     st->focus = -1;
     st->info_focus = -1;
     st->focus_key_node = -1;
+    st->shown_scene = -1;
     st->rows_page = -2;
     tween_set(&st->shrink, 0);
     select_entry(st, 0);                                       /* firstGroup.requestFocus(): "Home" */
-    st->rail_focus = 1;
+    st->rail_focus = RAIL_FIRST;
     the_screen = s;
+    typing(1);
     listen_acc = app_listen(EV_ACCOUNT, on_event, st);
     listen_theme = app_listen(EV_THEME, on_event, st);
     const NavArg *na = arg;
     if (na && na->key && na->key[0]) {
-        int info = ip_by_id(na->key);
-        if (info >= 0) {
-            int g[MAX_RAIL], gn = groups(g, MAX_RAIL);
-            select_entry(st, gn + info);
-            st->rail_focus = 1 + gn + info;
-        } else {
-            /* NAV_SETTINGS_PAGE: open the page (its group first, then the pages below it) */
-            int node = sm_find(na->key), chain[MAX_DEPTH], cn = 0;
-            for (int p = node; p > 0 && cn < MAX_DEPTH; p = N(p)->parent) if (N(p)->kind == SN_SCREEN) chain[cn++] = p;
-            int g[MAX_RAIL], gn = groups(g, MAX_RAIL);
-            for (int k = 0; cn > 0 && k < gn; k++)
-                if (g[k] == chain[cn - 1]) {
-                    select_entry(st, k);
-                    st->rail_focus = 1 + k;
-                    for (int j = cn - 2; j >= 0; j--) open_page(st, chain[j]);
-                    if (cn == 1) enter_list_from_rail(st);
-                    break;
-                }
-        }
+        char k[48];
+        snprintf(k, sizeof k, "info_%s", na->key);
+        int info = ip_by_id(na->key) >= 0;
+        if (open_at(st, sm_find(info ? k : na->key)) && info) st->close_depth = st->depth;    /* NAV_INFO_PAGE */
     }
     st->dirty_layout = 1;
     rail_bring(st, 1);
@@ -1079,12 +1290,19 @@ static void ss_leave(Screen *s)
     listen_acc = listen_theme = 0;
     free(st->snap_first); free(st->snap_n); free(st->pool); free(st->opened_from); free(st->page_sc);
     free(st->page_sc_set);
+    typing(0);
+    sm_reveal(-1);
+    ssr_forget();
     if (the_screen == s) the_screen = NULL;
 }
+
+static void ss_pause(Screen *s) { (void)s; typing(0); }
 
 static void ss_resume(Screen *s)
 {
     St *st = s->st;
+    typing(1);
+    st->shown_scene = -1;                                       /* its textures may be gone by now */
     st->dirty_layout = 1;                                      /* onRestart: back from sign-in / sign-out */
     app_dirty();
 }
@@ -1099,6 +1317,7 @@ static int ss_tick(Screen *s, Uint32 now)
     if (st->seen_prefs != prefs_version() || st->seen_theme != theme_gen() || st->seen_font != theme_font_gen() ||
         st->seen_sm != sm_version() || st->seen_lang != (int)tr_lang() || st->seen_signed != signed_in ||
         strcmp(st->seen_name, name)) {
+        if (st->seen_sm != sm_version()) recapture(st);
         st->seen_prefs = prefs_version();
         st->seen_theme = theme_gen();
         st->seen_font = theme_font_gen();
@@ -1116,14 +1335,12 @@ static int ss_tick(Screen *s, Uint32 now)
         tween_to(&st->shrink, narrow ? 1.0f : 0.0f, 300, EASE_FAST_OUT_SLOW_IN);
         redraw = 1;
     }
+    if (!narrow && st->laid_shrink > 0 && tween_value(&st->shrink) <= 0) st->dirty_layout = 1;   /* wide again */
     if (st->dirty_layout) {
         layout(st);
         if (st->in_list) bring_focus(st, 0);
         redraw = 1;
     }
-    /* keep the rail index valid when the rail shrank (developer page switched off) */
-    int n = 1 + rail_entries();
-    if (st->rail_focus >= n) { st->rail_focus = n - 1; redraw = 1; }
     return redraw;
 }
 
@@ -1140,14 +1357,14 @@ static void draw_rail(St *st, const Geo *g)
     gfx_push_clip(rectf(0, top, g->rail_w, SCREEN_H - top));
     TextStyle ls = st_font(13, FW_SEMIBOLD, 0.2f), ss = st_font(10, FW_MEDIUM, 0.2f), fl = st_font(14, FW_BOLD, 0.2f);
     int gl[MAX_RAIL], gn = groups(gl, MAX_RAIL);
-    int total = 1 + gn + INFO__N;
+    int total = RAIL_FIRST + gn;
     char sub[160];
     for (int idx = 0; idx < total; idx++) {
         float y, h;
         rail_item_geo(st, idx, &y, &h, g->compact);
         y += top - off;
         if (y > SCREEN_H || y + h < top) continue;
-        int entry = idx - 1;
+        int entry = idx - RAIL_FIRST;
         int selected = entry >= 0 && entry == st->sel;
         int focused = !st->in_list && idx == st->rail_focus && !focus_covered();
         Rectf r = rectf(g->pad_s, y, g->item_w, h);
@@ -1168,30 +1385,22 @@ static void draw_rail(St *st, const Geo *g)
         if (focused) gfx_rrect(r, dp(8), T.c.ink);
         else if (selected) gfx_rrect(rectf(r.x, y + h / 2 - dp(10), dp(3), dp(20)), dp(1.5f), T.c.accentLight);
         IconId icon = IC_ic_baseline_info_24px;
-        const char *title = "";
+        const char *title;
         int changed = 0;
         sub[0] = 0;
-        if (idx == 0) {
+        if (idx == RAIL_SEARCH) {
+            title = tr(S_home_nav_search);
+            icon = IC_home_search;
+        } else if (idx == RAIL_ACCOUNT) {
             title = tr(S_settings_account);
             icon = IC_ic_baseline_person_24px;
             const char *nm = account_name();
             if (nm) TRF(sub, sizeof sub, S_settings_signed_in, TA_S(nm));
-            else snprintf(sub, sizeof sub, "%s", tr(S_settings_not_signed_in));
-        } else if (entry < gn) {
+            else snprintf(sub, sizeof sub, "%s", tr(acc_login_dead() ? S_webos_signin_expired_title : S_settings_not_signed_in));
+        } else {
             title = title_of(gl[entry]);
             icon = N(gl[entry])->icon >= 0 ? N(gl[entry])->icon : IC_NONE;
             changed = sm_changed_count(gl[entry]) > 0;
-        } else {
-            /* the info pages get their own symbols: five identical "i" in the narrow rail could not be told apart
-             *; existing icons only. Not the "i" for About either: the App group above already
-             * wears it (Android's pref_app_info icon) */
-            static const IconId INFO_IC[INFO__N] = {
-                [INFO_ABOUT] = IC_home_star, [INFO_CHANGES] = IC_ic_clock_outline,
-                [INFO_PRIVACY] = IC_save_vod, [INFO_LICENCES] = IC_vod_chapters,
-                [INFO_IMPRINT] = IC_ic_baseline_language_24px,
-            };
-            title = ip_title(entry - gn);
-            icon = INFO_IC[entry - gn];
         }
         float cx = r.x + dp(16);
         if (g->compact) {
@@ -1270,8 +1479,8 @@ static void draw_reset_row(St *st, const DRow *r, Rectf box, int focused)
     float lh = text_line_height(&a), dh = text_line_height(&b);
     float ty = box.y + (r->h - lh - dh) / 2;
     TextBox tb = { box.w - 2 * dp(16), 1, TXT_LEFT };
-    text_draw(tr(S_settings_reset_page), &a, &tb, box.x + dp(16), ty, lit ? 0xFFFFFFFFu : W_DANGER);
-    text_draw(d, &b, &tb, box.x + dp(16), ty + lh, lit ? 0xB3FFFFFFu : T.c.textMuted);
+    text_draw(tr(S_settings_reset_page), &a, &tb, box.x + dp(16), ty, lit ? 0xFFFFFFFFu : w_danger_text());
+    text_draw(d, &b, &tb, box.x + dp(16), ty + lh, lit ? 0xFFFFFFFFu : T.c.textMuted);   /* 0.7 white: 2.6 : 1 on the red */
     focus_ring(rr, rad(10), &f);
 }
 
@@ -1285,25 +1494,6 @@ static void draw_static_row(const DRow *r, Rectf box)
     if (!blank(d)) st_block(d, &b, 0, box.w - dp(32), 0, box.x + dp(16), y, T.c.textMuted, 1);
 }
 
-/* width of a row's trailing content (widgets.c row_geo: switch, value capped at 170 dp, "● n" and chevron) */
-static float trailing_w(const ListRow *lr)
-{
-    TextStyle vs = st_font(12, FW_MEDIUM, 0.1f), cs = st_font(10, FW_MEDIUM, 0.1f), ch = st_font(18, FW_MEDIUM, 0.1f);
-    float w = 0;
-    if (lr->toggle >= 0) w += dp(40) + dp(8);
-    if (lr->value && *lr->value) {
-        float vw = ceilf(text_measure(lr->value, &vs, NULL).w);
-        w += (vw < dp(170) ? vw : dp(170)) + dp(8);
-    }
-    if (lr->changed_n > 0) {
-        char b[24];
-        snprintf(b, sizeof b, "\xE2\x97\x8F %d", lr->changed_n);
-        w += ceilf(text_measure(b, &cs, NULL).w) + dp(8);
-    }
-    if (lr->chevron) w += ceilf(text_measure("\xE2\x80\xBA", &ch, NULL).w) + dp(8);
-    return w;
-}
-
 #define DISABLED_TRAIL_ALPHA 0.4f
 
 static void draw_entry(St *st, const DRow *r, Rectf box, int focused)
@@ -1313,7 +1503,7 @@ static void draw_entry(St *st, const DRow *r, Rectf box, int focused)
     fill_row(r->node, &lr, &t);
     FocusId id = fid(st, 2, r->node);
     if (N(r->node)->kind == SN_COLOR) { w_color_row(id, &lr, t.own_hex, sc_token_color(N(r->node)->key), box, focused); return; }
-    float tw = lr.disabled ? trailing_w(&lr) : 0;
+    float tw = lr.disabled ? w_list_row_trail(&lr, box.w) : 0;
     if (tw <= 0) { w_list_row(id, &lr, box, focused); return; }
     /* A disabled tv ListItem greys its trailing content too (ref 64: the switch and "Knapp" of the rows that depend on
      * "Live-Benachrichtigungen verwenden"); widgets.c greys only the texts (cr_P29.md 1). Until then: the trailing part
@@ -1337,6 +1527,32 @@ static void draw_entry(St *st, const DRow *r, Rectf box, int focused)
     gfx_pop_clip();
 }
 
+static void draw_home_row(St *st, const DRow *r, Rectf box, int focused)
+{
+    ListRow lr;
+    static RowText t;
+    fill_home_row(r->node, focused, &lr, &t);
+    int mouse = keys_mouse_mode();
+    if (!mouse) st->move = 0;                                   /* a key took over: the row has the focus again */
+    int at = focused ? st->move : 0;
+    FocusId id = fid(st, 2, r->node);
+    int lit = focus_lit(id, focused && !at);
+    w_list_row(id, &lr, box, focused && !at);
+    if (!mouse) return;
+    TextStyle as = st_font(12, FW_BOLD, 0);
+    float x = box.x + box.w - dp(16) - dp(40) - dp(8) - MOVE_ROOM, y = box.y + (r->h - MOVE_D) / 2;
+    for (int k = 1; k <= 2; k++, x += MOVE_D + dp(6)) {
+        const char *a = k == 1 ? "\xE2\x96\xB2" : "\xE2\x96\xBC";     /* up, down */
+        Rectf b = rectf(x, y, MOVE_D, MOVE_D);
+        FocusId bid = fid(st, 5 + k, r->node);
+        focus_hit_rect(bid, b, at == k);
+        int on = focus_lit(bid, at == k);
+        gfx_circle(x + MOVE_D / 2, y + MOVE_D / 2, MOVE_D / 2, on ? T.c.ink : lit ? argb_fade(T.c.background, 0.12f) : T.c.surfaceHigh);
+        text_draw(a, &as, NULL, x + (MOVE_D - text_measure(a, &as, NULL).w) / 2, y + (MOVE_D - text_line_height(&as)) / 2,
+                  on || lit ? T.c.background : T.c.text);
+    }
+}
+
 static void draw_list(St *st, const Geo *g)
 {
     int page = top_page(st);
@@ -1355,11 +1571,13 @@ static void draw_list(St *st, const Geo *g)
         float y = g->panel_y + r->y - off;
         if (y > SCREEN_H || y + r->h < g->panel_y) continue;
         int focused = st->in_list && i == st->focus;
-        Rectf box = rectf(x, y, w, r->h);
+        float in = r->sub ? SUB_IN : 0;
+        Rectf box = rectf(x + in, y, w - in, r->h);
         switch (r->kind) {
         case DR_HEADER: draw_header(st, r, box, focused); break;
         case DR_GUIDE: draw_guide_row(st, r, box, focused); break;
         case DR_ENTRY: draw_entry(st, r, box, focused); break;
+        case DR_HOMEROW: draw_home_row(st, r, box, focused); break;
         case DR_STATIC: draw_static_row(r, box); break;
         case DR_SKINS:
             st->tiles_sc.viewport = sc_tiles_view(w);
@@ -1377,11 +1595,8 @@ static void draw_breadcrumb(St *st, const Geo *g)
     char bc[512];
     size_t o = 0;
     bc[0] = 0;
-    int info = info_of(st->sel);
-    if (info >= 0) snprintf(bc, sizeof bc, "%s", ip_title(info));
-    else
-        for (int i = 0; i < st->depth && o + 1 < sizeof bc; i++)
-            o += (size_t)snprintf(bc + o, sizeof bc - o, "%s%s", i ? "  \xE2\x80\xBA  " : "", title_of(st->path[i]));
+    for (int i = 0; i < st->depth && o + 1 < sizeof bc; i++)
+        o += (size_t)snprintf(bc + o, sizeof bc - o, "%s%s", i ? "  \xE2\x80\xBA  " : "", title_of(st->path[i]));
     float maxw = SCREEN_W - dp(60) - g->col_x;
     if (g->pinned) maxw = SCREEN_W - g->col_x;               /* the unbounded block: the title runs to the edge */
     TextBox tb = { maxw, 1, TXT_LEFT };
@@ -1395,7 +1610,7 @@ static void ss_draw(Screen *s)
     gfx_page_background(rectf(0, 0, SCREEN_W, SCREEN_H));
     draw_rail(st, &g);
     draw_breadcrumb(st, &g);
-    int info = info_of(st->sel);
+    int info = info_now(st);
     if (info >= 0) {
         ip_draw(info, g.col_x, g.panel_y, SCREEN_W - dp(60) - g.col_x, SCREEN_H - g.panel_y,
                 scroller_offset(&st->info_sc), st->in_list ? st->info_focus : -1);
@@ -1405,21 +1620,30 @@ static void ss_draw(Screen *s)
     /* the preview belongs to the narrow rail: beside the wide one it ran 300 px off the right edge (ref 62,
      *). It fades in with the shrink and slides in with the list; nothing drawn while wide. */
     float pa = g.shrink * g.shrink;
-    if (g.pinned && pa > 0.01f) {
+    int hidden = pa <= 0.01f;
+    if (!g.pinned) return;
+    int page = top_page(st);
+    int pv = preview_node(st, page);
+    const char *key = st->focus_key_node >= 0 ? N(st->focus_key_node)->key : NULL;
+    int scene = sp_scene_for(key, sp_page_scene(N(page)->key));
+    /* back from the list the preview was just on screen: nothing to get ready, no frame after the rest */
+    int shown = st->shown_scene == scene && st->shown_node == pv && st->shown_theme == theme_gen();
+    if (!hidden || (!shown && st_rested())) {
+        /* beside the wide rail a warm pass gets it ready: its two panels held the first frame of the slide for 60 to
+         * 97 ms on the TV */
+        if (hidden) gfx_warm_begin();
+        else { st->shown_scene = scene; st->shown_node = pv; st->shown_theme = theme_gen(); }
         if (pa < 0.99f) gfx_push_alpha(pa);
-        int page = top_page(st);
-        int pv = preview_node(st, page);
-        const char *key = st->focus_key_node >= 0 ? N(st->focus_key_node)->key : NULL;
-        int scene = sp_scene_for(key, sp_page_scene(N(page)->key));
         sp_draw(scene, pv >= 0 ? title_of(pv) : tr(S_theme_preview), g.preview_x, g.panel_y);
         if (pa < 0.99f) gfx_pop_alpha();
+        if (hidden) gfx_warm_end();
     }
 }
 
 /* TRANS_FADE: the kernel's 160 ms page fade (scr.c) */
 const ScreenDef settings_def = {
     "settings", sizeof(St), SCR_OPAQUE | SCR_OK_ON_DOWN, TRANS_FADE, TRANS_FADE,
-    ss_enter, ss_leave, NULL, ss_resume, ss_key, NULL, ss_tick, ss_draw, NULL, NULL
+    ss_enter, ss_leave, ss_pause, ss_resume, ss_key, ss_text, ss_tick, ss_draw, NULL, NULL
 };
 REGISTER_SCREEN(settings_def);
 
@@ -1427,7 +1651,9 @@ REGISTER_SCREEN(settings_def);
 
 static void open_settings(const char *key)
 {
-    Screen *f = nav_find(&settings_def);
+    Screen *f = nav_find(&settings_search_def);
+    if (f) nav_close(f);
+    f = nav_find(&settings_def);
     if (f) nav_close(f);
     NavArg a;
     memset(&a, 0, sizeof a);
@@ -1445,11 +1671,17 @@ void settings_route(const struct NavArg *a)
     open_settings(NULL);
 }
 
-/* a settings page by key (deep links, the companion, testdrive) */
+/* a settings page or row by key (deep links, the companion, testdrive); "search": the search over the settings (the
+ * yellow key, colorkeys.c) */
 REGISTER_ROUTE(NAV_SETTINGS_PAGE, settings_page_route, 10);
-void settings_page_route(const struct NavArg *a) { open_settings(a ? a->key : NULL); }
+void settings_page_route(const struct NavArg *a)
+{
+    int search = a && a->key && !strcmp(a->key, "search");
+    if (!search || !nav_find(&settings_def)) open_settings(!search && a ? a->key : NULL);
+    if (search) open_search("");
+}
 
-/* an info page by id ("about", "changes", "privacy", "licences") */
+/* an info page by id ("about", "changes", "privacy", "licences", "imprint"); Back returns to where it was asked for */
 REGISTER_ROUTE(NAV_INFO_PAGE, settings_info_route, 10);
 void settings_info_route(const struct NavArg *a) { open_settings(a && a->key ? a->key : "about"); }
 
@@ -1462,7 +1694,7 @@ int ss_state(char *out, size_t n)
     const char *page = top_page(st) >= 0 ? N(top_page(st))->key : "";
     const char *focus = "";
     char ft[96] = "";
-    if (st->in_list && info_of(st->sel) < 0 && st->focus >= 0 && st->focus < st->nrows) {
+    if (st->in_list && info_now(st) < 0 && st->focus >= 0 && st->focus < st->nrows) {
         const DRow *r = &st->rows[st->focus];
         if (r->kind == DR_RESET) focus = "reset";
         else if (r->kind == DR_HEADER) { snprintf(ft, sizeof ft, "info:%s", N(r->node)->key); focus = ft; }
@@ -1479,6 +1711,27 @@ int ss_state(char *out, size_t n)
 }
 
 #ifdef SHRUG_DESKTOP
+/* testdrive settings_rows_fit: rows whose text needs more height at the width drawn now than their place has, so it
+ * would stand in the next row; out names the first one */
+int ss_rows_short(char *out, size_t n)
+{
+    out[0] = 0;
+    if (!the_screen) return 0;
+    St *st = the_screen->st;
+    Geo g = geo(st);
+    float w = g.list_w - 2 * LIST_PAD;
+    int bad = 0;
+    for (int i = 0; i < st->nrows; i++) {
+        const DRow *r = &st->rows[i];
+        float need = row_h(st, r, w, i == st->focus && st->in_list);
+        float has = i + 1 < st->nrows ? st->rows[i + 1].y - ROW_GAP - r->y : r->h;
+        if (need <= has + 0.5f) continue;
+        if (!bad++) snprintf(out, n, "%s: needs %.0f px, has %.0f", r->node >= 0 ? title_of(r->node) : "reset",
+                             (double)need, (double)has);
+    }
+    return bad;
+}
+
 /* testdrive: put the list focus on the row with that key ("reset" = the reset row), as an aim does */
 int ss_focus_key(const char *key)
 {

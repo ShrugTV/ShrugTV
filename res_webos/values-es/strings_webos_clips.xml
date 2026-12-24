@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the tour's text size card (docs/arch/P29.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_tour_size_intro">Para la app y el chat. La imagen muestra el nivel marcado a tamaño real.</string>
+    <string name="webos_tour_size_normal">Normal</string>
+    <string name="webos_tour_size_large">Grande</string>
+    <string name="webos_tour_size_xlarge">Muy grande</string>
+    <string name="webos_tour_size_later">Más tarde: Ajustes → %1$s → %2$s</string>
+</resources>

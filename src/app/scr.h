@@ -27,6 +27,8 @@ enum {
                                  dropped. A deliberate difference to Android, which acts on the release */
 };
 
+/* as `in` of an overlay TRANS_SLIDE_UP is the way dialogs and menus come in (rise.h); every other
+ * one but TRANS_NONE is the page fade */
 typedef enum { TRANS_NONE, TRANS_FADE, TRANS_FADE_SCALE, TRANS_SLIDE_LEFT, TRANS_SLIDE_UP } Transition;
 
 typedef struct Screen Screen;

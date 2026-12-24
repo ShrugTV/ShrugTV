@@ -180,7 +180,7 @@ static void dbg_draw(Screen *s)
 
 REGISTER_SCREEN(debug_def);
 const ScreenDef debug_def = {
-    "debug", sizeof(Dbg), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "debug", sizeof(Dbg), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     dbg_enter, NULL, NULL, NULL, dbg_key, NULL, dbg_tick, dbg_draw, NULL, NULL
 };
 

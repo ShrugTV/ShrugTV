@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- webOS-only strings of P31: crash and freeze hint. -->
 <resources>
-    <string name="webos_crash_notice">ShrugTV 上次意外退出。报告在配套应用的“日志”标签页中。</string>
-    <string name="webos_freeze_notice">ShrugTV 上次停止响应。报告在配套应用的“日志”标签页中。</string>
+    <string name="webos_crash_notice">ShrugTV 上次意外退出。报告在“手机和浏览器”的“日志”标签页中。</string>
+    <string name="webos_freeze_notice">ShrugTV 上次停止响应。报告在“手机和浏览器”的“日志”标签页中。</string>
 </resources>

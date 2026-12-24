@@ -6,17 +6,22 @@
  * channel while a player is open and pref_notification_player_card is on. The gate (quiet.c, LiveCardGate) refuses it
  * while a card is up, for the playing channel, without a channel id, or within 120 s of the last card (monotonic
  * app_now(); counted per player instance like the ViewModel's controller: a new player starts with no last card). A
- * refused channel is dropped. The card stays 10 s, also while an overlay hides it (it reappears if the overlay closes
- * in time); every new item, a new player and closing the player dismiss it.
- * Keys only while no overlay is open: OK switches to that channel (player_switch), Back dismisses it. Both are taken
+ * refused channel is dropped. A favorite's new category uses the same card and gate, but does not
+ * start the 120 s of the live cards; notify.c keeps its own and offers a refused one again. The card stays 10 s, also
+ * while an overlay hides it (it reappears if the overlay closes in time); every new item, a new player and closing the
+ * player dismiss it.
+ * Keys only while no overlay is open: OK switches to that channel (player_switch), Back dismisses it. In the first
+ * NS_OK_AFTER_MS in which the card is seen (again after an overlay hid it) "Switch now" leaves OK to the picture, a
+ * click too (a press on its way to the bar switched the channel). Both are taken
  * before the player's own keys (extensions come first), as PlayerScreen.kt checks the card before the overlay/Back
  * cascade. Android also checks a raid card and the end-of-stream suggestion before it; player.h exposes neither, so
  * those two do not block the gate here (cr_P31.md 1; the raid card has no source yet, cr_P26.md 7).
  * Look: a note of the player's stack (notestack.h, opened by pl_cards_stack_open before the
  * extensions draw), the same glass box and padding (16 x 12 dp) as the raid card; avatar 44 dp round (only with an
- * avatar URL) and a 12 dp gap; "%1$s is live" Bold 16 sp white, the game 13 sp at 0.8 (only when set); below them the
- * raid card's glass pills "Switch now" (focused: OK) and "Stay" (Back). Left/Right move between the pills. The stack
- * starts under the clock and the info corner, so the sign of P32 no longer moves the card down.
+ * avatar URL) and a 12 dp gap; "%1$s is live" ("%1$s switched category") Bold 16 sp white, the
+ * game 13 sp at 0.8 (only when set); below them the raid card's glass pills "Switch now" (focused: OK) and "Stay"
+ * (Back). Left/Right move between the pills. The stack starts under the clock and the info corner, so the sign of P32
+ * no longer moves the card down.
  */
 #include "livecard.h"
 
@@ -48,9 +53,11 @@ static struct {
     Item it;
     Uint32 until;                     /* app_now() when it hides */
     long long last_ms;                /* liveCardShownAt (0 = none in this player) */
+    int category;                     /* the channel switched its category, else it went live */
     int shown_total;                  /* testdrive */
     int sel;                          /* the focused pill: 0 "Switch now" (OK by default), 1 "Stay" */
     Uint32 shown_at;                  /* app_now() when it came: the stack's fade-in */
+    Uint32 seen_at;                   /* its first frame on screen since it came or an overlay closed, 0 = hidden */
 } lc;
 
 static Argb white_a(float a) { return argb_fade(0xFFFFFFFF, a); }
@@ -82,20 +89,22 @@ int livecard_shown(Item *out)
     return lc.up;
 }
 
-int livecard_offer(const Item *it)
+int livecard_offer(const Item *it, int category)
 {
     if (!it || !player_is_open()) return 0;
     Item cur;
     long long cur_id = player_current(&cur) ? atoll(cur.user_id) : 0;
     long long now = (long long)app_now();
     if (!livecard_gate(now, lc.last_ms, atoll(it->user_id), cur_id, lc.up)) return 0;
-    LOGI("Player", "Live card: %s went live", it->login);
-    lc.last_ms = now > 0 ? now : 1;
+    LOGI("Player", "Live card: %s %s", it->login, category ? "switched category" : "went live");
+    lc.category = category;
+    if (!category) lc.last_ms = now > 0 ? now : 1;    /* a category card never costs a live card its turn */
     lc.it = *it;
     lc.up = 1;
     lc.until = app_now() + LIVECARD_SHOW_MS;
     lc.sel = 0;
     lc.shown_at = app_now();
+    lc.seen_at = 0;
     lc.shown_total++;
     app_dirty();
     app_dirty_at(lc.until);
@@ -107,8 +116,9 @@ static int lc_key(const KeyEv *k)
     if (!lc.up || player_overlay_open()) return 0;
     if (k->code == K_OK || k->code == K_ENTER) {
         if (k->act != KA_DOWN) return 0;
-        Item it = lc.it;
         int stay = lc.sel == 1;
+        if (!stay && (!lc.seen_at || app_now() - lc.seen_at < NS_OK_AFTER_MS)) return 0;
+        Item it = lc.it;
         dismiss();
         if (!stay) player_switch(&it, NULL, 0, -1);   /* OK on "Stay" (picked with Right or the pointer): as Back */
         return 1;
@@ -146,10 +156,11 @@ static void lc_event(int pev, const Item *it)
 
 static void lc_draw(void)
 {
-    if (!lc.up || player_overlay_open()) return;
+    if (!lc.up || player_overlay_open()) { lc.seen_at = 0; return; }
     const Item *m = &lc.it;
     char title[300];
-    TRF(title, sizeof title, S_player_live_card_title, TA_S(m->name[0] ? m->name : m->login));
+    TRF(title, sizeof title, lc.category ? S_webos_category_card : S_player_live_card_title,
+        TA_S(m->name[0] ? m->name : m->login));
     TextStyle ts = text_style(16, FW_BOLD), gs = text_style(13, FW_REGULAR);
     int avatar = m->avatar[0] != 0;
     float av = avatar ? dp(44) : 0, gap = avatar ? dp(12) : 0;
@@ -171,6 +182,7 @@ static void lc_draw(void)
     float w = 2 * PAD_H + colw, h = PAD_V + head + dp(10) + bh + PAD_V;
     Rectf r;
     if (!ns_place(w, h, &r)) return;
+    if (!lc.seen_at) lc.seen_at = app_now();
     float a = ns_fade(lc.shown_at, app_now());
     gfx_tag("livecard");
     gfx_push_alpha(a);
@@ -224,5 +236,4 @@ int livecard_init(void)
 
 #ifdef SHRUG_DESKTOP
 int livecard__shown_total(void) { return lc.shown_total; }
-Uint32 livecard__left_ms(void) { return lc.up ? lc.until - app_now() : 0; }
 #endif

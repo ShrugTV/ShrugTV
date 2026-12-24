@@ -32,26 +32,26 @@ extern const int gen_set_n;
 
 /* package-internal (settings_api.c, design_api.c, tests) */
 int  sm_vis_compute(int advanced, int developer, unsigned char *vis);
-int  sm_row_count(void);
-const char *sm_row_id(int i);
 int  sm_row_place(const char *saved, const char *id);
 void sm_row_move_up(const char *saved, const char *id, char *out, size_t n);
+int  sm_row_step(const char *saved, const char *id, int dir, char *out, size_t n);
 const char *sm_row_of(int i);
+int  sm_row_switch(int i);
 int  sm_children_in(int page, const unsigned char *vis, const char *row_order, int *out, int max);
 const char *sm_skin_name_in(Lang l, const char *id);
 int  sm_extra(int i, char *out, size_t n);
 const char *sm_hashed_user_id(char out[16]);
 
 static SetNode *nodes;            /* gen_set_nodes with the icon ids resolved, the device page's title set */
-static int *dep_node;             /* node index of each node's dependency switch, -1 none */
+static int *dep_node;             /* node index of each node's dependency (a switch, or a list with "off"), -1 none */
 static int ready;
 static int device = -1;            /* SD_*: set once on the main thread (sm_ready); sm_set_device for tests */
 static int build_device(void);
 static void device_apply(void);
 
-/* HomeRowOrder.DEFAULT */
+/* HomeRowOrder.DEFAULT, and "upcoming" as the twelfth */
 static const char *const ROWS[] = {
-    "followed_live", "live_history", "continue_watching", "followed_channels", "clips", "clips_surprise",
+    "followed_live", "upcoming", "live_history", "continue_watching", "followed_channels", "clips", "clips_surprise",
     "followed_categories", "past_broadcasts", "top_categories", "top_streams", "language_streams",
 };
 #define N_ROWS ((int)(sizeof ROWS / sizeof ROWS[0]))
@@ -98,9 +98,6 @@ int sm_edition_homelab(void) { return PREFS_EDITION_HOMELAB; }
 
 /* ---------------------------------------------------------------- HomeRowOrder */
 
-int sm_row_count(void) { return N_ROWS; }
-const char *sm_row_id(int i) { return i >= 0 && i < N_ROWS ? ROWS[i] : NULL; }
-
 /* Kotlin's trim(): Char.isWhitespace = Character.isWhitespace || isSpaceChar (TAB..CR, FS..US, every Zs, Zl, Zp).
  * The byte length of such a character at the start (back = 0) or at the end (back = 1) of [b, e), 0 if none. */
 static size_t kt_ws(const char *b, const char *e, int back)
@@ -123,7 +120,8 @@ static size_t kt_ws(const char *b, const char *e, int back)
     return ws ? n : 0;
 }
 
-/* HomeRowOrder.order: the saved ids (split at ',', trimmed, known only, first occurrence) then the missing ones */
+/* HomeRowOrder.order: the saved ids (split at ',', trimmed, known only, first occurrence) then the missing ones; in an
+ * order saved before "upcoming" existed it goes behind "followed_live" (home_rows.c does the same) */
 static int row_order(const char *saved, int *idx)
 {
     int n = 0;
@@ -150,9 +148,13 @@ static int row_order(const char *saved, int *idx)
         p = e + 1;
     }
     for (int k = 0; k < N_ROWS; k++) {
-        int seen = 0;
+        int seen = 0, at = n;
         for (int j = 0; j < n; j++) seen |= idx[j] == k;
-        if (!seen) idx[n++] = k;
+        if (seen) continue;
+        for (int j = 0; k == 1 && j < n; j++) if (idx[j] == 0) at = j + 1;
+        memmove(idx + at + 1, idx + at, sizeof *idx * (size_t)(n - at));
+        idx[at] = k;
+        n++;
     }
     return n;
 }
@@ -166,12 +168,37 @@ int sm_row_place(const char *saved, const char *id)
     return 0;
 }
 
+static void row_print(const int *idx, int c, char *out, size_t n)
+{
+    size_t o = 0;
+    if (n) out[0] = 0;
+    for (int j = 0; j < c && n; j++)
+        o += (size_t)snprintf(out + o, o < n ? n - o : 0, "%s%s", j ? "," : "", ROWS[idx[j]]);
+}
+
+static int row_at(const int *idx, int c, const char *id)
+{
+    for (int j = 0; j < c; j++)
+        if (id && !strcmp(ROWS[idx[j]], id)) return j;
+    return -1;
+}
+
+/* the TV's "Rows" list: one place up (dir -1) or down (1), no wrap; 0 = already at that end, out untouched */
+int sm_row_step(const char *saved, const char *id, int dir, char *out, size_t n)
+{
+    int idx[N_ROWS], c = row_order(saved, idx), at = row_at(idx, c, id), to = at + dir;
+    if (at < 0 || to < 0 || to >= c) return 0;
+    int v = idx[at];
+    idx[at] = idx[to];
+    idx[to] = v;
+    row_print(idx, c, out, n);
+    return 1;
+}
+
 /* HomeRowOrder.moveUp: the new value of pref_row_order (all 11 ids); the first one goes to the end */
 void sm_row_move_up(const char *saved, const char *id, char *out, size_t n)
 {
-    int idx[N_ROWS], c = row_order(saved, idx), at = -1;
-    for (int j = 0; j < c; j++)
-        if (id && !strcmp(ROWS[idx[j]], id)) at = j;
+    int idx[N_ROWS], c = row_order(saved, idx), at = row_at(idx, c, id);
     if (at >= 0) {
         int v = idx[at];
         memmove(idx + at, idx + at + 1, sizeof *idx * (size_t)(c - at - 1));
@@ -179,10 +206,7 @@ void sm_row_move_up(const char *saved, const char *id, char *out, size_t n)
         memmove(idx + to + 1, idx + to, sizeof *idx * (size_t)(c - 1 - to));
         idx[to] = v;
     }
-    size_t o = 0;
-    if (n) out[0] = 0;
-    for (int j = 0; j < c && n; j++)
-        o += (size_t)snprintf(out + o, o < n ? n - o : 0, "%s%s", j ? "," : "", ROWS[idx[j]]);
+    row_print(idx, c, out, n);
 }
 
 /* SettingsModel.rowOf: the row id of a "Rows" group (its "Move up" entry), NULL for anything else */
@@ -193,6 +217,16 @@ const char *sm_row_of(int i)
         if (!strncmp(gen_set_nodes[c].key, MOVE_PREFIX, sizeof MOVE_PREFIX - 1))
             return gen_set_nodes[c].key + sizeof MOVE_PREFIX - 1;
     return NULL;
+}
+
+/* the switch that puts a "Rows" group on the home screen, the group's first one; -1 for anything else. What else the
+ * group holds are settings of that home row. */
+int sm_row_switch(int i)
+{
+    if (!sm_row_of(i)) return -1;
+    for (int c = gen_set_nodes[i].first_child; c >= 0; c = gen_set_nodes[c].next_sibling)
+        if (gen_set_nodes[c].kind == SN_SWITCH) return c;
+    return -1;
 }
 
 /* ---------------------------------------------------------------- visibility (SettingsModel.visible) */
@@ -317,8 +351,25 @@ int sm_vis_compute(int advanced, int developer, unsigned char *vis)
 /* TV: advanced = "Show advanced settings", developer mode; recomputed when a preference changes */
 static unsigned char *tv_vis;
 static unsigned tv_prefs_ver = ~0u, structure_ver = 1;
-static int tv_device = -2;
+static int tv_device = -2, tv_reveal = -1, reveal = -1;
 static char tv_rows[256];
+
+void sm_reveal(int i) { reveal = i; }
+
+/* sm_reveal: the topmost hidden node on the way to the row, with everything below it that "advanced" would show */
+static void add_revealed(int i, unsigned char *vis)
+{
+    static unsigned char *all;
+    if (i <= 0 || i >= gen_set_n || vis[i]) return;
+    if (!all && !(all = calloc((size_t)gen_set_n, 1))) abort();
+    sm_vis_compute(1, pref_bool(PREF_pref_developer_mode), all);
+    if (!all[i]) return;                               /* another device's or a pending row: never */
+    int top = i;
+    while (gen_set_nodes[top].parent > 0 && !vis[gen_set_nodes[top].parent]) top = gen_set_nodes[top].parent;
+    for (int j = top; j < gen_set_n; j++)              /* XML order: a parent always comes before its children */
+        if (j == top || (gen_set_nodes[j].parent >= top && vis[gen_set_nodes[j].parent])) vis[j] = all[j];
+        else if (gen_set_nodes[j].parent < top) break;
+}
 
 static const unsigned char *tv(void)
 {
@@ -327,10 +378,11 @@ static const unsigned char *tv(void)
         tv_vis = calloc((size_t)(gen_set_n > 0 ? gen_set_n : 1), 1);
         if (!tv_vis) abort();
     }
-    if (tv_prefs_ver != prefs_version() || tv_device != device) {
+    if (tv_prefs_ver != prefs_version() || tv_device != device || tv_reveal != reveal) {
         static unsigned char *next;
         if (!next && !(next = calloc((size_t)(gen_set_n > 0 ? gen_set_n : 1), 1))) abort();
         sm_vis_compute(pref_bool(PREF_pref_show_advanced), pref_bool(PREF_pref_developer_mode), next);
+        add_revealed(reveal, next);
         const char *rows = pref_str(PREF_pref_row_order);
         int changed = memcmp(next, tv_vis, (size_t)gen_set_n) || strncmp(rows, tv_rows, sizeof tv_rows - 1);
         if (changed && tv_prefs_ver != ~0u) structure_ver++;
@@ -338,12 +390,14 @@ static const unsigned char *tv(void)
         snprintf(tv_rows, sizeof tv_rows, "%s", rows);
         tv_prefs_ver = prefs_version();
         tv_device = device;
+        tv_reveal = reveal;
     }
     return tv_vis;
 }
 
 int sm_visible(int i) { return i >= 0 && i < gen_set_n && tv()[i]; }
 unsigned sm_version(void) { tv(); return structure_ver; }
+void sm_touch(void) { structure_ver++; }
 
 int sm_enabled(int i)
 {
@@ -351,7 +405,8 @@ int sm_enabled(int i)
     if (i < 0 || i >= gen_set_n) return 0;
     int d = dep_node[i];
     if (d < 0) return 1;                               /* no dependency (or one outside the tree) */
-    return nodes[d].pref >= 0 ? pref_bool(nodes[d].pref) : 1;
+    if (nodes[d].pref < 0) return 1;
+    return nodes[d].kind == SN_LIST ? strcmp(pref_str(nodes[d].pref), "off") != 0 : pref_bool(nodes[d].pref);
 }
 
 /* Visible children of page in display order; groups of the "Rows" page sorted by row_order (inRowOrder). */
@@ -533,6 +588,10 @@ const char *sm_hashed_user_id(char out[16])
     return out;
 }
 
+/* The connection to Home Assistant in words, set by api_mqtt.c at start-up; NULL (no bridge, the unit tests) = the row
+ * keeps its description */
+const char *(*sm_mqtt_status)(Lang l, char *buf, size_t n);
+
 /* SettingsActivity.extra: 1 when the row has a runtime description (written to out, UI language) */
 int sm_extra(int i, char *out, size_t n)
 {
@@ -552,6 +611,7 @@ int sm_extra(int i, char *out, size_t n)
 #else
     if (!strcmp(k, "pref_buildType")) { snprintf(out, n, "%s", app_is_tv() ? "release" : "debug"); return 1; }
 #endif
+    if (!strcmp(k, "pref_mqtt_status") && sm_mqtt_status) { sm_mqtt_status(tr_lang(), out, n); return 1; }
     if (!strcmp(k, "pref_theme_reset")) {
         int c = theme_override_count();
         if (c == 0) snprintf(out, n, "%s", tr(S_theme_reset_none));
@@ -570,4 +630,11 @@ void sm_summary(int i, char *out, size_t n)
     if (s->kind == SN_ACTION && sm_extra(i, out, n)) return;
     const char *t = s->summary >= 0 ? tr(s->summary) : "";
     if (!strstr(t, "%s")) snprintf(out, n, "%s", t);
+    if (s->pref == PREF_pref_theme_animations && sm_device() == SD_WINDOWS) {    /* theme_system_still (#696) */
+        size_t o = strlen(out);
+        snprintf(out + o, n - o, " %s", tr(S_webos_theme_animations_windows));
+    }
+    /* the time of home's rest as well, where the device has no screen saver of its own (home_rest.h, #601) */
+    if (s->pref == PREF_pref_player_rest_after && (sm_device() == SD_WEBOS || sm_device() == SD_PC))
+        snprintf(out, n, "%s", tr(S_kino_rest_summary));
 }

@@ -4,13 +4,17 @@
  * A box in the middle of the screen (360 dp, Panel fill, 1 dp border glass 0.15, radius 16 dp x cornerScale) with the
  * rows Chat layout, Width, Side, Background (overlay layout only), Text size, Emotes, Height and Placement (height
  * below 100 % only). Up/Down move (no wrap), Left/Right step on key down (repeats step on), OK steps +1 on release,
- * Back closes and goes back to the control bar (the player does that when this returns 0). Every step is applied live
+ * Back closes and goes back to the control bar (the player does that when this returns 0). The pointer takes a row; a
+ * click on the left half of its value steps back, elsewhere on. Every step is applied live
  * and saved at once (ChatAppearance.save); text or emote size changes restart the chat when the box closes. Every
- * opening starts on the first row.
+ * opening starts on the first row, a long OK or a right click on the bar's chat button on Width (ca_focus_width,
+ *). A value never reaches its label: the transparent layout has a short name here, and what is still
+ * too long ends in an ellipsis.
  */
 #include "app.h"
 #include "anim.h"
 #include "chatcfg.h"
+#include "focus.h"
 #include "gfx.h"
 #include "keys.h"
 #include "strings_ids.h"
@@ -20,6 +24,10 @@
 
 #define CHATPANEL_DECLS_ONLY
 #include "chatpanel.c"
+
+#ifdef SHRUG_DESKTOP
+#include "testdrive.h"
+#endif
 
 #include <math.h>
 #include <stdio.h>
@@ -33,6 +41,7 @@ static struct {
     Spring fade;
     int closing;
     int swallow;            /* OK release/click of the opening press still to come */
+    float val_x0, val_mid;  /* the focused row's "◀ value ▶" as last drawn: its left edge and its middle */
 } A;
 
 int ca_is_open(void) { return A.open; }
@@ -71,6 +80,13 @@ void ca_close(void)
     app_dirty();
 }
 
+/* the bar's shortcut: right after ca_open, the highlight on Width */
+void ca_focus_width(void)
+{
+    int rows[R__N], n = rows_visible(rows);
+    for (int i = 0; i < n; i++) if (rows[i] == R_WIDTH) A.focus = i;
+}
+
 static void step(int row, int d)
 {
     ChatAppearance *a = cp_appearance();
@@ -99,6 +115,8 @@ int ca_key(const KeyEv *k)
     if (A.focus >= n) A.focus = n - 1;
     int row = rows[A.focus];
     int down = k->act == KA_DOWN || k->act == KA_REPEAT;
+    float px;
+    int ptr = keys_from_pointer(&px, NULL);
     switch (k->code) {
     case K_UP:
         if (down && A.focus > 0) A.focus--;
@@ -107,13 +125,14 @@ int ca_key(const KeyEv *k)
         if (down && A.focus < n - 1) A.focus++;
         return 1;
     case K_LEFT:
-        if (down) step(row, -1);
+        if (down && !ptr) step(row, -1);
         return 1;
     case K_RIGHT:
-        if (down) step(row, 1);
+        if (down && !ptr) step(row, 1);
         return 1;
     case K_OK: case K_ENTER:
-        if (k->act == KA_CLICK || k->act == KA_LONG) step(row, 1);
+        if (k->act == KA_CLICK || k->act == KA_LONG)
+            step(row, ptr && px >= A.val_x0 && px < A.val_mid ? -1 : 1);
         return 1;
     case K_BACK:
         if (k->act == KA_DOWN) {
@@ -139,7 +158,7 @@ static void value_text(int row, char *out, size_t n)
     switch (row) {
     case R_LAYOUT: {
         int id = a->layout == CHAT_LAYOUT_OVERLAY ? S_chat_layout_overlay
-               : a->layout == CHAT_LAYOUT_TRANSPARENT ? S_chat_layout_transparent : S_chat_layout_side_by_side;
+               : a->layout == CHAT_LAYOUT_TRANSPARENT ? S_webos_chat_layout_transparent_short : S_chat_layout_side_by_side;
         snprintf(out, n, "%s", tr(id));
         break;
     }
@@ -201,24 +220,51 @@ void ca_draw(void)
     gfx_tag("chat_adjust");
     Rectf box = rectf(x, y, W, H);
     gfx_rrect(box, rad(16), ARGB(0xF0, TV.c.surface));
-    gfx_rrect_stroke(box, rad(16), dp(1), glass(0.15f));
+    gfx_rrect_stroke(box, rad(16), dp(1), glass_tv(0.15f));
     float cy = y + PAD;
     text_draw(tr(S_player_more_chat_position), &title, NULL, x + PAD + dp(8), cy, TV.c.textMuted);
     cy += th + dp(8);
     float cw = W - 2 * PAD;
+#ifdef SHRUG_DESKTOP
+    int overlap = 0;
+#endif
     for (int i = 0; i < n; i++) {
         int f = i == A.focus;
         Rectf r = rectf(x + PAD, cy, cw, rh);
-        if (f) gfx_rrect(r, rad(8), 0xFFFFFFFFu);
-        Argb col = f ? TV.c.background : TV.c.text;
-        text_draw(tr(label_of(rows[i])), &label, NULL, r.x + RP, cy + (rh - lh) / 2, col);
-        char v[96], s[128];
+        focus_hit_rect(fid(&A, 1, i), r, f);
+        int lit = focus_lit(fid(&A, 1, i), f);
+        if (lit) gfx_rrect(r, rad(8), ARGB(0xFF, TV.c.ink));
+        Argb col = lit ? TV.c.background : TV.c.text;
+        float lw = text_draw(tr(label_of(rows[i])), &label, NULL, r.x + RP, cy + (rh - lh) / 2, col).w;
+        char v[96];
         value_text(rows[i], v, sizeof v);
+        char s[128];
         snprintf(s, sizeof s, "\xE2\x97\x80  %s  \xE2\x96\xB6", v);
-        float vw = text_measure(s, &value, NULL).w;
-        text_draw(s, &value, NULL, r.x + r.w - RP - vw, cy + (rh - vh) / 2, col);
+        float room = cw - 2 * RP - lw - dp(12), vw = text_measure(s, &value, NULL).w;
+        float vx = r.x + r.w - RP - vw, vy = cy + (rh - vh) / 2;
+        if (vw <= room) {
+            text_draw(s, &value, NULL, vx, vy, col);
+        } else {
+            /* too long for its row: shortened between its arrows */
+            float aw = text_measure("\xE2\x97\x80  ", &value, NULL).w, bw = text_measure("  \xE2\x96\xB6", &value, NULL).w;
+            TextBox vb = { room - aw - bw, 1, TXT_LEFT };
+            float tw = text_measure(v, &value, &vb).w;
+            vw = aw + tw + bw;
+            vx = r.x + r.w - RP - vw;
+            text_draw("\xE2\x97\x80", &value, NULL, vx, vy, col);
+            text_draw(v, &value, &vb, vx + aw, vy, col);
+            text_draw("  \xE2\x96\xB6", &value, NULL, vx + aw + tw, vy, col);
+        }
+        if (f) { A.val_x0 = vx; A.val_mid = vx + vw / 2; }
+#ifdef SHRUG_DESKTOP
+        if (vx < r.x + RP + lw + dp(8)) overlap = i + 1;
+        if (f) td_metric("chat_adjust_row", rows[i]);
+#endif
         cy += rh;
     }
+#ifdef SHRUG_DESKTOP
+    td_metric("chat_adjust_overlap", overlap);
+#endif
     cy += dp(8);
     text_draw(tr(S_chat_adjust_hint), &hint, NULL, x + PAD + dp(8), cy, TV.c.textMuted);
     gfx_tag(NULL);

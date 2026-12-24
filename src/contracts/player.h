@@ -78,8 +78,6 @@ int    player_current(Item *out);                 /* 1 = something plays */
 Rectf  player_video_rect(void);                   /* full screen, or shrunk for the side-by-side chat (170 ms glide) */
 void   player_set_chat_area(Rectf panel, int side_by_side);   /* chat view tells where it is (0x0 = none) */
 Rectf  player_card_area(void);                    /* where the live/raid cards go (next to the chat, player_live.md 5) */
-Rectf  player_video_padding(void);                /* overlays honour videoPadding */
-void   player_notice(const char *text, int ms);   /* hub "notify" while playing (notice card) */
 int    player_multiview(void);                   /* two streams side by side (pl_multi.c) */
 int    player_overlay_open(void);                 /* a player overlay (bar, switcher, menu) is shown */
 
@@ -92,5 +90,12 @@ int    colorkey(const KeyEv *k);                  /* keys.c, after mini_key; 1 =
 /* v1 append: the pointer over the mini player: a click opens the player, the page under it gets
  * neither hover nor click nor wheel. keys.c, before the page's pointer; 1 = consumed */
 int    mini_pointer(const SDL_Event *e);
+/* v1 append: back to the live channel watched before (pl_last.c), in the player and on the pages */
+int    last_channel_key(const KeyEv *k);          /* 1 = its key: 0 on a remote, Tab on the keyboard */
+int    last_channel(void);                        /* 1 = there is one to go to */
+void   last_channel_open(void);                   /* goes there; without one a short hint */
+/* v1 append: what the mini player plays with no player open, 0 = nothing (Windows' media controls,
+ * winmedia.c) */
+int    mini_current(Item *out);
 
 #endif

@@ -67,6 +67,8 @@ int clips_categories(const ItemList *pool, ClipsCat *out, int max);
 int clips_grow(int shown, int step, int total);       /* ClipsFeed.grow */
 /* ClipsFormat.duration: 0:18, 1:05, 1:02:03 */
 void clips_duration(int seconds, char *out, size_t n);
+/* n widths (at most 8) that together need more than room: the widest shrink to one common width, the rest keep theirs */
+void clips_fit_widths(float *w, int n, float room);
 /* ChannelLine text: "name  ·  game  ·  extra" without the empty parts. */
 void clips_join(char *out, size_t n, const char *a, const char *b, const char *c);
 

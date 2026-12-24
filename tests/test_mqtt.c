@@ -2,7 +2,8 @@
 /* Tests for src/services/mqtt.c and ha.c (P33): Android's HaDiscoveryTest, FollowedListTest and MqttBridgeTest
  * ported, the discovery and state JSON byte for byte, the MQTT 3.1.1 packets, and the bridge end to end against a small
  * MQTT broker inside this test on 127.0.0.1 (CONNECT/Last Will, retained messages, wildcards, QoS 1, takeover of a
- * client id). Never against the homelab broker: no discovery topics there.
+ * client id). ssl:// runs over a stand-in for libcurl's raw connection. Never against the homelab broker: no discovery
+ * topics there.
  * python tools/build.py test --pkg P33 --only test_mqtt */
 #define SDL_MAIN_HANDLED
 #ifdef _WIN32
@@ -17,18 +18,24 @@
 #include "app.h"
 #include "account.h"
 #include "events.h"
+#include "ha.h"
 #include "hub.h"
 #include "jobs.h"
 #include "jw.h"
+#include "keys.h"
 #include "model.h"
+#include "player.h"
 #include "prefs.h"
 #include "prefs_ids.h"
+#include "scr.h"
 #include "sj.h"
 #include "store.h"
 #include "strings_ids.h"
 #include "tapi.h"
+#include "toast.h"
 #include "tr.h"
 
+#include <curl/curl.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -47,36 +54,7 @@
 unsigned netstat_gen(void);
 unsigned netstat_gen(void) { return 0; }   /* the network status service (netstat.c): never back */
 
-/* ---- ha.c and mqtt.c (no header; cr_P33.md 1) ---- */
-enum { HA_INFO = 1, HA_AVATAR = 2, HA_PREVIEW = 4, HA_EVENTS = 8, HA_FOLLOWED = 16, HA_CONTROLS = 32, HA_ALL = 63 };
-typedef struct HaDisc {
-    char device_id[64], device_name[128], model[96], sw_version[40];
-    int commands;
-    char topic_prefix[72], discovery_prefix[72];
-    unsigned groups;
-    char base[144], node_id[80];
-    char owner_topic[160], discovery_root[176], availability_topic[176], state_topic[160], event_topic[160];
-    char followed_topic[160], command_wildcard[160];
-} HaDisc;
-typedef struct HaFollowItem {
-    const char *login, *name, *game, *title;
-    long long viewers;
-    int favorite;
-} HaFollowItem;
-typedef void (*HaConfigFn)(const char *topic, const char *payload, void *ud);
-void ha_normalise_url(const char *raw, char *out, size_t n);
-void ha_topic_prefix(const char *raw, char *out, size_t n);
-void ha_discovery_prefix(const char *raw, char *out, size_t n);
-void ha_device_id_from(const char *name, const char *hash, char *out, size_t n);
-void ha_disc_init(HaDisc *d, const char *device_id, const char *device_name, const char *model, const char *sw_version,
-                  int commands, const char *topic_prefix, const char *discovery_prefix, unsigned groups);
-int  ha_disc_configs(const HaDisc *d, const char (*qualities)[40], int n_qualities, HaConfigFn fn, void *ud);
-void ha_disc_counts_json(const HaDisc *d, JsonW *w);
-int  ha_disc_count(const HaDisc *d, unsigned group);
-char *ha_followed_build(const HaFollowItem *live, int n_live, const HaFollowItem *followed, int n_followed,
-                        long long now_ms);
-int  ha_state_json(const HubState *s, long long now_ms, const char *app_version, JsonW *w);
-
+/* ---- mqtt.c (no header; cr_P33.md 1) ---- */
 typedef struct { unsigned char *p; size_t n, cap; int oom; } MqBuf;
 int  mqtt__enc_connect(MqBuf *out, const char *client_id, const char *user, const char *password, const char *will_topic,
                        const char *will_payload, unsigned keep_alive);
@@ -85,8 +63,10 @@ int  mqtt__enc_subscribe(MqBuf *out, unsigned pid, const char *filter, int qos);
 long mqtt__frame(const unsigned char *p, size_t n, unsigned *hdr, size_t *body_off, size_t *body_len);
 int  mqtt__dec_publish(unsigned hdr, const unsigned char *b, size_t n, char *topic, size_t tn, unsigned *pid,
                        const unsigned char **payload, size_t *plen);
-int  mqtt_info_json(JsonW *w);
+int  mqtt_info_json(JsonW *w, Lang l);
 const char *mqtt_status_text(char *buf, size_t n);
+const char *mqtt_status_tr(Lang l, char *buf, size_t n);
+extern void (*mqtt_on_status)(void);
 void mqtt_start(void);
 void mqtt_stop(void);
 int  mqtt_running(void);
@@ -94,7 +74,8 @@ int  mqtt_init(void);
 void mqtt_quit(void);
 int  mqtt_action_status(const char *akey_, char *msg_, size_t msg_n_);
 void mqtt__set_timing(unsigned owner_wait, unsigned debounce, unsigned reconnect_first, unsigned reconnect_max,
-                      unsigned tick);
+                      unsigned tick, unsigned login_retry);
+void mqtt__screen_timing(unsigned look, unsigned idle);
 int  mqtt__threads(void);
 void mqtt__reset(void);
 
@@ -150,6 +131,14 @@ void app_thread_violation(const char *file, int line) { printf("thread violation
 const char *app_version(void) { return "1.61.1"; }
 int app_is_tv(void) { return 0; }
 int app_foreground(void) { return fk_fg; }
+Uint32 app_now(void) { return (Uint32)fk_clock; }
+static Uint32 fk_key;                 /* app_now() of the last key */
+Uint32 keys_last_interaction(void) { return fk_key; }
+static int fk_overlay;
+int player_overlay_open(void) { return fk_overlay; }
+static ScreenDef fk_def = { .name = "player" };
+static Screen fk_top = { .def = &fk_def };
+Screen *nav_top(void) { return &fk_top; }
 void app_post(void (*fn)(void *ud), void *ud)
 {
     tm_lock(&fk_mx);
@@ -228,6 +217,14 @@ void hub_dispatch(const char *name, const char *payload_json)
     if (fk_n_cmds < 32) snprintf(fk_cmds[fk_n_cmds++], 160, "%s %s", name, payload_json);
     tm_unlock(&fk_mx);
 }
+static int fk_unsent;
+void hub_event(const char *type, const char *data)
+{
+    (void)data;
+    tm_lock(&fk_mx);
+    if (!strcmp(type, "chat_not_sent")) fk_unsent++;
+    tm_unlock(&fk_mx);
+}
 static int n_cmds(void) { tm_lock(&fk_mx); int n = fk_n_cmds; tm_unlock(&fk_mx); return n; }
 
 /* prefs: the MQTT keys as text */
@@ -241,6 +238,7 @@ static const char *pref_key(PrefId id)
 {
     static const struct { PrefId id; const char *k; } K[] = {
         { PREF_pref_mqtt_password, "pref_mqtt_password" }, { PREF_pref_mqtt_url, "pref_mqtt_url" },
+        { PREF_pref_mqtt_user, "pref_mqtt_user" },
         { PREF_pref_mqtt_device_name, "pref_mqtt_device_name" }, { PREF_pref_mqtt_enabled, "pref_mqtt_enabled" },
         { PREF_pref_mqtt_entities_followed, "pref_mqtt_entities_followed" }, { PREF_pref_mqtt_commands, "pref_mqtt_commands" }
     };
@@ -309,13 +307,36 @@ Job *jobs_submit(JobPrio p, unsigned group, const char *dedupe_tag, JobRun run, 
 }
 
 /* strings */
-const char *tr(StrId id) { return id == S_settings_mqtt_status_value ? "MQTT: %1$s" : "?"; }
+const char *tr_in(Lang l, StrId id)
+{
+    static const struct { StrId id; const char *t; } T[] = {
+        { S_settings_mqtt_status_value, "MQTT: %1$s" }, { S_webos_mqtt_off, "Off" },
+        { S_webos_mqtt_no_address, "No address" }, { S_webos_mqtt_connecting, "Connecting" },
+        { S_webos_mqtt_connected, "Connected to %1$s" }, { S_webos_mqtt_login, "Login refused" },
+        { S_webos_mqtt_unreachable, "Not reachable: %1$s" }, { S_webos_mqtt_host, "Not found: %1$s" },
+        { S_webos_mqtt_cert, "Certificate" }, { S_webos_mqtt_tls, "No TLS" }, { S_webos_mqtt_lost, "Lost" },
+        { S_webos_mqtt_refused, "Refused" }, { S_webos_mqtt_login_toast, "Check the password" }
+    };
+    if (l == LANG_DE && id == S_webos_mqtt_connected) return "Verbunden mit %1$s";
+    for (size_t i = 0; i < sizeof T / sizeof *T; i++) if (T[i].id == id) return T[i].t;
+    return "?";
+}
+Lang tr_lang(void) { return LANG_EN; }
+const char *tr(StrId id) { return tr_in(LANG_EN, id); }
 int tr_format(char *out, size_t n, const char *tmpl, const TrArg *a, int na)
 {
     const char *p = strstr(tmpl, "%1$s");
     if (!p || na < 1) return snprintf(out, n, "%s", tmpl);
     return snprintf(out, n, "%.*s%s%s", (int)(p - tmpl), tmpl, a[0].s, p + 4);
 }
+int tr_format_in(Lang l, char *out, size_t n, const char *tmpl, const TrArg *a, int na)
+{
+    (void)l;
+    return tr_format(out, n, tmpl, a, na);
+}
+static int fk_toasts;
+static char fk_toast[200];
+void toast_system(const char *text) { fk_toasts++; snprintf(fk_toast, sizeof fk_toast, "%s", text); }
 
 /* ------------------------------------------------------------------------------------ a small broker */
 
@@ -342,6 +363,7 @@ static struct {
     TMutex mx;
     bsock lst;
     int port, running, stop_req, refuse_rc;
+    int connects;                  /* CONNECT packets */
     BClient c[8];
     int n;
     BMsg retained[128];
@@ -451,6 +473,7 @@ static int b_handle(int ci, unsigned hdr, const unsigned char *b, size_t n)
         if (flags & 0x80) { l = rd16(b + o); rdstr(b + o + 2, l, c->user, sizeof c->user); o += 2 + l; }
         if (flags & 0x40) { l = rd16(b + o); rdstr(b + o + 2, l, c->pass, sizeof c->pass); o += 2 + l; }
         (void)n;
+        br.connects++;
         unsigned char ack[4] = { 0x20, 2, 0, (unsigned char)br.refuse_rc };
         send(c->s, (const char *)ack, 4, 0);
         if (br.refuse_rc) return -1;
@@ -606,6 +629,90 @@ static void broker_stop(void)
     br.running = 0;
 }
 
+/* ---- libcurl's raw connection (CONNECT_ONLY) for ssl://: the same bytes without TLS on a socket that never blocks.
+ * recv hands out at most 40 bytes at a time and keeps the rest, as decrypted bytes the socket no longer shows. */
+typedef struct { bsock s; char url[300]; long connect_only, alpn; unsigned char in[65536]; size_t n; } FkCurl;
+static int fk_tls_rc;                              /* what curl_easy_perform answers instead of connecting */
+static char fk_tls_url[300];
+static CURL *fc_init(void) { FkCurl *f = calloc(1, sizeof *f); f->s = BBAD; f->alpn = 1; return f; }
+static CURLcode fc_setopt(CURL *c, CURLoption o, ...)
+{
+    FkCurl *f = (FkCurl *)c;
+    va_list ap;
+    va_start(ap, o);
+    if (o == CURLOPT_URL) snprintf(f->url, sizeof f->url, "%s", va_arg(ap, const char *));
+    if (o == CURLOPT_CONNECT_ONLY) f->connect_only = va_arg(ap, long);
+    if (o == CURLOPT_SSL_ENABLE_ALPN) f->alpn = va_arg(ap, long);
+    va_end(ap);
+    return CURLE_OK;
+}
+static CURLcode fc_perform(CURL *c)
+{
+    FkCurl *f = (FkCurl *)c;
+    snprintf(fk_tls_url, sizeof fk_tls_url, "%s", f->url);
+    if (fk_tls_rc) return (CURLcode)fk_tls_rc;
+    if (!f->connect_only || f->alpn) return CURLE_FAILED_INIT;
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(0x7F000001);
+    a.sin_port = htons((unsigned short)atoi(strrchr(f->url, ':') + 1));
+    f->s = socket(AF_INET, SOCK_STREAM, 0);
+    return connect(f->s, (struct sockaddr *)&a, sizeof a) ? CURLE_COULDNT_CONNECT : CURLE_OK;
+}
+static CURLcode fc_getinfo(CURL *c, CURLINFO i, ...)
+{
+    va_list ap;
+    va_start(ap, i);
+    if (i == CURLINFO_ACTIVESOCKET) *va_arg(ap, curl_socket_t *) = (curl_socket_t)((FkCurl *)c)->s;
+    va_end(ap);
+    return CURLE_OK;
+}
+static void fc_cleanup(CURL *c) { FkCurl *f = (FkCurl *)c; if (f->s != BBAD) BCLOSE(f->s); free(f); }
+static CURLcode fc_send(CURL *c, const void *d, size_t n, size_t *sent)
+{
+    static int turn;
+    *sent = 0;
+    if (++turn % 3 == 0) return CURLE_AGAIN;       /* now and then the TLS layer takes nothing */
+    int r = send(((FkCurl *)c)->s, (const char *)d, (int)(n > 900 ? 900 : n), 0);
+    if (r <= 0) return CURLE_SEND_ERROR;
+    *sent = (size_t)r;
+    return CURLE_OK;
+}
+static CURLcode fc_recv(CURL *c, void *d, size_t n, size_t *got)
+{
+    FkCurl *f = (FkCurl *)c;
+    *got = 0;
+    if (!f->n) {
+        bpollfd p;
+        p.fd = f->s;
+        p.events = POLLIN;
+        p.revents = 0;
+        if (BPOLL(&p, 1, 0) <= 0) return CURLE_AGAIN;
+        int r = recv(f->s, (char *)f->in, (int)sizeof f->in, 0);
+        if (r < 0) return CURLE_RECV_ERROR;
+        if (r == 0) return CURLE_OK;               /* closed: OK with 0 bytes, as libcurl says it */
+        f->n = (size_t)r;
+    }
+    size_t k = f->n < 40 ? f->n : 40;
+    if (k > n) k = n;
+    memcpy(d, f->in, k);
+    memmove(f->in, f->in + k, f->n -= k);
+    *got = k;
+    return CURLE_OK;
+}
+void *net_curl_fn(const char *name)
+{
+    static const struct { const char *n; void *f; } FN[] = {
+        { "curl_easy_init", (void *)fc_init }, { "curl_easy_setopt", (void *)fc_setopt },
+        { "curl_easy_perform", (void *)fc_perform }, { "curl_easy_getinfo", (void *)fc_getinfo },
+        { "curl_easy_cleanup", (void *)fc_cleanup }, { "curl_easy_send", (void *)fc_send },
+        { "curl_easy_recv", (void *)fc_recv } };
+    for (size_t i = 0; i < sizeof FN / sizeof *FN; i++) if (!strcmp(FN[i].n, name)) return FN[i].f;
+    return NULL;
+}
+const char *net_ca_path(void) { return "cacert.pem"; }
+
 /* received[topic] of the Android test; NULL when nothing came on it */
 static char *got(const char *topic)
 {
@@ -642,6 +749,8 @@ static void inject(const char *topic, const char *payload, int retain)
     tm_unlock(&br.mx);
 }
 static int publishes(void) { tm_lock(&br.mx); int n = br.publishes; tm_unlock(&br.mx); return n; }
+static int connects(void) { tm_lock(&br.mx); int n = br.connects; tm_unlock(&br.mx); return n; }
+static void refuse(int rc) { tm_lock(&br.mx); br.refuse_rc = rc; tm_unlock(&br.mx); }
 static void kick(const char *id) { tm_lock(&br.mx); snprintf(br.kick_id, sizeof br.kick_id, "%s", id); br.kick = 1; tm_unlock(&br.mx); }
 static int client_ids(char *first, size_t n)
 {
@@ -659,6 +768,7 @@ static int client_ids(char *first, size_t n)
 static void status(char *out) { mqtt_status_text(out, 200); }
 static int status_is(const char *s) { char b[200]; status(b); return !strcmp(b, s); }
 static int status_starts(const char *s) { char b[200]; status(b); return !strncmp(b, s, strlen(s)); }
+static int words_are(const char *s) { char b[300]; return !strcmp(mqtt_status_tr(LANG_EN, b, sizeof b), s); }
 
 static void wait_threads_gone(void)
 {
@@ -736,7 +846,7 @@ static void discovery_tests(void)
     char q[3][40] = { "Auto", "1080p60 (source)", "720p60" };
     disc(&d, "wohnzimmer", "Wohnzimmer", 1, "shrugtv", "homeassistant", HA_ALL);
     int n = ha_disc_configs(&d, (const char (*)[40])q, 3, collect, &c);
-    CHECK(n == 22 && c.n == 22);
+    CHECK(n == 23 && c.n == 23);
     /* every entity has device, unique id and availability */
     char ids[64][120];
     int n_ids = 0, unique = 1, shape = 1;
@@ -767,6 +877,10 @@ static void discovery_tests(void)
     CHECK_STR(c.topic[0], "homeassistant/sensor/shrugtv_wohnzimmer/status/config");
     CHECK(strstr(config_of(&c, "/sensor/shrugtv_wohnzimmer/channel/"),
                  "\"value_template\":\"{{ value_json.channel if value_json.channel else 'none' }}\"") != NULL);
+    CHECK(strstr(config_of(&c, "/binary_sensor/shrugtv_wohnzimmer/screen_idle/"),
+                 "\"state_topic\":\"shrugtv/wohnzimmer/state\",\"value_template\":"
+                 "\"{{ 'ON' if value_json.screen_idle | default(false) else 'OFF' }}\"") != NULL);
+    CHECK(strstr(config_of(&c, "/event/shrugtv_wohnzimmer/events/"), "\"followed_live\",\"followed_category\"") != NULL);
     CHECK(strstr(config_of(&c, "/number/shrugtv_wohnzimmer/volume/"),
                  "\"command_topic\":\"shrugtv/wohnzimmer/cmd/volume\",\"min\":0,\"max\":100,\"step\":5,\"mode\":\"slider\","
                  "\"unit_of_measurement\":\"%\"}") != NULL);
@@ -813,13 +927,13 @@ static void discovery_tests(void)
     int off = 1;
     for (int i = 0; i < c.n; i++) if ((strstr(c.topic[i], "/image/") || strstr(c.topic[i], "/event/")) && c.payload[i][0]) off = 0;
     CHECK(off && config_of(&c, "/sensor/shrugtv_tv/status/")[0]);
-    CHECK(ha_disc_count(&d, HA_INFO) == 6 && ha_disc_count(&d, HA_AVATAR) == 1 && ha_disc_count(&d, HA_PREVIEW) == 1 &&
+    CHECK(ha_disc_count(&d, HA_INFO) == 7 && ha_disc_count(&d, HA_AVATAR) == 1 && ha_disc_count(&d, HA_PREVIEW) == 1 &&
           ha_disc_count(&d, HA_EVENTS) == 1 && ha_disc_count(&d, HA_FOLLOWED) == 2 && ha_disc_count(&d, HA_CONTROLS) == 11);
     CHECK(ha_disc_count(&d, 0) == n);
     JsonW w;
     jw_init(&w, 0);
     ha_disc_counts_json(&d, &w);
-    CHECK_STR(jw_cstr(&w), "{\"info\":6,\"avatar\":1,\"preview\":1,\"events\":1,\"followed\":2,\"controls\":11}");
+    CHECK_STR(jw_cstr(&w), "{\"info\":7,\"avatar\":1,\"preview\":1,\"events\":1,\"followed\":2,\"controls\":11}");
     jw_free(&w);
     configs_free(&c);
 
@@ -1047,6 +1161,8 @@ static void codec_tests(void)
 static void announces_publishes_and_takes_commands(void)
 {
     setup();
+    fk_unsent = 0;
+    inject("shrugtv/testzimmer/cmd/chat_message", "from yesterday", 1);     /* lies on the broker (retained) */
     mqtt_start();
     WAIT("online", 5000, got_eq("shrugtv/testzimmer/availability", "online"));
     WAIT("discovery", 3000, got("homeassistant/sensor/shrugtv_testzimmer/status/config") != NULL);
@@ -1070,6 +1186,11 @@ static void announces_publishes_and_takes_commands(void)
     CHECK_STR(fk_cmds[0], "play_pause PRESS");
     CHECK_STR(fk_cmds[1], "watch Bonjwa");
     CHECK_STR(fk_cmds[2], "watch not a login!");   /* hub_parse (P16) drops it, as HubCommandRouter */
+    /* a retained chat message would go out at every connect: refused and reported; one sent now is passed on */
+    CHECK(fk_unsent == 1);
+    inject("shrugtv/testzimmer/cmd/chat_message", "hi", 0);
+    WAIT("chat message", 3000, n_cmds() >= 4);
+    CHECK_STR(fk_cmds[3], "chat_message hi");
     CHECK(status_is("connected"));
 
     /* a state change goes out after the debounce, a quality change re-sends the discovery */
@@ -1089,9 +1210,12 @@ static void announces_publishes_and_takes_commands(void)
     /* /api/mqtt (MqttBridge.info) */
     JsonW w;
     jw_init(&w, 0);
-    CHECK(mqtt_info_json(&w) == 0);
+    CHECK(mqtt_info_json(&w, LANG_DE) == 0);
     Sj *o = sj_parse(jw_cstr(&w));
     CHECK_STR(sj_str(o, "status"), "connected");
+    char words[80];
+    snprintf(words, sizeof words, "Verbunden mit 127.0.0.1:%d", br.port);
+    CHECK_STR(sj_str(o, "text"), words);             /* in the language of the phone page */
     CHECK(sj_bool(o, "connected", 0) && sj_bool(o, "enabled", 0) && !sj_bool(o, "tls", 1) && !sj_has(o, "name_taken"));
     char broker[64];
     snprintf(broker, sizeof broker, "tcp://127.0.0.1:%d", br.port);
@@ -1106,8 +1230,11 @@ static void announces_publishes_and_takes_commands(void)
     sj_free(o);
     jw_free(&w);
     char msg[200];
+    int before = connects();
     CHECK(mqtt_action_status("pref_mqtt_status", msg, sizeof msg) == 1);
-    CHECK_STR(msg, "MQTT: connected");
+    snprintf(words, sizeof words, "MQTT: Connected to 127.0.0.1:%d", br.port);
+    CHECK_STR(msg, words);
+    CHECK(connects() == before && status_is("connected"));   /* a connection that is up stays */
 
     mqtt_stop();
     CHECK(status_is("off"));
@@ -1169,7 +1296,7 @@ static void a_taken_name_gets_a_code(void)
     char id[64], topic[128];
     JsonW w;
     jw_init(&w, 0);
-    mqtt_info_json(&w);
+    mqtt_info_json(&w, LANG_EN);
     Sj *o = sj_parse(jw_cstr(&w));
     snprintf(id, sizeof id, "%s", sj_str(o, "device_id"));
     CHECK(!strncmp(id, "testzimmer_", 11) && strlen(id) == 15 && sj_bool(o, "name_taken", 0));
@@ -1195,34 +1322,207 @@ static void a_taken_name_gets_a_code(void)
 
 /* ------------------------------------------------------------------------------------- P33 extras */
 
+static int moved;                                    /* calls of mqtt_on_status */
+static void on_moved(void) { moved++; }
+
+#define STATE_TOPIC "shrugtv/testzimmer/state"
+#define IDLE_ON "\"screen_idle\":true"
+
+/* the binary sensor "Screen not needed": only sound, the chat hidden, the player in front and no key for 30 s
+ * */
+static void nobody_needs_the_picture(void)
+{
+    setup();
+    mqtt__screen_timing(20, 30000);
+    fk_key = (Uint32)fk_clock;
+    HubState s;
+    hub_get(&s);
+    s.chat_visible = 1;
+    s.audio_only = 1;
+    hub_set(&s);
+    mqtt_start();
+    WAIT("only sound, with the chat", 5000, got_has(STATE_TOPIC, "\"audio_only\":true"));
+    advance(40000);
+    tsleep(150);
+    pump_main();
+    tsleep(150);
+    CHECK(!got_has(STATE_TOPIC, IDLE_ON));                      /* somebody may be reading the chat */
+    s.chat_visible = 0;
+    hub_set(&s);
+    fk_key = (Uint32)fk_clock;                       /* hidden with a key */
+    WAIT("the chat is hidden", 3000, got_has(STATE_TOPIC, "\"chat_visible\":false"));
+    tsleep(150);
+    pump_main();
+    tsleep(150);
+    CHECK(!got_has(STATE_TOPIC, IDLE_ON));
+    advance(29000);
+    tsleep(150);
+    pump_main();
+    tsleep(150);
+    CHECK(!got_has(STATE_TOPIC, IDLE_ON));
+    advance(1000);
+    WAIT("30 s without a key", 3000, got_has(STATE_TOPIC, IDLE_ON));
+    fk_key = (Uint32)fk_clock;
+    WAIT("a key", 3000, !got_has(STATE_TOPIC, IDLE_ON));
+    advance(30000);
+    WAIT("idle again", 3000, got_has(STATE_TOPIC, IDLE_ON));
+    fk_overlay = 1;
+    WAIT("a menu lies over the player", 3000, !got_has(STATE_TOPIC, IDLE_ON));
+    fk_overlay = 0;
+    WAIT("closed", 3000, got_has(STATE_TOPIC, IDLE_ON));
+    fk_def.name = "channel";
+    WAIT("a page lies over the player", 3000, !got_has(STATE_TOPIC, IDLE_ON));
+    fk_def.name = "player";
+    WAIT("back in the player", 3000, got_has(STATE_TOPIC, IDLE_ON));
+    fk_fg = 0;
+    WAIT("another app is in front", 3000, !got_has(STATE_TOPIC, IDLE_ON));
+    fk_fg = 1;
+    WAIT("in front again", 3000, got_has(STATE_TOPIC, IDLE_ON));
+    s.status = HUB_PAUSED;
+    hub_set(&s);
+    WAIT("paused", 3000, got_has(STATE_TOPIC, "\"status\":\"paused\""));
+    CHECK(got_has(STATE_TOPIC, IDLE_ON));                       /* a pause from the phone does not light up the room */
+    s.status = HUB_ERROR;
+    hub_set(&s);
+    WAIT("a failure", 3000, got_has(STATE_TOPIC, "\"status\":\"error\"") && !got_has(STATE_TOPIC, IDLE_ON));
+    s.status = HUB_PLAYING;
+    s.audio_only = 0;
+    hub_set(&s);
+    WAIT("the picture is back", 3000, got_has(STATE_TOPIC, "\"audio_only\":false") && !got_has(STATE_TOPIC, IDLE_ON));
+    teardown();
+}
+
+/* a wrong password: one toast, no second try after the normal backoff; at once after a changed setting or OK on the
+ * row */
+static void a_refused_login(void)
+{
+    setup();
+    pump_main();
+    refuse(4);
+    fk_toasts = moved = 0;
+    mqtt_on_status = on_moved;
+    int before = connects();
+    mqtt_start();
+    WAIT("refused", 3000, status_is("cannot connect: connection refused: bad user name or password"));
+    CHECK(words_are("Login refused"));
+    WAIT("toast", 1000, fk_toasts == 1);
+    CHECK_STR(fk_toast, "Check the password");
+    CHECK(moved == 2);                               /* off -> connecting -> refused: the settings page draws twice */
+    tsleep(700);                                     /* the backoff would have tried at 100, 300 and 700 ms */
+    pump_main();
+    CHECK(connects() == before + 1 && fk_toasts == 1);
+    /* OK on "Connection status" tries again at once, without a second toast */
+    char msg[200];
+    mqtt_action_status("pref_mqtt_status", msg, sizeof msg);
+    CHECK(!strcmp(msg, "MQTT: Connecting") || !strcmp(msg, "MQTT: Login refused"));
+    WAIT("second try", 3000, connects() == before + 2);
+    WAIT("refused again", 3000, words_are("Login refused"));
+    pump_main();
+    CHECK(fk_toasts == 1);
+    /* a changed setting too, and a password that is still wrong is worth a new hint */
+    refuse(5);
+    set_pref(PREF_pref_mqtt_user, "somebody");
+    advance(1500);
+    WAIT("third try", 3000, connects() == before + 3 &&
+         status_is("cannot connect: connection refused: not authorized"));
+    WAIT("a new hint", 1000, fk_toasts == 2);
+    refuse(0);
+    set_pref(PREF_pref_mqtt_user, "tv");
+    advance(1500);
+    WAIT("connected", 5000, status_is("connected"));
+
+    /* a login that worked is refused for a while (Home Assistant restarts): the normal backoff, no hint */
+    refuse(5);
+    before = connects();
+    char ids[300];
+    ids[0] = 0;
+    client_ids(ids, sizeof ids);
+    if (strchr(ids, '|')) *strchr(ids, '|') = 0;
+    kick(ids);
+    WAIT("tries on", 3000, connects() >= before + 3 && words_are("Login refused"));
+    CHECK(fk_toasts == 2);
+    refuse(0);
+    WAIT("back by itself", 3000, status_is("connected"));
+    CHECK(fk_toasts == 2);
+    /* refused for good: the hint after LOGIN_TRIES, then the long pause */
+    refuse(5);
+    before = connects();
+    kick(ids);
+    WAIT("given up", 8000, fk_toasts == 3);
+    CHECK(connects() == before + 10);
+    tsleep(600);
+    CHECK(connects() == before + 10);
+    refuse(0);
+    mqtt_on_status = NULL;
+    teardown();
+}
+
+/* ssl://: the same bridge over libcurl's raw connection */
+static void encrypted(void)
+{
+    setup();
+    fk_toasts = 0;
+    snprintf(fk_pref[PREF_pref_mqtt_url], 300, "mqtts://127.0.0.1:%d", br.port);
+    mqtt_start();
+    WAIT("online over TLS", 8000, got_eq("shrugtv/testzimmer/availability", "online"));
+    char url[80];
+    snprintf(url, sizeof url, "https://127.0.0.1:%d/", br.port);
+    CHECK_STR(fk_tls_url, url);
+    WAIT("state", 5000, got_has("shrugtv/testzimmer/state", "Papaplatte"));
+    WAIT("connected", 3000, status_is("connected"));
+    /* a long command arrives in many small pieces */
+    char big[1500];
+    memset(big, 'a', sizeof big - 1);
+    big[sizeof big - 1] = 0;
+    inject("shrugtv/testzimmer/cmd/chat_message", big, 0);
+    WAIT("command", 5000, n_cmds() == 1 && !strncmp(fk_cmds[0], "chat_message aaaa", 17));
+    JsonW w;
+    jw_init(&w, 0);
+    mqtt_info_json(&w, LANG_EN);
+    Sj *o = sj_parse(jw_cstr(&w));
+    CHECK(sj_bool(o, "tls", 0) && sj_bool(o, "connected", 0));
+    sj_free(o);
+    jw_free(&w);
+    mqtt_stop();
+    WAIT("offline", 3000, got_eq("shrugtv/testzimmer/availability", "offline"));
+    wait_threads_gone();
+    CHECK(client_ids(NULL, 0) == 0);
+
+    /* what libcurl refuses, in words: never a connection without a checked certificate */
+    static const struct { int rc; const char *line, *words; } E[] = {
+        { CURLE_PEER_FAILED_VERIFICATION, "cannot connect: the broker's certificate is not trusted", "Certificate" },
+        { CURLE_SSL_CONNECT_ERROR, "cannot connect: no TLS connection (libcurl 35)", "No TLS" },
+        { CURLE_COULDNT_RESOLVE_HOST, "cannot connect: unknown host 127.0.0.1", "Not found: 127.0.0.1" },
+    };
+    for (size_t i = 0; i < sizeof E / sizeof *E; i++) {
+        fk_tls_rc = E[i].rc;
+        mqtt_start();
+        WAIT("TLS error", 3000, status_is(E[i].line));
+        CHECK(words_are(E[i].words));
+        mqtt_stop();
+        wait_threads_gone();
+    }
+    fk_tls_rc = 0;
+    CHECK(fk_toasts == 0);
+    teardown();
+}
+
 static void settings_and_restart(void)
 {
     setup();
-    char st[200];
     /* switched off: no connection, status off; no address: "no broker address" */
     snprintf(fk_pref[PREF_pref_mqtt_enabled], 300, "false");
     mqtt_start();
-    CHECK(!mqtt_running() && status_is("off"));
+    CHECK(!mqtt_running() && status_is("off") && words_are("Off"));
     snprintf(fk_pref[PREF_pref_mqtt_enabled], 300, "true");
     snprintf(fk_pref[PREF_pref_mqtt_url], 300, " ");
     mqtt_start();
-    CHECK(!mqtt_running() && status_is("no broker address"));
-    snprintf(fk_pref[PREF_pref_mqtt_url], 300, "ssl://127.0.0.1:%d", br.port);
-    mqtt_start();
-    status(st);
-    CHECK(!mqtt_running() && !strncmp(st, "error: ", 7));
-    /* a refused login */
-    snprintf(fk_pref[PREF_pref_mqtt_url], 300, "mqtt://127.0.0.1:%d", br.port);
-    br.refuse_rc = 4;
-    mqtt_start();
-    WAIT("refused", 3000, status_is("cannot connect: connection refused: bad user name or password"));
-    mqtt_stop();
-    wait_threads_gone();
-    br.refuse_rc = 0;
+    CHECK(!mqtt_running() && status_is("no broker address") && words_are("No address"));
     /* nobody listening */
     snprintf(fk_pref[PREF_pref_mqtt_url], 300, "127.0.0.1:1");
     mqtt_start();
     WAIT("cannot connect", 5000, status_starts("cannot connect: "));
+    CHECK(words_are("Not reachable: 127.0.0.1:1"));
     mqtt_stop();
     wait_threads_gone();
 
@@ -1334,7 +1634,7 @@ int main(void)
     followed_tests();
     state_json_tests();
     codec_tests();
-    mqtt__set_timing(300, 100, 100, 400, 20);
+    mqtt__set_timing(300, 100, 100, 400, 20, 600000);
     mqtt_init();                                     /* prefs, EV_FOREGROUND and EV_HUB_EVENT listeners */
     fk_n_timers = 0;
     if (broker_start(0) <= 0) {
@@ -1345,6 +1645,9 @@ int main(void)
     last_will_when_the_connection_breaks();
     reconnects_after_the_broker_restarts();
     a_taken_name_gets_a_code();
+    a_refused_login();
+    encrypted();
+    nobody_needs_the_picture();
     settings_and_restart();
     linger_and_followed();
     quit_says_goodbye();

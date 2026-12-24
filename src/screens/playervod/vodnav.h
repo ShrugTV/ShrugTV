@@ -29,7 +29,7 @@ void vod_format_time(long ms, char *out, size_t n);                           /*
 /* remaining time and end: the wall-clock time the rest takes at speed rate (rate <= 0 = 1.0),
  * 0 when pos is at or past dur, -1 when dur is not known */
 long vod_left_ms(long pos_ms, long dur_ms, float rate);
-/* a clock time in the app's format pref_clock_time_format: "h:mm a" -> "9:05 PM", "HH:mm" -> "09:05", else "9:05" */
+/* a clock time in the app's format pref_clock_time_format (fmt.h fmt_time_of_day) */
 void vod_clock_hm(int hour, int min, const char *fmt, char *out, size_t n);
 
 /* ---- chapters (VodChapters, GqlParser.parseVideoChapters) ---- */

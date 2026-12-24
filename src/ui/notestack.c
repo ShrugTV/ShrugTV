@@ -6,6 +6,7 @@
  * stroke); nothing is rasterised per frame. ns_keys() is one pointer per frame.
  */
 #include "notestack.h"
+#include "anim.h"
 #include "app.h"
 #include "gfx.h"
 #include "theme.h"
@@ -75,7 +76,7 @@ void ns_box(Rectf r, float alpha)
 float ns_fade(Uint32 since, Uint32 now)
 {
     Uint32 el = now - since;
-    if (el >= NS_FADE_MS) return 1.0f;
+    if (el >= NS_FADE_MS || anim_still()) return 1.0f;
     app_animating();
     float f = (float)el / NS_FADE_MS;
     return 1 - (1 - f) * (1 - f);

@@ -31,8 +31,8 @@
     <string name="player_mini_ask_keys">OK: mini player · BACK: leave</string>
     <string name="player_mini_full">Full screen</string>
     <string name="player_mini_close">Close</string>
-    <string name="colorkey_favorite_added">Added to favourites</string>
-    <string name="colorkey_favorite_removed">Removed from favourites</string>
+    <string name="colorkey_favorite_added">Added to favorites</string>
+    <string name="colorkey_favorite_removed">Removed from favorites</string>
     <string name="player_audio_only_hint">Audio only · OK brings the picture back · chat stays on</string>
     <string name="player_rest_hint">Paused · press any key to continue</string>
     <string name="player_pause_no_recording">Can't pause here: this stream has no recording</string>
@@ -55,7 +55,7 @@
     <string name="player_info_since">live for %1$s h</string>
     <string name="player_info_length">%1$s h</string>
     <string name="player_info_followed">You follow this channel</string>
-    <string name="player_info_favorite">Favourite</string>
+    <string name="player_info_favorite">Favorite</string>
     <plurals name="player_viewers">
         <item quantity="one">%1$s viewer</item>
         <item quantity="other">%1$s viewers</item>
@@ -116,7 +116,7 @@
     <string name="companion_pair_step_3">Or open this address in a browser and enter the PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Valid for 2 minutes and one phone. Back closes.</string>
-    <string name="companion_no_network">No network: connect the TV to Wi-Fi or Ethernet, and switch on "Phone companion" in the settings.</string>
+    <string name="companion_no_network">No network: connect the TV to Wi-Fi or Ethernet, and switch on \"Phone &amp; browser\" in the settings.</string>
     <string name="companion_phone_connected">Phone connected: %1$s</string>
     <string name="player_more_phone">Phone</string>
     <string name="player_btn_back10">−10 s</string>

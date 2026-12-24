@@ -7,7 +7,8 @@
  *    when one has the glyph, like Android's font fallback.
  *  - Size: the CBDT metrics at 109 ppem scaled to the text size (Noto: 136 x 128 px, advance 1.245 em).
  *  - Atlases are loaded on first use and kept within BUDGET_EMOJI (least recently used first; atlases drawn in the
- *    current frame are never dropped). Drawn untinted: only the text colour's alpha applies.
+ *    current frame are never dropped). In a frame a thread reads and decodes them (bgload.h); the
+ *    emoji shows a frame or two later. Drawn untinted: only the text colour's alpha applies.
  *  - The index (279 KB text) is parsed by the boot thread (emoji_preload, app.c) while the window comes up; a digit,
  *    '#' or '*' only looks at it when U+FE0F or U+20E3 follows, as a plain one is always drawn as text (
  *    every digit, the splash's "v0.6.0" too, loaded the index on the main thread).
@@ -18,10 +19,11 @@
 #undef TEXT_PRIVATE_ONLY
 
 #include "app.h"
+#include "bgload.h"
 #include "gfx.h"
 #include "log.h"
 
-#include <SDL2/SDL_image.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +46,11 @@ static int index_missing;
 static SDL_atomic_t pre_state;    /* PRE_*: who parses the index */
 enum { PRE_IDLE, PRE_RUNNING, PRE_DONE, PRE_MAIN };
 
-typedef struct { SDL_Texture *tex; size_t bytes; Uint32 used_frame, used; int failed; } Atlas;
+typedef struct {
+    SDL_Texture *tex; size_t bytes; Uint32 used_frame, used;
+    SDL_Surface *pic;             /* decoded, not a texture yet */
+    int asked, failed;
+} Atlas;
 static Atlas *atlases;
 static int n_atlases;
 static size_t atlas_bytes;
@@ -272,6 +278,23 @@ void emoji_metrics(int id, float px, float *adv, float *w, float *h, float *bx, 
     *by = e->by * k;
 }
 
+static SDL_Surface *atlas_read(void *ud)     /* ud = the atlas's number */
+{
+    char rel[64];
+    snprintf(rel, sizeof rel, "emoji/emoji_%d.png", (int)(intptr_t)ud);
+    return bgload_png(rel);
+}
+
+static void atlas_arrived(void *ud, SDL_Surface *s)
+{
+    Atlas *a = &atlases[(intptr_t)ud];
+    a->asked = 0;
+    if (a->tex || a->pic) SDL_FreeSurface(s);        /* read at once meanwhile */
+    else if (!s) a->failed = 1;
+    else a->pic = s;
+    app_dirty();
+}
+
 static Atlas *atlas_get(int i)
 {
     if (i < 0 || i >= n_atlases) return NULL;
@@ -279,16 +302,16 @@ static Atlas *atlas_get(int i)
     a->used = ++atlas_clock;
     a->used_frame = (Uint32)app_perf()->frames;
     if (a->tex || a->failed) return a;
-    char path[800];
-    snprintf(path, sizeof path, "%semoji/emoji_%d.png", app_asset_dir(), i);
-    SDL_Surface *s = IMG_Load(path);
-    SDL_Surface *c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
-    if (s) SDL_FreeSurface(s);
-    if (!c) {
-        LOGW("text", "emoji atlas %s: %s", path, SDL_GetError());
-        a->failed = 1;
+    void *ud = (void *)(intptr_t)i;
+    if (!a->pic && gfx_can_wait()) {
+        if (!a->asked) { a->asked = 1; bgload(atlas_read, atlas_arrived, ud); }
         return a;
     }
+    if (!a->pic) a->pic = atlas_read(ud);
+    if (!a->pic) { a->failed = 1; return a; }
+    if (gfx_defer()) return a;
+    SDL_Surface *c = a->pic;
+    a->pic = NULL;
     /* linear filtering (40 px cells drawn at text size); the hint, not SDL_SetTextureScaleMode, because the TV's
        own libSDL2 may predate 2.0.12 */
     const char *old = SDL_GetHint(SDL_HINT_RENDER_SCALE_QUALITY);
@@ -334,8 +357,3 @@ void emoji_trim(void)
     }
 }
 
-int emoji_count(void)
-{
-    load_index();
-    return n_emo;
-}

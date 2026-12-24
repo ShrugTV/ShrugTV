@@ -1,15 +1,18 @@
 /*
  * Modal dialogs (dialog.h; settings.md 4, login_misc.md 5). Each is an overlay screen that takes every key:
- *   choice   ChoiceDialog (SettingsScreen.kt L552-582): card 420 dp, SurfaceHigh, r 16 dp, padding 16 dp; title Bold
- *            16 sp + 10 dp; entries 48 dp, 2 dp apart (w_choice_row); focus on the stored value (else the first);
- *            centred with the platform dim (#99000000, measured: ref 77 dims 255 -> 102 = black at 0.6), or the
- *            SideDialog: 16 dp from the left, vertically centred, no dim. A card taller than the screen is cut to
- *            1080 px (ref 77: 0..1080) and its list scrolls with the focus (pivot 0.3, assumption).
+ *   choice   ChoiceDialog (SettingsScreen.kt L552-582): the app's one list (picklist.h), 420 to
+ *            640 dp wide, at most 80 % of the screen high; focus on the stored value (else the first); centred with
+ *            the platform dim (#99000000, measured: ref 77 dims 255 -> 102 = black at 0.6), or the SideDialog: 16 dp
+ *            from the left, vertically centred, no dim, with an edge.
  *   text     TextDialog (L666-692): card 460 dp, padding 20 dp, 12 dp gaps; input box with a 1 dp TextMuted border,
  *            r 8 dp, padding 12 dp, Inter 14 sp; Save (Bold) and Cancel.
  *            The focus starts in the field with the keyboard open (the system IME there, osk.c here).
  *   number   NumberDialog (L584-664) with NumberInput.kt: "◀" value box "▶" "min – max", the step hint, Save/Cancel;
  *            Left/Right step on key-down (repeats), OK (key-up) types digits, Down goes to Save.
+ *            Keyboard profile (the Windows app): no on-screen keyboard in text and number; what is
+ *            typed goes into the field (a digit replaces the number), Enter saves, Ctrl+V pastes.
+ *            Pointer: the field and the stepper are hits (a click on "◀" or "▶" steps, on the
+ *            number it types); a click beside the open keyboard hides it and goes on to what it hit.
  *   info     GuideDialog (L399-418): card 560 dp, padding 22 dp, 14 dp gaps, info icon 20 dp AccentLight + title,
  *            text 13 sp / 19 sp TextMedium, one "OK" button (focused).
  *   confirm  Confirmation (dialogs/Dialogs.kt L48-74, sign-out and clear-history) and the reset-page ask (L260-282):
@@ -36,9 +39,10 @@
 #include "icons_ids.h"
 #include "keys.h"
 #include "osk.h"
+#include "picklist.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
-#include "scroll.h"
 #include "strings_ids.h"
 #include "text.h"
 #include "theme.h"
@@ -76,9 +80,9 @@ typedef struct {
     char num[16];                 /* number dialog: NumberInput's text */
     int kb;                       /* keyboard shown (field focused) */
     int typing;                   /* number dialog: typing mode */
+    float box_x0, box_x1;         /* number dialog: the value box as drawn (a click left or right of it steps) */
     int focus;                    /* choice: entry; others: 0 field/value/first button, 1, 2 */
-    Scroller sc;
-    float list_view, list_content;
+    PickState pick;
     DialogDone done;
     DialogFocus focus_cb;
     void *ud;
@@ -87,6 +91,12 @@ typedef struct {
 } Dlg;
 
 static char *dup(const char *s) { return strdup(s ? s : ""); }
+
+/* the PC's own keyboard types: the on-screen one stays closed */
+static int pc_keys(void) { return keys_profile() == KP_KEYBOARD; }
+
+/* the number dialog's hint names the keys that type (its height sets the card's) */
+static StrId number_hint(void) { return pc_keys() ? S_webos_number_hint_pc : S_settings_number_hint; }
 
 /* ---- results ---- */
 
@@ -158,7 +168,7 @@ float dialog_para(const char *s, DlgTextKind kind, float max_w, float x, float y
     return para(s, &st, kind == DLG_TS_TITLE ? 0 : 19, max_w, x, y, c, draw);
 }
 
-float dialog_radius(void) { return rad(16); }
+float dialog_radius(void) { return rad(RAD_L); }
 
 void dialog_card(Rectf r) { gfx_rrect(r, dialog_radius(), T.c.surfaceHigh); }
 
@@ -227,7 +237,7 @@ static void dlg_enter(Screen *s, const void *arg)
     case DK_TEXT:
         d->masked = (a->osk_layout & DLG_TEXT_MASKED) != 0;
         osk_init(&d->osk, a->osk_layout & 0xFF, a->text, a->max_u16);
-        d->kb = 1;
+        d->kb = !pc_keys();
         d->focus = 0;
         break;
     case DK_NUMBER:
@@ -331,12 +341,6 @@ void dialog_number_ex(const char *title, int value, int min, int max, int step, 
     push(&a);
 }
 
-void dialog_number(const char *title, int value, int min, int max, int step, const char *fmt,
-                   DialogDone done, void *ud)
-{
-    dialog_number_ex(title, value, min, max, step, value, fmt, done, ud);
-}
-
 void dialog_text(const char *title, const char *initial, int osk_layout, int max_u16, DialogDone done, void *ud)
 {
     DlgArgs a;
@@ -392,7 +396,21 @@ static int digits_of(int max)
 
 typedef struct { float x, y, w, h, pad, gap; } Card;
 
-static float choice_list_h(const Dlg *d) { return d->n > 0 ? d->n * dp(48) + (d->n - 1) * dp(2) : 0; }
+static PickList choice_list(const Screen *s)
+{
+    const Dlg *d = s->st;
+    PickList p;
+    memset(&p, 0, sizeof p);
+    p.title = d->title;
+    p.labels = (const char *const *)d->labels;
+    p.n = d->n;
+    p.selected = d->selected;
+    p.focus = d->focus;
+    p.edge = d->side;
+    p.scope = d;
+    p.w = picklist_w(&p, dp(420), dp(640));
+    return p;
+}
 
 static Card card_of(Dlg *d)
 {
@@ -401,11 +419,7 @@ static Card card_of(Dlg *d)
     TextStyle tt = st_of(16, FW_BOLD, 0.5f);
     float bh = button_h();
     switch (d->kind) {
-    case DK_CHOICE: {
-        c.w = dp(420); c.pad = dp(16);
-        c.h = c.pad + text_line_height(&tt) + dp(10) + choice_list_h(d) + c.pad;
-        break;
-    }
+    case DK_CHOICE: break;                                /* draw_choice */
     case DK_TEXT: {
         c.w = dp(460); c.pad = dp(20); c.gap = dp(12);
         TextStyle fs = st_of(14, FW_REGULAR, 0);
@@ -417,7 +431,7 @@ static Card card_of(Dlg *d)
         TextStyle vs = st_of(16, FW_SEMIBOLD, 0.5f), hs = st_of(11, FW_REGULAR, 0.5f);
         float row = text_line_height(&vs) + dp(24);
         c.h = c.pad + text_line_height(&tt) + c.gap + row + c.gap
-            + para(tr(S_settings_number_hint), &hs, 0, c.w - 2 * c.pad, 0, 0, 0, 0) + c.gap + bh + c.pad;
+            + para(tr(number_hint()), &hs, 0, c.w - 2 * c.pad, 0, 0, 0, 0) + c.gap + bh + c.pad;
         break;
     }
     case DK_INFO: {
@@ -438,7 +452,7 @@ static Card card_of(Dlg *d)
     float avail = SCREEN_H;
     if ((d->kind == DK_TEXT && d->kb) || (d->kind == DK_NUMBER && d->kb)) avail = SCREEN_H - osk_height(&d->osk);
     if (c.h > SCREEN_H) c.h = SCREEN_H;
-    c.x = d->kind == DK_CHOICE && d->side ? dp(16) : (SCREEN_W - c.w) / 2;
+    c.x = (SCREEN_W - c.w) / 2;
     c.y = (avail - c.h) / 2;
     if (c.y < 0) c.y = 0;
     return c;
@@ -459,7 +473,6 @@ static int key_choice(Screen *s, Dlg *d, const KeyEv *k)
     int nf = d->focus + (k->code == K_DOWN ? 1 : -1);
     if (nf < 0 || nf >= d->n) return 1;
     d->focus = nf;
-    if (d->list_content > d->list_view) scroller_focus(&d->sc, nf * (dp(48) + dp(2)), dp(48), PIVOT_DEFAULT);
     tell_focus(d);
     app_dirty();
     return 1;
@@ -468,7 +481,10 @@ static int key_choice(Screen *s, Dlg *d, const KeyEv *k)
 /* buttons in a row: focus 1 and 2 (text, number) */
 static int key_text(Screen *s, Dlg *d, const KeyEv *k)
 {
+    int ptr = keys_from_pointer(NULL, NULL);
+    if (d->focus == 0 && osk_paste(&d->osk, k) == OSK_CHANGED) { app_dirty(); return 1; }
     if (d->kb) {
+        if (osk_click_beside(&d->osk, k)) { d->kb = 0; app_dirty(); return 1; }
         if (k->code == K_BACK) { if (k->act == KA_DOWN) { d->kb = 0; app_dirty(); } return 1; }   /* Back hides the IME */
         int r = osk_key(&d->osk, k);
         if (r == OSK_SUBMIT) d->kb = 0;                   /* ImeAction.Done: hides the keyboard, the field keeps focus */
@@ -477,8 +493,13 @@ static int key_text(Screen *s, Dlg *d, const KeyEv *k)
     }
     if (k->code == K_BACK) { if (k->act == KA_DOWN) finish(s, DLG_CANCEL, NULL); return 1; }
     if (d->focus == 0) {
-        if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) { d->kb = 1; app_dirty(); return 1; }
+        if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) {
+            if (!pc_keys()) { d->kb = 1; app_dirty(); }
+            else if (!ptr) finish(s, 1, d->osk.text);     /* Enter saves; a click only takes the focus */
+            return 1;
+        }
         if (k->code == K_DOWN && arrow(k)) { d->focus = 1; app_dirty(); return 1; }
+        if (ptr && k->code != K_DEL) return 1;            /* the pointer's arrows do not move the caret */
         if ((k->code == K_LEFT || k->code == K_RIGHT || k->code == K_DEL) && arrow(k)) {
             Osk *o = &d->osk;
             if (k->code == K_DEL) { KeyEv e = *k; if (osk_key(o, &e) != OSK_NONE) app_dirty(); return 1; }
@@ -507,9 +528,24 @@ static void number_stop_typing(Dlg *d)
     d->kb = 0;
 }
 
+/* typing mode, from the shown number or (PC: a typed or pasted digit) from nothing */
+static void number_start_typing(Dlg *d, const char *from)
+{
+    osk_init(&d->osk, OSK_NUMBERS, from, digits_of(d->max));
+    d->typing = 1;
+    d->kb = !pc_keys();
+    app_dirty();
+}
+
+static void number_save(Screen *s, Dlg *d)
+{
+    finish(s, number_input_parse(d->typing ? d->osk.text : d->num, d->min, d->max, d->standard), NULL);
+}
+
 static int key_number(Screen *s, Dlg *d, const KeyEv *k)
 {
     if (d->typing && d->kb) {
+        if (osk_click_beside(&d->osk, k)) { d->kb = 0; app_dirty(); return 1; }
         if (k->code == K_BACK) { if (k->act == KA_DOWN) { d->kb = 0; app_dirty(); } return 1; }
         int r = osk_key(&d->osk, k);
         if (r == OSK_SUBMIT) number_stop_typing(d);      /* onDone: parse, clamp, leave typing */
@@ -518,34 +554,40 @@ static int key_number(Screen *s, Dlg *d, const KeyEv *k)
     }
     if (k->code == K_BACK) { if (k->act == KA_DOWN) finish(s, DLG_CANCEL, NULL); return 1; }
     if (d->focus == 0) {
-        if (d->typing) {                                  /* field in typing mode with the keyboard hidden */
-            if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) { d->kb = 1; app_dirty(); }
-            else if (k->code == K_DOWN && arrow(k)) { d->focus = 1; app_dirty(); }
-            else if (k->code == K_DEL && arrow(k) && osk_key(&d->osk, k) != OSK_NONE) app_dirty();
-            return 1;
-        }
-        if ((k->code == K_LEFT || k->code == K_RIGHT) && arrow(k)) {
-            int v = number_input_step(d->num, k->code == K_RIGHT ? 1 : -1, d->step, d->min, d->max, d->standard);
-            snprintf(d->num, sizeof d->num, "%d", v);
+        float px = 0;
+        int ptr = keys_from_pointer(&px, NULL), dir = 0;
+        Osk clip;
+        osk_init(&clip, OSK_NUMBERS, "", digits_of(d->max));
+        if (pc_keys() && osk_paste(&clip, k) == OSK_CHANGED) {
+            number_start_typing(d, clip.text);
+        } else if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) {
+            if (ptr && px < d->box_x0) dir = -1;          /* a click on the arrows of the stepper */
+            else if (ptr && px >= d->box_x1) dir = 1;
+            else if (pc_keys()) { if (!ptr) { number_save(s, d); return 1; } }
+            else if (d->typing) { d->kb = 1; app_dirty(); }       /* typing with the keyboard hidden: shows it */
+            else number_start_typing(d, d->num);          /* OK on key-up */
+        } else if ((k->code == K_LEFT || k->code == K_RIGHT) && arrow(k)) {
+            if (!ptr) dir = k->code == K_RIGHT ? 1 : -1;  /* the pointer's arrows do not step */
+        } else if (k->code == K_DOWN && arrow(k)) {
+            d->focus = 1;                                 /* focusProperties { down = Save } */
             app_dirty();
-            return 1;
+        } else if (k->code == K_DEL && arrow(k) && (d->typing || pc_keys())) {
+            if (!d->typing) number_start_typing(d, d->num);
+            if (osk_key(&d->osk, k) != OSK_NONE) app_dirty();
         }
-        if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) {   /* OK on key-up: start typing */
-            osk_init(&d->osk, OSK_NUMBERS, d->num, digits_of(d->max));
-            d->typing = 1;
-            d->kb = 1;
+        if (dir) {
+            if (d->typing) number_stop_typing(d);
+            snprintf(d->num, sizeof d->num, "%d",
+                     number_input_step(d->num, dir, d->step, d->min, d->max, d->standard));
             app_dirty();
-            return 1;
         }
-        if (k->code == K_DOWN && arrow(k)) { d->focus = 1; app_dirty(); }   /* focusProperties { down = Save } */
         return 1;
     }
     if (k->code == K_UP && arrow(k)) { d->focus = 0; app_dirty(); return 1; }
     if (k->code == K_LEFT && arrow(k) && d->focus == 2) { d->focus = 1; app_dirty(); return 1; }
     if (k->code == K_RIGHT && arrow(k) && d->focus == 1) { d->focus = 2; app_dirty(); return 1; }
     if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) {
-        if (d->focus == 1)
-            finish(s, number_input_parse(d->typing ? d->osk.text : d->num, d->min, d->max, d->standard), NULL);
+        if (d->focus == 1) number_save(s, d);
         else finish(s, DLG_CANCEL, NULL);
     }
     return 1;
@@ -579,7 +621,11 @@ static void dlg_text(Screen *s, const char *utf8)
 {
     Dlg *d = s->st;
     if (d->kind == DK_TEXT && d->focus == 0) { if (osk_text(&d->osk, utf8) != OSK_NONE) app_dirty(); }
-    else if (d->kind == DK_NUMBER && d->focus == 0 && d->typing) { if (osk_text(&d->osk, utf8) != OSK_NONE) app_dirty(); }
+    else if (d->kind == DK_NUMBER && d->focus == 0) {
+        /* PC: a digit replaces the shown number, like typing over a selected one */
+        if (!d->typing && pc_keys() && strpbrk(utf8, "0123456789")) number_start_typing(d, "");
+        if (d->typing && osk_text(&d->osk, utf8) != OSK_NONE) app_dirty();
+    }
 }
 
 /* ---- drawing ---- */
@@ -588,7 +634,6 @@ static void dlg_text(Screen *s, const char *utf8)
 static void field_text(const Osk *o, int masked, const TextStyle *st, float x, float y, float w, int caret, Argb c)
 {
     static char shown[OSK_TEXT_MAX * 3 + 4];
-    static char pre[OSK_TEXT_MAX * 3 + 4];
     int cursor = o->cursor;
     if (masked) {                                         /* PasswordVisualTransformation: U+2022 per character */
         size_t n = 0, pc = 0;
@@ -600,8 +645,7 @@ static void field_text(const Osk *o, int masked, const TextStyle *st, float x, f
         shown[n] = 0;
         cursor = (int)pc;
     } else snprintf(shown, sizeof shown, "%s", o->text);
-    snprintf(pre, sizeof pre, "%.*s", cursor, shown);
-    float cx = text_measure(pre, st, NULL).w, lh = text_line_height(st);
+    float cx = text_caret_x(shown, cursor, st), lh = text_line_height(st);
     float off = cx > w - dp(1) ? cx - (w - dp(1)) : 0;
     gfx_push_clip(rectf(x, y - dp(2), w, lh + dp(4)));
     if (shown[0]) text_draw(shown, st, NULL, x - off, y, c);
@@ -613,41 +657,29 @@ static void field_text(const Osk *o, int masked, const TextStyle *st, float x, f
  * no ring (buttons B) */
 static void field_box(Rectf r, int hot)
 {
-    if (!hot) { w_glass(r, rad(8), 0); return; }
-    gfx_rrect(r, rad(8), argb_fade(T.c.ink, 0.16f));
-    gfx_rrect_stroke(r, rad(8), dp(1.5f), w_glass_edge(0));
-    float bw = r.w - 2 * rad(8);
-    gfx_rrect(rectf(r.x + rad(8), r.y + r.h - dp(3), bw > 0 ? bw : r.w, dp(3)), dp(1.5f), T.c.accent);
+    if (!hot) { w_glass(r, rad(RAD_S), 0); return; }
+    gfx_rrect(r, rad(RAD_S), argb_fade(T.c.ink, 0.16f));
+    gfx_rrect_stroke(r, rad(RAD_S), dp(1.5f), w_glass_edge(0));
+    float bw = r.w - 2 * rad(RAD_S);
+    gfx_rrect(rectf(r.x + rad(RAD_S), r.y + r.h - dp(3), bw > 0 ? bw : r.w, dp(3)), dp(1.5f), T.c.accent);
 }
 
-static void draw_choice(Screen *s, Dlg *d, Card c)
+static void draw_choice(Screen *s, Dlg *d)
 {
-    TextStyle tt = st_of(16, FW_BOLD, 0.5f);
-    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surfaceHigh);
-    text_draw(d->title, &tt, NULL, c.x + c.pad, c.y + c.pad, T.c.text);
-    float ly = c.y + c.pad + text_line_height(&tt) + dp(10);
-    float view = c.y + c.h - c.pad - ly;
-    if (c.y + c.h >= SCREEN_H) view = SCREEN_H - ly;      /* a cut card: the list runs to the screen edge */
-    float off = d->list_content > d->list_view ? scroller_offset(&d->sc) : 0;
-    gfx_push_clip(rectf(c.x, ly, c.w, view));
-    for (int i = 0; i < d->n; i++) {
-        float y = ly + i * (dp(48) + dp(2)) - off;
-        if (y + dp(48) < ly || y > ly + view) continue;
-        w_choice_row(fid(s->st, 1, i), d->labels[i], i == d->selected, rectf(c.x + c.pad, y, c.w - 2 * c.pad, dp(48)),
-                     i == d->focus);
-    }
-    gfx_pop_clip();
+    PickList p = choice_list(s);
+    picklist_draw(&p, &d->pick, d->side ? dp(16) : (SCREEN_W - p.w) / 2, (SCREEN_H - picklist_h(&p)) / 2);
 }
 
 static void draw_text_dialog(Screen *s, Dlg *d, Card c)
 {
     TextStyle tt = st_of(16, FW_BOLD, 0.5f), fs = st_of(14, FW_REGULAR, 0);
-    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surfaceHigh);
+    dialog_card(rectf(c.x, c.y, c.w, c.h));
     float y = c.y + c.pad, iw = c.w - 2 * c.pad;
     text_draw(d->title, &tt, NULL, c.x + c.pad, y, T.c.text);
     y += text_line_height(&tt) + c.gap;
     float bh = text_line_height(&fs) + dp(24);
     field_box(rectf(c.x + c.pad, y, iw, bh), d->focus == 0);
+    if (!d->kb) focus_hit_rect(fid(s->st, 3, 0), rectf(c.x + c.pad, y, iw, bh), d->focus == 0);   /* else the keys */
     field_text(&d->osk, d->masked, &fs, c.x + c.pad + dp(12), y + dp(12), iw - dp(24), d->focus == 0, T.c.text);
     y += bh + c.gap;
     float x = c.x + c.pad;
@@ -661,15 +693,18 @@ static void draw_number(Screen *s, Dlg *d, Card c)
 {
     TextStyle tt = st_of(16, FW_BOLD, 0.5f), vs = st_of(16, FW_SEMIBOLD, 0.5f), as = st_of(18, FW_REGULAR, 0.5f);
     TextStyle rs = st_of(12, FW_REGULAR, 0.5f), hs = st_of(11, FW_REGULAR, 0.5f);
-    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surfaceHigh);
+    dialog_card(rectf(c.x, c.y, c.w, c.h));
     float y = c.y + c.pad, x = c.x + c.pad;
     text_draw(d->title, &tt, NULL, x, y, T.c.text);
     y += text_line_height(&tt) + c.gap;
     float row = text_line_height(&vs) + dp(24), cy = y + row / 2;
     const char *left = "\xE2\x97\x80", *right = "\xE2\x96\xB6";
+    float step_x = x;
     text_draw(left, &as, NULL, x, cy - text_line_height(&as) / 2, T.c.textMedium);
     x += ceilf(text_measure(left, &as, NULL).w) + dp(14);
     int hot = d->focus == 0 || d->typing;
+    d->box_x0 = x;
+    d->box_x1 = x + dp(110);
     field_box(rectf(x, y, dp(110), row), hot);
     if (d->typing) field_text(&d->osk, 0, &vs, x + dp(12), y + dp(12), dp(110) - dp(24), d->focus == 0, T.c.text);
     else {
@@ -682,12 +717,14 @@ static void draw_number(Screen *s, Dlg *d, Card c)
     x += dp(110) + dp(14);
     text_draw(right, &as, NULL, x, cy - text_line_height(&as) / 2, T.c.textMedium);
     x += ceilf(text_measure(right, &as, NULL).w) + dp(14);
+    /* "◀ number ▶" is one element of the focus; the side of the box a click hit steps (key_number) */
+    if (!d->kb) focus_hit_rect(fid(s->st, 3, 0), rectf(step_x - dp(8), y, x - dp(6) - (step_x - dp(8)), row), d->focus == 0);
     char range[48];
     snprintf(range, sizeof range, "%d \xE2\x80\x93 %d", d->min, d->max);
     text_draw(range, &rs, NULL, x, cy - text_line_height(&rs) / 2, T.c.textMuted);
     y += row + c.gap;
     char hint[400];
-    TRF(hint, sizeof hint, S_settings_number_hint, TA_D(d->step));
+    TRF(hint, sizeof hint, number_hint(), TA_D(d->step));
     y += para(hint, &hs, 0, c.w - 2 * c.pad, c.x + c.pad, y, T.c.textMuted, 1) + c.gap;
     x = c.x + c.pad;
     x += save_button(fid(s->st, 2, 1), x, y, d->focus == 1) + dp(8);
@@ -699,7 +736,7 @@ static void draw_number(Screen *s, Dlg *d, Card c)
 static void draw_info(Screen *s, Dlg *d, Card c)
 {
     TextStyle tt = st_of(16, FW_BOLD, 0.5f), bs = st_of(13, FW_REGULAR, 0.5f);
-    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surfaceHigh);
+    dialog_card(rectf(c.x, c.y, c.w, c.h));
     float x = c.x + c.pad, y = c.y + c.pad;
     float lh = text_line_height(&tt), head = lh > dp(20) ? lh : dp(20);
     icon_draw(IC_ic_baseline_info_24px, x, y + (head - dp(20)) / 2, dp(20), T.c.accentLight);
@@ -737,7 +774,7 @@ static void dlg_draw(Screen *s)
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("dialog");
     switch (d->kind) {
-    case DK_CHOICE: draw_choice(s, d, c); break;
+    case DK_CHOICE: draw_choice(s, d); break;
     case DK_TEXT: draw_text_dialog(s, d, c); break;
     case DK_NUMBER: draw_number(s, d, c); break;
     case DK_INFO: draw_info(s, d, c); break;
@@ -756,35 +793,21 @@ static int dlg_text_probe(void)
     return (d->kind == DK_TEXT || d->kind == DK_NUMBER) && d->focus == 0;
 }
 
-static void dlg_enter_scroll(Screen *s, const void *arg)
+static void dlg_open(Screen *s, const void *arg)
 {
     keys_text_modal_probe(dlg_text_probe);
     dlg_enter(s, arg);
-    Dlg *d = s->st;
-    if (d->kind == DK_CHOICE) {
-        Card c = card_of(d);
-        TextStyle tt = st_of(16, FW_BOLD, 0.5f);
-        float ly = c.y + c.pad + text_line_height(&tt) + dp(10);
-        float view = c.y + c.h >= SCREEN_H ? SCREEN_H - ly : c.y + c.h - c.pad - ly;
-        d->list_view = view;
-        d->list_content = choice_list_h(d);
-        d->sc.viewport = view;
-        d->sc.content = d->list_content;
-        float target = d->list_content > view
-            ? scroll_pivot_target(d->focus * (dp(48) + dp(2)), dp(48), view, d->list_content, PIVOT_DEFAULT) : 0;
-        scroller_snap(&d->sc, target);
-    }
 }
 
 static const ScreenDef dlg_def = {
-    "dialog", sizeof(Dlg), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    dlg_enter_scroll, dlg_leave, NULL, NULL, dlg_key, dlg_text, NULL, dlg_draw, NULL, NULL
+    "dialog", sizeof(Dlg), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
+    dlg_open, dlg_leave, NULL, NULL, dlg_key, dlg_text, NULL, dlg_draw, NULL, NULL
 };
 static const ScreenDef dlg_side_def = {
-    "dialog_side", sizeof(Dlg), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    dlg_enter_scroll, dlg_leave, NULL, NULL, dlg_key, dlg_text, NULL, dlg_draw, NULL, NULL
+    "dialog_side", sizeof(Dlg), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
+    dlg_open, dlg_leave, NULL, NULL, dlg_key, dlg_text, NULL, dlg_draw, NULL, NULL
 };
 static const ScreenDef dlg_confirm_def = {
-    "dialog_confirm", sizeof(Dlg), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
-    dlg_enter_scroll, dlg_leave, NULL, NULL, dlg_key, dlg_text, NULL, dlg_draw, NULL, NULL
+    "dialog_confirm", sizeof(Dlg), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
+    dlg_open, dlg_leave, NULL, NULL, dlg_key, dlg_text, NULL, dlg_draw, NULL, NULL
 };

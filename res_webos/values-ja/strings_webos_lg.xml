@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_device">テレビでこの配信を再生できません。</string>
+    <string name="webos_last_channel">前のチャンネル</string>
+    <string name="webos_last_none">前のチャンネルはまだありません</string>
+    <string name="webos_tour_key_last">0、または上のあと左: 直前に見ていたチャンネルに戻る</string>
+    <string name="webos_tour_key_last_pad">上のあと左: 直前に見ていたチャンネルに戻る</string>
+    <string name="webos_tour_key_last_pc">Tab: 直前に見ていたチャンネルに戻る</string>
+</resources>

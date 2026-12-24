@@ -40,6 +40,7 @@ typedef struct {
     int off, len;           /* text pieces: the bytes placed here (a part when a long word was broken) */
     float x, w;             /* x from the row's text start */
     int line;
+    unsigned char dir;      /* 0, or set by cl_bidi (chatbidi.c): TDIR_* of the text, drawn as a run of its own */
 } ClPiece;
 
 typedef struct {
@@ -124,6 +125,7 @@ static void put(Ctx *c, int atom, int off, int len, float x, float w)
     p->x = x;
     p->w = w;
     p->line = c->line;
+    p->dir = 0;
 }
 
 static void new_line(Ctx *c)

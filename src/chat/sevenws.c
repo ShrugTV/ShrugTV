@@ -178,24 +178,26 @@ static void map_grow(Map *m)
     m->cap = cap;
 }
 
-/* v is owned by the map from here (freed with free) */
-static void map_put(Map *m, const char *k, void *v)
+/* v is owned by the map from here (freed with free); 0 = no memory, then v is gone and not in the map */
+static int map_put(Map *m, const char *k, void *v)
 {
+    if (!v) return 0;
     if (m->n >= m->cap) map_grow(m);
     MapE **pp = map_slot(m, k);
-    if (!pp) { free(v); return; }
+    if (!pp) { free(v); return 0; }
     if (*pp) {
         free((*pp)->v);
         (*pp)->v = v;
-        return;
+        return 1;
     }
     MapE *e = calloc(1, sizeof *e);
     char *kk = strdup(k);
-    if (!e || !kk) { free(e); free(kk); free(v); return; }
+    if (!e || !kk) { free(e); free(kk); free(v); return 0; }
     e->k = kk;
     e->v = v;
     *pp = e;
     m->n++;
+    return 1;
 }
 
 static void map_del(Map *m, const char *k)
@@ -592,10 +594,11 @@ static void apply_set_to_users(const char *set_id, const EmoteList *l)
         for (MapE *e = S.u_set.b[i]; e; e = e->next)
             if (!strcmp((const char *)e->v, set_id)) {
                 if (n == cap) {
-                    cap = cap ? cap * 2 : 8;
-                    void *p = realloc(users, (size_t)cap * sizeof *users);
+                    int more = cap ? cap * 2 : 8;
+                    void *p = realloc(users, (size_t)more * sizeof *users);
                     if (!p) break;
                     users = p;
+                    cap = more;
                 }
                 snprintf(users[n++], 32, "%s", e->k);
             }
@@ -614,7 +617,7 @@ void sw_personal_loaded(const char *set_id, const char *json)
     if (!p) {
         sets_make_room();
         p = calloc(1, sizeof *p);
-        if (p) map_put(&S.sets, set_id, p);
+        if (!map_put(&S.sets, set_id, p)) p = NULL;
     }
     int ok = p != NULL;
     if (p) {
@@ -663,11 +666,9 @@ void sw_seen(const char *uid)
             if (!p && !known && S.personal) {
                 sets_make_room();
                 p = calloc(1, sizeof *p);
-                if (p) {
-                    p->state = 1;
-                    map_put(&S.sets, set, p);
-                    load = 1;
-                }
+                if (p) p->state = 1;
+                load = map_put(&S.sets, set, p);
+                if (!load) p = NULL;
             }
         }
         if (p && p->state == 2) p->used = ++S.set_tick;
@@ -1016,9 +1017,10 @@ static struct {
     int ok;
 } K;
 
-static int curl_ready(void)
+static pthread_once_t curl_once = PTHREAD_ONCE_INIT;
+
+static void curl_load(void)
 {
-    if (K.ok) return K.ok > 0;
     *(void **)&K.init = net_curl_fn("curl_easy_init");
     *(void **)&K.setopt = net_curl_fn("curl_easy_setopt");
     *(void **)&K.perform = net_curl_fn("curl_easy_perform");
@@ -1026,8 +1028,14 @@ static int curl_ready(void)
     *(void **)&K.cleanup = net_curl_fn("curl_easy_cleanup");
     *(void **)&K.send = net_curl_fn("curl_easy_send");
     *(void **)&K.recv = net_curl_fn("curl_easy_recv");
-    K.ok = K.init && K.setopt && K.perform && K.getinfo && K.cleanup && K.send && K.recv ? 1 : -1;
-    return K.ok > 0;
+    K.ok = K.init && K.setopt && K.perform && K.getinfo && K.cleanup && K.send && K.recv;
+}
+
+/* The threads of both sockets ask, at the same time after a channel change */
+static int curl_ready(void)
+{
+    pthread_once(&curl_once, curl_load);
+    return K.ok;
 }
 
 #ifdef _WIN32
@@ -1269,7 +1277,7 @@ static void ws_run(Ws *w, unsigned gen, int (*on_text)(Ws *w, const char *text))
             } else if (op == 1 || op == 2 || op == 0) {
                 if (op) { w->msg.n = 0; w->msg_op = op; }
                 str_add(&w->msg, (const char *)pl, len);
-                if (w->msg.n > MAX_MSG) end = 1;
+                if (w->msg.n > MAX_MSG) end = 1;   /* NOLINT(clang-analyzer-unix.Malloc) w->in keeps it, ws_close frees it */
                 else if (fin && w->msg_op == 1 && w->msg.p) {
                     end = on_text(w, w->msg.p);
                     w->msg.n = 0;
@@ -1408,6 +1416,16 @@ static void *bttv_thread(void *arg)
 
 typedef struct { char id[48]; unsigned gen; } SwSetJob;
 
+/* a set that did not load is forgotten: the chatter's next message tries again (Android logs and keeps no entry
+ * either) */
+static void set_failed(const char *set_id)
+{
+    pthread_mutex_lock(&S_lock);
+    PSet *p = map_get(&S.sets, set_id);
+    if (p && p->state == 1) map_del(&S.sets, set_id);
+    pthread_mutex_unlock(&S_lock);
+}
+
 static void *set_thread(void *arg)
 {
     SwSetJob *j = arg;
@@ -1424,11 +1442,7 @@ static void *set_thread(void *arg)
         sw_personal_loaded(j->id, b.data);
         LOGD("sevenws", "7TV personal set %s loaded", j->id);
     } else if (!ok) {
-        /* forget it: the next message of the user tries again (Android logs and keeps no entry either) */
-        pthread_mutex_lock(&S_lock);
-        PSet *p = map_get(&S.sets, j->id);
-        if (p && p->state == 1) map_del(&S.sets, j->id);
-        pthread_mutex_unlock(&S_lock);
+        set_failed(j->id);
     }
     buf_free(&b);
     free(j);
@@ -1446,13 +1460,13 @@ static int spawn(void *(*fn)(void *), void *arg)
 static void load_set_async(const char *set_id)
 {
     SwSetJob *j = calloc(1, sizeof *j);
-    if (!j) return;
+    if (!j) { set_failed(set_id); return; }
     snprintf(j->id, sizeof j->id, "%s", set_id);
     pthread_mutex_lock(&S_lock);
     j->gen = S.gen;
     int run = S.running;
     pthread_mutex_unlock(&S_lock);
-    if (!run || spawn(set_thread, j)) free(j);
+    if (!run || spawn(set_thread, j)) { free(j); set_failed(set_id); }
 }
 
 /* ---- start / stop -------------------------------------------------------------------------------------------- */

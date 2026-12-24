@@ -61,6 +61,9 @@ int main(void)
     CAUSE("load refused", 1, PERR_GENERIC);
     CAUSE("playback error 0 ", 1, PERR_GENERIC);
     CAUSE("playback error 7 video codec not supported", 1, PERR_DECODER);
+    CAUSE("the TV does not start this stream", 1, PERR_DEVICE);     /* no picture after three loads (#671) */
+    CAUSE("the TV does not start this stream", 0, PERR_DEVICE);
+    CAUSE("TS stream without FFmpeg", 1, PERR_LIB);
 
     /* every cause has a sentence and a name */
     for (int c = PERR_GENERIC; c < PERR__N; c++) {
@@ -83,9 +86,13 @@ int main(void)
     CHECK(perr_action(PERR_SLOW, 0, 0) == PERR_ACT_RETRY);      /* the lowest already */
     CHECK(perr_action(PERR_DECODER, 720, 0) == PERR_ACT_LOWER);
     CHECK(perr_action(PERR_DECODER, 0, 0) == PERR_ACT_RETRY);
+    CHECK(perr_action(PERR_DEVICE, 720, 0) == PERR_ACT_LOWER);
+    CHECK(perr_action(PERR_DEVICE, 0, 0) == PERR_ACT_RETRY);
 
     /* the next channel is offered only where nothing on this channel helps */
     CHECK(!perr_suggest_next(PERR_NETWORK) && !perr_suggest_next(PERR_SLOW) && !perr_suggest_next(PERR_DECODER));
+    CHECK(!perr_suggest_next(PERR_DEVICE));
+    CHECK(!perr_suggest_next(PERR_LIB) && perr_action(PERR_LIB, 720, 1) == PERR_ACT_BACK);
     CHECK(perr_suggest_next(PERR_GEO) && perr_suggest_next(PERR_GENERIC) && perr_suggest_next(PERR_REFUSED));
 
     /* the lower cap: the master's heights first, else the ladder */

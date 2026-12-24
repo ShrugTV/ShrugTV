@@ -4,7 +4,5 @@
     <!-- the volume button of the player bar and the volume sign over the video -->
     <string name="webos_volume">볼륨</string>
     <string name="webos_volume_muted">음소거</string>
-    <!-- the tour's player card with the keyboard profile (tour.c) -->
-    <string name="webos_tour_key_volume_pc">+ 와 −, Ctrl+화살표 또는 마우스 휠: 볼륨, 0: 음소거</string>
-    <string name="settings_player_bar_labels_focus">선택하면 이름이 있는 알약 모양으로 커짐 (버튼 수를 줄여 더 차분하게)</string>
+    <string name="settings_player_bar_labels_focus">선택하면 알약 모양 (버튼 수를 줄여 더 차분하게)</string>
 </resources>

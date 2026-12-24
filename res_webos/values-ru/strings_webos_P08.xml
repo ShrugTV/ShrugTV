@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">Источник акцента</string>
     <string name="design_from_stream">Из трансляции</string>
-    <string name="design_accent_source_summary">Из трансляции: главная кнопка, рамка фокуса кнопок на главной и странице канала и полоса прогресса берут цвет из картинки трансляции.</string>
+    <string name="design_accent_source_summary">Из трансляции: полоса прогресса записей и перемотки берёт цвет из картинки трансляции.</string>
     <string name="design_tint">Тонированный серый</string>
     <string name="design_tint_summary">Фон, поверхности и второстепенный текст слегка смещаются к цвету акцента.</string>
     <string name="design_placeholder_art">Цветные заглушки</string>

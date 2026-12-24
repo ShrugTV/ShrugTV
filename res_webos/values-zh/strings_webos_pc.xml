@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the PC keyboard and mouse, shown with the keyboard profile (the
+     Windows app) only. The English file explains them. -->
+<resources>
+    <string name="webos_number_hint_pc">直接输入数值，或用左/右键以 %1$d 为步长调整。按回车保存。</string>
+    <string name="webos_follow_title_pc">在 Twitch 上关注</string>
+    <string name="webos_follow_hint_pc">在浏览器中打开页面，或用 Twitch 应用扫描二维码，即可关注或取消关注。然后按 Esc 关闭。</string>
+    <string name="webos_tour_key_chat_keys_pc">F5 或 C：开关聊天</string>
+    <string name="webos_tour_key_volume_keys_pc">+ 和 −、Ctrl+方向键或鼠标滚轮：音量；0 或 M：静音</string>
+    <string name="webos_tour_key_pause_pc">空格或 K：暂停和继续</string>
+    <string name="webos_tour_key_full_pc">F 或 F11：开关全屏</string>
+</resources>

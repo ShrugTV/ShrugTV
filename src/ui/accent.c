@@ -283,13 +283,6 @@ Argb accent_primary(void)
     return cur.shown;
 }
 
-Argb accent_on_primary(void)
-{
-    if (!stream_mode || !cur.owner) return T.c.onAccent;
-    compute();
-    return cur.on;
-}
-
 static double lum_of(Argb c)
 {
     double rgb[3] = { s2l(ARGB_R(c) / 255.0), s2l(ARGB_G(c) / 255.0), s2l(ARGB_B(c) / 255.0) };

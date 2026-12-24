@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the tour's text size card (docs/arch/P29.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_tour_size_intro">アプリとチャットの両方に使います。選択中の大きさを左の画像に実寸で表示します。</string>
+    <string name="webos_tour_size_normal">標準</string>
+    <string name="webos_tour_size_large">大</string>
+    <string name="webos_tour_size_xlarge">特大</string>
+    <string name="webos_tour_size_later">あとで変更: 設定 → %1$s → %2$s</string>
+</resources>

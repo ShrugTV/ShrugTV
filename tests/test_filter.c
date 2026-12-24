@@ -98,6 +98,9 @@ static void test_filters(void)
     CHECK(filter_apply(&lst) == 3);
     CHECK(lst.n == 2 && !strcmp(lst.v[0].name, "keep1") && !strcmp(lst.v[1].name, "keep2"));
     items_free(&lst);
+    /* the keys that change what is hidden */
+    CHECK(filter_pref("pref_filtering_channels") && filter_pref("pref_filtering_use_filtering") && filter_pref("*"));
+    CHECK(!filter_pref("pref_skin") && !filter_pref("pref_filtering"));
     unsigned v1 = filter_version();
     CHECK(filter_version() == v1);                     /* no change, same version */
     pref_set_bool(rr, 0);

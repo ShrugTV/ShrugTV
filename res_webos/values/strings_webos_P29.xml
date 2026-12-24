@@ -4,7 +4,7 @@
     <!-- the first paragraph of "About ShrugTV", the same in both editions -->
     <string name="webos_info_about_public">An unofficial Twitch client for LG webOS, Android TV and Fire TV: live streams, videos, chat and channels, operated with the remote.</string>
     <string name="webos_info_privacy_h_mirror">Copy on the TV (LG)</string>
-    <string name="webos_info_privacy_mirror">On LG the app also keeps a copy of this data (settings, favourites, watch progress, statistics, seen clips, the Home Assistant connection and the sign-in) in the folder /media/developer/shrugtv-data, so that uninstalling by mistake loses nothing: a new install takes it back at its first start. The copy stays on the TV after an uninstall; to remove everything, delete that folder as well (for example over SSH with the Homebrew Channel).</string>
+    <string name="webos_info_privacy_mirror">On LG the app also keeps a copy of this data (settings, favorites, watch progress, statistics, seen clips, the Home Assistant connection and the sign-in) in the folder /media/developer/shrugtv-data, so that uninstalling by mistake loses nothing: a new install takes it back at its first start. The copy stays on the TV after an uninstall; to remove everything, delete that folder as well (for example over SSH with the Homebrew Channel).</string>
     <!-- the tour at the first start and the "What's new" card (src/screens/tour) -->
     <string name="webos_tour_counter">%1$d of %2$d</string>
     <string name="webos_tour_next">Next</string>
@@ -26,7 +26,7 @@
     <string name="webos_tour_key_chat">Blue: chat on or off</string>
     <string name="webos_tour_colours_title">The colour keys</string>
     <string name="webos_tour_colours_intro">On the LG remote. Android TV and Fire TV do not pass them to the app.</string>
-    <string name="webos_tour_key_red">On the pages: the focused channel into the favourites or out again</string>
+    <string name="webos_tour_key_red">On the pages: the focused channel into the favorites or out again</string>
     <string name="webos_tour_key_yellow">On the pages: search. In the player: sound only</string>
     <string name="webos_tour_key_blue">On the pages: settings. In the player: chat</string>
     <string name="webos_tour_key_green">In the player: into the mini player and back</string>
@@ -37,14 +37,14 @@
     <string name="webos_tour_key_mini_close">Red, or Back on Home: close the window</string>
     <string name="webos_tour_phone_title">Your phone as a remote</string>
     <string name="webos_tour_phone_intro">No app needed: the phone opens a page the TV serves in the same Wi-Fi.</string>
-    <string name="webos_tour_phone_step1">Settings → Connections → %1$s: switch on “%2$s”</string>
+    <string name="webos_tour_phone_step1">Settings → Phone &amp; Home Assistant → %1$s: switch on “%2$s”</string>
     <string name="webos_tour_phone_step1b">Then “%1$s”</string>
     <string name="webos_tour_phone_step2">Scan the QR code with the phone\'s camera</string>
     <string name="webos_tour_phone_step3">Now the phone shows what plays, steers the TV and types search words and chat messages</string>
     <string name="webos_tour_done_title">All set</string>
     <string name="webos_tour_done_intro">Have fun watching.</string>
     <string name="webos_tour_done_sign_in">Not signed in yet? \"%1$s\" at the top of Home connects your Twitch account.</string>
-    <string name="webos_tour_done_again">This tour again: Settings → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">This tour again: Settings → App → %1$s → %2$s</string>
     <string name="webos_tour_again_title">Tour</string>
     <string name="webos_tour_again_text">OK shows the short tour again: the remote, the player, the mini player, the phone and, where the remote has them, the colour keys.</string>
     <string name="webos_whatsnew_title">New in version %1$s</string>
@@ -58,10 +58,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 or M: more on the focused card: channel page, history, hiding it</string>
     <string name="webos_tour_key_back_pc">Esc, Backspace or a right click on empty space: one step back</string>
     <string name="webos_tour_key_bar_pc">Down or Enter: the control bar</string>
-    <string name="webos_tour_key_chat_pc">F5: chat on or off</string>
     <string name="webos_tour_colours_title_pc">Shortcut keys</string>
     <string name="webos_tour_colours_intro_pc">F2 to F5 do what the colour keys do on the TV remote.</string>
-    <string name="webos_tour_key_space_pc">Pause and play on</string>
     <string name="webos_tour_key_mini_back_pc">Esc in a live stream asks whether to keep watching in the corner; Enter says yes</string>
     <string name="webos_tour_key_mini_play_pc">Space, F3 or the channel\'s card: back to full screen</string>
     <string name="webos_tour_key_mini_close_pc">F2, or Esc on Home: close the window</string>

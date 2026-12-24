@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">강조색 기준</string>
     <string name="design_from_stream">방송에서</string>
-    <string name="design_accent_source_summary">방송에서: 주 버튼, 홈과 채널 페이지 버튼의 포커스 테두리, 진행 막대가 방송 이미지의 색을 따릅니다.</string>
+    <string name="design_accent_source_summary">방송에서: 다시보기와 되감기의 진행 막대가 방송 이미지의 색을 따릅니다.</string>
     <string name="design_tint">색조 회색</string>
     <string name="design_tint_summary">배경, 면, 보조 텍스트가 강조색 쪽으로 살짝 기웁니다.</string>
     <string name="design_placeholder_art">컬러 자리 표시</string>

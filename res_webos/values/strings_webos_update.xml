@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The update from inside the app on Windows and Android (src/screens/update/updcard.c).
+     The other texts of the card are update_* of the Android resources. -->
+<resources>
+    <!-- the question before the update, Windows (under update_title, buttons update_install / update_later); %1$s = the running version -->
+    <string name="webos_updcard_windows">Installed: %1$s. ShrugTV downloads the new version from GitHub, checks signature and checksum, closes for the installation and then opens again.</string>
+    <!-- the same on Android -->
+    <string name="webos_updcard_android">Installed: %1$s. ShrugTV downloads the new version from GitHub and checks signature and checksum. Then the system asks whether to install it.</string>
+    <!-- Windows: the download is checked, the setup starts now -->
+    <string name="webos_updcard_setup">Checked. The installation starts, ShrugTV closes and then opens again.</string>
+    <!-- Android: the download is checked, the system's own question follows -->
+    <string name="webos_updcard_system">Checked. Confirm the installation in the window of the system, then open ShrugTV again.</string>
+    <!-- the release lacks a signed file for this device -->
+    <string name="webos_updcard_no_file">This release has no signed file for this device.</string>
+    <!-- the checksum list is not signed with the key of ShrugTV -->
+    <string name="webos_updcard_signature">The signature of this release is not valid. Nothing was installed.</string>
+    <!-- the downloaded file could not be written -->
+    <string name="webos_updcard_disk">The download could not be saved. Is there enough free space?</string>
+    <!-- the user said no in the system's question -->
+    <string name="webos_updcard_cancelled">The installation was cancelled.</string>
+    <!-- after a failure on Windows; the address of the release page follows on its own line -->
+    <string name="webos_updcard_by_hand">You can also get the new version from the release page:</string>
+</resources>

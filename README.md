@@ -29,7 +29,8 @@
 ---
 
 > **Version 3 is a rewrite in C** (SDL2): one code base for LG webOS, Android TV, Fire TV and Windows. Versions up to 2.5.1 are the
-> Kotlin app. The screenshots are from version 2; since 3.6 buttons rest as dark glass and turn into a white pill when focused.
+> Kotlin app. The screenshots are from version 2; since then buttons turn into a white pill when focused,
+> the Clips page has a new header and larger cards, and the settings have a new order.
 
 ## Platforms
 
@@ -38,18 +39,18 @@ All packages are built from the same source and have the same pages, settings an
 | | LG webOS | Android TV, Google TV, Fire TV | Windows |
 |---|---|---|---|
 | **Package** | `com.shrug.shrugtv.webos_<version>_arm.ipk` | `shrugtv-<version>.apk` | `shrugtv-setup-<version>.exe` or `shrugtv-portable-<version>.zip` |
-| **System** | webOS 5 or newer | Android 8 or newer | Windows 10 or 11, 64-bit |
+| **System** | webOS 26, tried on one model; webOS 5 to 25 are untested | Android 8 or newer | Windows 10 or 11, 64-bit |
 | **Remote** | arrows and colour keys, or the Magic Remote's pointer and wheel | arrows, Play/Pause, colour keys where the remote has them | mouse and keyboard |
 | **Video** | the TV's own player | ExoPlayer | mpv |
-| **New versions** | the app tells you; update in the Homebrew Channel | the app tells you; download from the release page | the app tells you and opens the release page |
-| **In use on** | OLED C3 (webOS 23), every day | Fire TV Stick | Windows 11 |
+| **New versions** | the app tells you; update in the Homebrew Channel | the app tells you and installs it when you press *Install now* | the app tells you and installs it when you press *Install now*; a portable copy opens the release page |
+| **In use on** | OLED C3 (webOS 26), every day | Fire TV Stick | Windows 11 |
 
 Other models should work but have not been tried: reports are welcome.
 
 ## Why ShrugTV
 
 - **Built for the couch.** Every screen is reachable with arrows, OK and Back. No pointer, no keyboard needed; on LG the Magic Remote's pointer works as well.
-- **Fast to switch.** Left and Right in the player step through your channels; Up opens your followed channels, the same category, recent and top streams without going back to a list.
+- **Fast to switch.** Left and Right in the player step through your channels; Up opens your followed channels, the same category, recent and top streams without going back to a list. One key takes you back to the channel before.
 - **Keep watching while you look around.** The mini player keeps a live stream running in a corner while you browse, search or change settings.
 - **More than a stream list.** Clips from everyone you follow that play one after the other, your own viewing statistics, a phone as a second remote, Home Assistant.
 - **Yours to style.** Ten skins, and every colour, corner, font and animation can be changed on its own, with a live preview next to the list.
@@ -82,22 +83,26 @@ You do not have to open every channel to find a good clip. The **Clips** page (s
 - **Pick a period and an order.** Last 24 hours, 7 days, 30 days, a year or all time; most viewed, newest, shortest, or **relative to channel size**: a clip is compared with the usual clips of its own channel, so a great moment of a small channel can rank next to one from a huge channel.
 - **It keeps going.** The list grows while you scroll, and with *Play the next clip* the clips run one after the other through the whole list. The next clip is loaded in the background, so the change is almost instant.
 - **Everything around the clip.** The title stays in the corner, the chat of the stream the clip came from replays along with it, *Previous clip* and *Next clip* sit in the control bar, and a *Recording* button jumps to that moment in the full video, as long as the video still exists.
-- **Your way.** Show, dim or hide clips you already opened, restrict the list to your language, choose how many load at once, show the list as a home row or not: every choice is under *Settings → Home → Clips* and on the page itself.
+- **Your way.** Show, dim or hide clips you already opened, restrict the list to your language, choose how many load at once, show the list as a home row or not: every choice is under *Settings → Clips & statistics* and on the page itself.
 
 ### Your viewing, in numbers
 
-The statistics page shows what you watched: time with a comparison to the period before, days and sessions, the longest session, activity per day and per time of day, your most watched channels and categories, live against recordings, and a line for clips. Last week, 30 days, a year or any month. It is all stored on the TV only and is not part of backups.
+The statistics page shows what you watched: time with a comparison to the period before, days and sessions, the longest session, activity per day and per time of day, your most watched channels and categories, live against recordings, and a line for clips. Last week, 30 days, a year or any month. It is all stored on the TV only; just a [data file you save yourself](#phone-companion) contains it.
 
 <p align="center"><img src="docs/screenshots/statistics.jpg" alt="The statistics page: time watched, activity per day, time of day, most watched channels and categories, clips" width="85%"></p>
 <p align="center"><em>Invented sample data.</em></p>
 
 ### Switch channels without leaving the player
 
-Up opens a list of your followed channels, the same category, recent and top streams; Up and Down again cycle through the lists, Left and Right step through the channels. Behind a stream the rewind and *Replay* keys jump back and return to live with one key. **Multiview** shows two streams side by side with the sound of the one you choose, **Audio only** turns the TV into a radio (with burn-in protection for OLED panels), and **Quiet hours** silence the "is live" notices at night.
+Up opens a list of your followed channels, the same category, recent and top streams; Up and Down again cycle through the lists, Left and Right step through the channels. Behind a stream the rewind and *Replay* keys jump back and return to live with one key. **Multiview** shows two streams, side by side or one large and one small, with the sound of the one you choose; OK swaps the large and the small one. **Audio only** turns the TV into a radio (with burn-in protection for OLED panels), and **Quiet hours** silence the "is live" notices at night.
 
 ### Chat that fits the screen
 
-Animated new messages, identical spam merged into one line with a counter, 7TV, BTTV and FFZ emotes, highlights and filters. The chat sits next to the video or over it; width, height, font and position are adjustable and show their result live.
+Animated new messages, identical spam merged into one line with a counter, 7TV, BTTV and FFZ emotes, GIFs, highlights and filters. Pause the chat and read back, answer a message, and get emotes and names suggested while you write. The chat sits next to the video or over it; width, height, font and position are adjustable and show their result live.
+
+### Know when it goes on
+
+The home row *Live soon* lists your favorites that plan a stream within the next 24 hours, and the page of an offline channel shows its next planned stream, as far as the channel keeps a schedule on Twitch.
 
 ### Make it yours
 
@@ -105,7 +110,7 @@ Ten skins, and below them every single value: colours, corners, focus style, gla
 
 ### Your phone as a second remote
 
-Open `http://<tv-ip>:8765` on a phone or PC in the same network: a remote with touchpad and keys, the chat with badges, replies and emotes, search, every setting with a keyboard, the log and a version tab. It is only reachable inside your home network, with or without a PIN.
+Open `http://<tv-ip>:8765` on a phone or PC in the same network: a remote with touchpad and keys, the chat with badges, replies and emotes, search, every setting with a keyboard, a file with your data to save and restore, the log and a version tab. It is only reachable inside your home network, with or without a PIN.
 
 ### Part of the smart home
 
@@ -116,26 +121,31 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | | |
 |---|---|
 | **Live, VOD, chat** | Followed channels, categories, search, channel pages, highlights, uploads and chapters. |
+| **Without an account** | Top streams, categories, search, the clips of a category, watching and reading the live chat. Sign in for the channels you follow, for writing in chat and for the Clips page. |
 | **Browse** | All categories and all live channels, sorted by viewers, start time or Twitch's recommendation. |
 | **Mini player** | A live stream keeps playing in a window at the top right while you use the rest of the app. |
 | **Low latency** | On LG the picture is about 6 s behind live. |
-| **Hero home screen** | A muted live preview of the selected stream; rows can be shown, hidden and reordered. Multiview shows two streams side by side. |
+| **Hero home screen** | A muted live preview of the selected stream; rows can be shown, hidden and reordered. Two layouts: *Classic*, or *Cinema* with the picture over the whole screen. On LG a resting home screen darkens and shows pictures of live channels you follow. |
+| **Multiview** | Two streams at once: two equal pictures, or a large and a small one that OK swaps. |
+| **Live soon** | Planned streams of your favorites within the next 24 hours; the next planned stream on the page of an offline channel. |
 | **Channel switcher** | Up in the player opens a list of followed, same category, recent and top streams; Up/Down again cycles the list. |
-| **Recordings** | Time left and the clock time it ends, picture previews while you seek, and a choice to resume or start over. |
+| **Recordings** | Time left and the clock time it ends, picture previews while you seek, a choice to resume or start over, and OK skips the parts Twitch has muted. |
+| **Captions** | When a stream carries closed captions, a button in the control bar turns them on. |
 | **Clear errors** | When a stream cannot play, the app says why (no network, not in your region, offline, too slow) and offers the step that helps. |
 | **One focus look** | Buttons, rows, lists and menus rest as dark glass and turn into a white pill when focused; raid, notices and toasts share one stack in the player. |
-| **Zapping everywhere** | Left and Right in the player step through the list you came from: followed channels, Browse or a category. |
+| **Zapping everywhere** | Left and Right in the player step through the list you came from: followed channels, Browse or a category; one key goes back to the channel before. |
 | **Remote keys** | Colour keys, P+/P− and Play/Pause work on LG and on Android TV remotes that have them. |
-| **First start** | A short tour of the remote and the main pages; after an update, a card with what is new. |
+| **First start** | A short tour of the remote, the text size and the main pages; after an update, a card with what is new. |
 | **Replay and live rewind** | Jump back in a live stream and return to live with one key. |
-| **Chat** | Animated new messages, merged spam, 7TV, BTTV and FFZ emotes, highlights, filters, layout next to or over the video, adjustable width, height, font and position. |
+| **Chat** | Animated new messages, merged spam, 7TV, BTTV and FFZ emotes, GIFs from Giphy (can be switched off), pausing and reading back, replies, suggestions for emotes and names, highlights, filters, Arabic and Hebrew from right to left, layout next to or over the video, adjustable width, height, font and position. |
 | **Clips** | The best clips of the channels you follow in one list, by period and order (also relative to channel size); page and home row, growing while you scroll, played one after the other with the next one preloaded, title, the chat of the original stream, previous and next clip, a jump to the recording. |
 | **Viewing statistics** | What you watch, with comparison, activity, time of day, top channels and categories, live against recordings and clips; kept on the device only. |
 | **Audio only** | Listen without the picture; burn-in protection keeps OLED TVs safe. |
 | **Quiet hours** | Silences "is live" notices at night. |
-| **Skins and settings** | Ten skins, every value on its own, a live preview, a dot on every changed page and *Reset this page*. |
-| **Phone companion** | Remote, chat, search, all settings, own skins and the log in a browser on your phone. |
-| **Home Assistant** | Publishes what is playing over MQTT and takes a few commands. |
+| **Skins and settings** | Ten skins, every value on its own, a search through all settings, a live preview, a dot on every changed page and *Reset this page*. |
+| **Phone companion** | Remote, chat, search, all settings, own skins, saving and restoring your data, and the log in a browser on your phone. |
+| **Home Assistant** | Publishes what is playing over MQTT, also encrypted, and takes a few commands. |
+| **Windows media keys** | They work while another program is in front; the volume display and the lock screen show channel, title and picture, the task bar preview has three buttons. |
 | **12 languages** | Chosen in the app, independent of the system language. |
 
 ## Remote control
@@ -150,18 +160,21 @@ The TV shows up in **Home Assistant** (over MQTT discovery) with what is playing
 | **◀ ▶** | Live: previous/next channel. VOD: jump 10 s |
 | **▲** | Channel switcher; ▲ ▼ again switch the list |
 | **Channel ± / ⏮ ⏭** | Switch channel as well |
+| **0** | Back to the channel you watched before; again: forth (Windows: Tab; Fire TV: ▲, ◀, OK). Not tried yet with LG's Magic Remote, where ▲, ◀, OK does the same |
 | **⏩** | Jumps back to live |
-| **Colour keys** | Yellow: search, blue: settings, red: favourite on or off. In the player blue shows or hides the chat, yellow plays sound only, green goes into the mini player. In the mini player red closes it, green and P± bring it back |
+| **Colour keys** | Yellow: search, blue: settings, red: favorite on or off. In the player blue shows or hides the chat, yellow plays sound only, green goes into the mini player. In the mini player red closes it, green and P± bring it back |
 | **Magic Remote** (LG) | The pointer moves the focus, pressing the wheel is OK, turning it is ▲ ▼ |
 
 Keys can differ slightly between remotes; every setting page has a short guide with the keys that matter there.
 Android TV remotes with colour keys can use them the same way; without them the mini player uses Play/Pause and Back.
-On Windows the arrow keys, Enter and Esc do what ▲ ▼ ◀ ▶, OK and Back do on a remote, and everything can be clicked.
+On Windows the arrow keys, Enter and Esc do what ▲ ▼ ◀ ▶, OK and Back do on a remote, and everything can be clicked. In
+the player F switches full screen, K pauses, M mutes, C shows or hides the chat and T starts a message; in the chat field
+Tab takes a suggestion.
 
 ## Install
 
 All packages are on the [release page](https://github.com/ShrugTV/ShrugTV/releases/latest), with their checksums in
-`SHA256SUMS`. To build your own see [Build](#build).
+`SHA256SUMS` and a signature of that list ([check a download](#check-a-download)). To build your own see [Build](#build).
 
 ### LG webOS
 
@@ -198,7 +211,10 @@ adb install -r shrugtv-<version>.apk
 
 Or open `https://github.com/ShrugTV/ShrugTV/releases/latest/download/shrugtv.apk` with an app like *Downloader* on the TV.
 
-Version 3 is an **update** of 2.x: sign-in, settings, favourites, watched recordings, statistics and paired phones stay.
+**To update**, press *Install now* when the app reports a new version (or *Settings → App → Check now*). Android asks once
+whether ShrugTV may install apps, then confirms every update itself.
+
+Version 3 is an **update** of 2.x: sign-in, settings, favorites, watched recordings, statistics and paired phones stay.
 There is no way back to 2.x without uninstalling. The APK holds 32-bit code (`armeabi-v7a`, `x86`).
 
 ### Windows
@@ -206,19 +222,33 @@ There is no way back to 2.x without uninstalling. The APK holds 32-bit code (`ar
 Windows 10 or 11, 64-bit. Two ways, both from the [release page](https://github.com/ShrugTV/ShrugTV/releases/latest):
 
 - **Installer** `shrugtv-setup-<version>.exe`: installs for your user account without admin rights, with a start menu entry
-  and an entry in *Installed apps* to remove it. **To update, run the newer installer**; sign-in and settings stay.
+  and an entry in *Installed apps* to remove it. **To update, press *Install now*** when the app reports a new version: it
+  loads the installer, closes and comes back updated. Running a newer installer yourself does the same; sign-in and settings stay.
 - **Portable** `shrugtv-portable-<version>.zip`: unpack it into a folder you may write to and start `shrugtv.exe`. Sign-in
   and settings are in the folder `data` next to it. To update, unpack the newer ZIP over the folder.
 
 The files are **not signed** with a paid certificate, so Windows may show *"Windows protected your PC"* at the first
-start: *More info*, then *Run anyway*. To check a download first, compare its SHA-256 with `SHA256SUMS` on the release page:
+start: *More info*, then *Run anyway*. You can [check a download](#check-a-download) first.
+
+Windows asks about the firewall when the app first starts; allow private networks if you want to use the
+[phone companion](#phone-companion).
+
+### Check a download
+
+`SHA256SUMS` on the release page lists the SHA-256 of every file, and `SHA256SUMS.minisig` is its signature, made with a
+key that is not on GitHub. With [minisign](https://jedisct1.github.io/minisign/) you can see that the list is genuine:
+
+```
+minisign -Vm SHA256SUMS -P RWQwBWlPQJilYx/T3BmrP5/2bTFy0CiO0RpR2nnCWueAQ3s5M5g3fEq2
+```
+
+Then compare the checksum of your file with the line in the list; in PowerShell:
 
 ```
 Get-FileHash .\shrugtv-setup-<version>.exe
 ```
 
-Windows asks about the firewall when the app first starts; allow private networks if you want to use the
-[phone companion](#phone-companion).
+*Install now* in the app does both by itself and installs nothing that does not match.
 
 ### Sign in
 
@@ -227,7 +257,7 @@ Your password is never typed on the TV. On Windows a button opens the page in yo
 
 ## Settings with a live preview
 
-Eight groups, a dot on every page that differs from the defaults, and *Reset this page*. The preview beside the list shows the home screen and the player with sample content, so a change is visible the moment you make it.
+Nine groups, a search over all of them, a dot on every page that differs from the defaults, and *Reset this page*. The preview beside the list shows the home screen and the player with sample content, so a change is visible the moment you make it.
 
 <p align="center">
   <img src="docs/screenshots/settings-appearance.png" alt="Appearance settings with a live preview" width="49%">
@@ -249,25 +279,31 @@ Ten skins ship with the app; pick one and adjust any single value on top. Own sk
 ## Languages
 
 English, German, Spanish, French, Portuguese, Italian, Polish, Turkish, Russian, Japanese, Korean and Chinese,
-under *Settings → Appearance → App language*. The translations for the last ten were produced with tooling and still
+under *Settings → App → App language*. The translations for the last ten were produced with tooling and still
 want a native speaker's eye: corrections are very welcome.
 
 <p align="center"><img src="docs/screenshots/languages.jpg" alt="The settings in Japanese, Russian, Spanish and German" width="95%"></p>
 
 ## Phone companion
 
-Open `http://<tv-ip>:8765` on a phone or PC in the same network (*Settings → Connections → Phone & browser* shows the address and a QR code). You get:
+Open `http://<tv-ip>:8765` on a phone or PC in the same network (*Settings → Phone & Home Assistant → Phone & browser* shows the address and a QR code). You get:
 
 - a **remote** with touchpad and keys, and the volume of the stream,
-- the **chat** with badges, replies and emotes, and a search for channels and categories,
-- **every setting** with a keyboard, own skins, saving and restoring your settings as a file, and the order of the home rows,
+- the **chat** with badges, replies and emotes, where a phone paired by QR code or PIN can also write, and a search for channels and categories,
+- **every setting** with a keyboard, own skins and the order of the home rows,
+- **your data as a file**: settings, favorites, history, watch progress, statistics and own skins, to restore them or to move
+  to another device (without the sign-in),
 - the **log** of the app and a **version tab**.
 
 It is only reachable inside your home network; a PIN is optional and a list of remembered devices can be cleared at any time.
 
 ## Home Assistant
 
-Switch on *Settings → Connections → Home Assistant (MQTT)* and enter your broker. The TV then appears in Home Assistant by itself (MQTT discovery) with what is playing, its controls and events you can use in automations. Commands from Home Assistant can be switched off. Nothing leaves your network.
+Switch on *Settings → Phone & Home Assistant → Home Assistant (MQTT)* and enter your broker. The TV then appears in Home Assistant by itself (MQTT discovery) with what is playing, its controls and events you can use in automations. Commands from Home Assistant can be switched off. Nothing leaves your network.
+
+With `ssl://` or `mqtts://` in front of the broker's address the connection is encrypted; its certificate has to come from a
+known authority. There is an event when a followed channel switches its category (`followed_category`), and a sensor *Screen
+not needed* that is on while only the sound plays and nobody presses a key.
 
 ## Build
 
@@ -277,12 +313,15 @@ The tools are Python 3 without extra packages and run on **Windows**; they call 
 | Folder | What | For |
 |---|---|---|
 | `.` | [Zig](https://ziglang.org) 0.17.1 for Windows | everything |
-| `.` | `arm-webos-linux-gnueabi_sdk-buildroot` of [openlgtv/buildroot-nc4](https://github.com/openlgtv/buildroot-nc4) | LG webOS, curl headers |
-| `ffmpeg` | FFmpeg 6.1.2 source (only the headers are used) | LG webOS |
-| `desktop` | SDL2 2.32.10, SDL2_ttf 2.24.0, SDL2_image 2.8.12, MinGW development packages | tests and the Windows program |
-| `desktop\mpv`, `desktop\curl` | `libmpv-2.dll`; `libcurl-4.dll` with the DLLs it needs ([windows/THIRD-PARTY.txt](windows/THIRD-PARTY.txt) names every file and its source) | the Windows app |
+| `ffmpeg` | FFmpeg 6.1.2 source (its headers) | LG webOS |
 | `innosetup` | [Inno Setup](https://jrsoftware.org) 7 | the Windows installer |
-| `android` | the sources of the same three, curl 8.17.0, Mbed TLS 3.6.5 | Android |
+
+One command brings the rest: `python tools/libs.py fetch` loads the LG SDK
+([openlgtv/buildroot-nc4](https://github.com/openlgtv/buildroot-nc4)), SDL2, libmpv, curl with everything it needs, Mbed TLS
+and the list of certificate authorities, about 470 MB, each from a fixed address and checked against its SHA-256. `fetch
+windows`, `fetch android` or `fetch webos` loads one platform; the tests need `windows` and `webos`. Versions, addresses,
+checksums and the oldest version a release may contain are in [third_party/libs.json](third_party/libs.json). A build stops
+when a library is another file than listed there.
 
 Android also needs the Android SDK with build tools, a platform (API 34 to 36), NDK r30, and a JDK (Android Studio's is found by itself).
 ExoPlayer's libraries are fetched on the first build and checked against their SHA-256.
@@ -317,18 +356,18 @@ signed with the same key: your own build does not install over a release, uninst
 
 ## FAQ
 
-**Does it need a Twitch account?** To watch, no: Browse, the categories and the streams work without one. To see your
-followed channels, follow and read the live chat, yes. Sign-in uses Twitch's device-code flow.
+**Does it need a Twitch account?** To watch, no: Browse, the categories, search, the streams and reading
+the live chat work without one. To see your followed channels, to follow, to write in chat and for the Clips page, yes. Sign-in uses Twitch's device-code flow.
 
-**Which devices work?** LG TVs with webOS 5 or newer, and Android TV, Google TV and Fire TV with Android 8 or newer, and PCs with Windows 10 or 11; see [Platforms](#platforms).
+**Which devices work?** LG TVs with webOS 26: tried on an OLED C3 only. The package also installs from webOS 5 on, but nobody has tried it there yet; if you do, please [tell us](CONTRIBUTING.md). Android TV, Google TV and Fire TV need Android 8 or newer, PCs Windows 10 or 11; see [Platforms](#platforms).
 
 **Is it in the LG Content Store, on Google Play or in the Amazon Appstore?** No. You install the package yourself, see [Install](#install).
 
 **Where do the clips come from, and why does a clip have no chat?** From Twitch, for the channels you follow. A clip has no chat of its own; the app looks up the video it was cut from and replays that chat. When that video has expired (they last a few weeks), the clip plays without chat and the *Recording* button is dimmed.
 
-**Are my statistics sent anywhere?** No. They stay in a file on the TV, are not part of backups and can be deleted on the page.
+**Are my statistics sent anywhere?** No. They stay in a file on the device and can be deleted on the page; only a data file you save yourself on the phone page contains them.
 
-**Is my data sent anywhere?** To Twitch; for emotes, to the emote services you see in chat (7TV, BTTV, FFZ); for the chat history, to recent-messages.robotty.de; and once a day, for the update check, to GitHub. Statistics never leave the TV. Details in [PRIVACY.md](PRIVACY.md).
+**Is my data sent anywhere?** To Twitch; for emotes, to the emote services you see in chat (7TV, BTTV, FFZ) and to Giphy for GIFs; for the chat history, to recent-messages.robotty.de; and to GitHub, once a day for the update check and when you press *Install now*. Statistics never leave the TV. Details in [PRIVACY.md](PRIVACY.md).
 
 **Why does sign-in fail in my own build?** The build has no Twitch client ID; see [Build](#build).
 
@@ -338,8 +377,8 @@ followed channels, follow and read the live chat, yes. Sign-in uses Twitch's dev
 
 ## Privacy
 
-No telemetry, no analytics, no crash reporter. Viewing statistics stay on the TV and are not part of backups. The phone companion is only reachable inside your home network. Details: [PRIVACY.md](PRIVACY.md), also in the
-app under Settings → Privacy.
+No telemetry, no analytics, no crash reporter. Viewing statistics stay on the TV, unless you save your data to a file yourself. The phone companion is only reachable inside your home network. Details: [PRIVACY.md](PRIVACY.md), also in the
+app under Settings → App → Privacy.
 
 ## Changes
 
@@ -347,11 +386,12 @@ See [CHANGELOG.md](docs/changelog.md); the same text is the "Changes" page in th
 
 ## Contributing
 
-Issues and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Code, comments and documentation are in English.
+Issues and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Code, comments and documentation are in
+English. A vulnerability please report privately, see [SECURITY.md](SECURITY.md).
 
 ## Licence
 
 [GNU General Public License v3.0](LICENSE): you may use, change and pass on ShrugTV, and whoever passes on a changed
 version has to publish its source under the same licence. Versions up to 2.4.0 were released under the Apache License 2.0.
 Third-party components and their licences: [NOTICE](NOTICE), `docs/lizenzen/`, `windows/THIRD-PARTY.txt` and the app
-(Settings → Licences).
+(Settings → App → Licences).

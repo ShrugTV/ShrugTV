@@ -46,6 +46,24 @@ int main(void)
     char small[4];
     CHECK(upd_parse_apps(apps, small, sizeof small) != 0);
 
+    /* the checksum list of a release: the line of exactly that file */
+    unsigned char sha[32];
+    const char *sums = "00000000000000000000000000000000000000000000000000000000000000aa  shrugtv-3.9.0.apk\n"
+                       "1F000000000000000000000000000000000000000000000000000000000000bb *shrugtv-setup-3.9.0.exe\r\n"
+                       "00000000000000000000000000000000000000000000000000000000000000cc  shrugtv.apk";
+    CHECK(upd_sums_find(sums, "shrugtv-3.9.0.apk", sha) == 0 && !sha[0] && sha[31] == 0xaa);
+    CHECK(upd_sums_find(sums, "shrugtv-setup-3.9.0.exe", sha) == 0 && sha[0] == 0x1f && sha[31] == 0xbb);
+    CHECK(upd_sums_find(sums, "shrugtv.apk", sha) == 0 && sha[31] == 0xcc);
+    CHECK(upd_sums_find(sums, "shrugtv-3.10.0.apk", sha) != 0);         /* an older list names no newer version */
+    CHECK(upd_sums_find(sums, "apk", sha) != 0 && upd_sums_find(sums, "", sha) != 0 && upd_sums_find(NULL, "a", sha) != 0);
+    CHECK(upd_sums_find("zz000000000000000000000000000000000000000000000000000000000000aa  a", "a", sha) != 0);
+    CHECK(upd_sums_find("0000aa  a", "a", sha) != 0);
+    /* the sizes in its signed comment */
+    const char *c = "ShrugTV 3.9.0 shrugtv-setup-3.9.0.exe=46204827 shrugtv-3.9.0.apk=16279412";
+    CHECK(upd_comment_size(c, "shrugtv-setup-3.9.0.exe") == 46204827 && upd_comment_size(c, "shrugtv-3.9.0.apk") == 16279412);
+    CHECK(upd_comment_size(c, "3.9.0.apk") == 0 && upd_comment_size(c, "") == 0 && upd_comment_size("", "a") == 0);
+    CHECK(upd_comment_size("a=-5", "a") == 0 && upd_comment_size("a=x", "a") == 0);
+
     printf("test_updver: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

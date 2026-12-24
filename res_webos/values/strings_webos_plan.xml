@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the streaming schedule (src/twitch/tw_schedule.c) and of the search suggestions. -->
+<resources>
+    <!-- home row: favourites with a planned stream; also its group in the settings -->
+    <string name="webos_plan_row">Live soon</string>
+    <!-- settings: what the row shows -->
+    <string name="webos_plan_row_summary">Favorites (⭐) with a stream planned in the next 24 hours</string>
+    <!-- channel page while offline; %1$s = webos_plan_when -->
+    <string name="webos_plan_next">Next stream: %1$s</string>
+    <!-- %1$s = "Today", "Tomorrow", a short weekday or a date; %2$s = the time -->
+    <string name="webos_plan_when">%1$s, %2$s</string>
+    <!-- search, empty field: the strip of the last searches -->
+    <string name="webos_search_recent">Recent searches</string>
+    <string name="webos_search_clear">Clear history</string>
+</resources>

@@ -3,8 +3,8 @@
  * the playback token and, for a TS channel, the running bridge are prepared while the focus rests on a card
  * (700 ms dwell); OK then starts without waiting for either (together 1.5 s of the 1.9 s start, measured on the C3,
  * 2026-11-30). Two bridge slots: the stream that plays and the one being prepared; the hand-over ends the old
- * stream's bridge. In the player the right neighbour is prepared after 3 s of playing, so a zap starts at once.
- * The "time %u:" lines on stderr are the regression measurement; ps_last_start_ms() is key press to first picture
+ * stream's bridge. In the player the neighbour the next zap goes to is prepared after the picture, so it starts at once.
+ * The "time %u:" lines on stderr are the regression measurement; last_start_ms is key press to first picture
  * (testdrive start_ms).
  *
  * P18 (wave 2) added, without touching the timing:
@@ -39,6 +39,7 @@
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "quality.h"
+#include "startrules.h"
 #include "twitch.h"
 #include "volume.h"
 #ifdef SHRUG_DESKTOP
@@ -61,35 +62,20 @@
  * so OK between 150 and 350 ms skips it (215 ms on the C3) and a speculative token never holds the play lane */
 #define TOKEN_DWELL_MS 150
 #define TOKEN_WAIT_MAX_MS 600       /* stage 2 waits at most this long for a stage 1 that has not run yet */
-#define TOKEN_FRESH_MS 50000
-/* A quality change of the item that plays takes its token while Twitch still accepts it ("expires" in the token, with
- * this margin); the 50 s rule stays for every other start */
-#define TOKEN_EXPIRY_MARGIN_S 120
-#define PREFETCH_FRESH_MS 60000
-#define PLAYER_PREFETCH_MS 3000
-#define LL_LEAD 2                   /* live start lead in segments with low latency */
 #define HEALTH_TICK_MS 1000
 /* Keeping the live edge: a stall that left the picture this far past where the item normally
  * plays goes back to the edge (assumption, to be tuned on the TV: with low latency the user wants the edge, without
  * it a few seconds more are fine) */
 #define EDGE_BEHIND_LL_MS 4000
 #define EDGE_BEHIND_MS 8000
-/* A pause longer than the bridge's ring (16 segments of 2 s) minus the start lead lost its point: the TV's connection
- * fell behind the ring. Resumed without the recording (rewind.c offers the paused point with it), the stream goes on at
- * the edge instead of hanging until the stall watch reloads it 10 s later. */
 /* A step up the player could not make now (mini player) is asked again this much later (#568) */
 #define QRAISE_RETRY_MS 2000
-#define RING_SEGMENTS 16
-#define SEGMENT_MS 2000
 
 /* Recordings and clips are prepared too: a recording card after the dwell (token and playlists,
  * bridge_prepare_vod), the next recording of the end card, a clip card and the next clip of the queue (its URL) */
 #define ITEM_PREP_FRESH_MS 60000    /* the same card is not prepared again within this (a failed one neither) */
-#define CLIP_URL_MARGIN_S 60        /* a kept clip URL is taken while its token holds at least this long */
-#define CLIP_URL_MAX_MS 600000      /* a clip URL without "expires": at most this old */
-#define CLIP_URL_FRESH_MS 90000     /* just issued: taken whatever the TV's clock says of "expires" */
 
-enum { PS_NONE, PS_PLAY, PS_PREFETCH, PS_PLAY_VOD, PS_PREPARE_VOD, PS_TOKEN, PS_PREPARE_CLIP, PS_REFRESH_VOD, PS_SECOND };
+enum { PS_NONE, PS_PLAY, PS_PREFETCH, PS_PLAY_VOD, PS_PREPARE_VOD, PS_TOKEN, PS_PREPARE_CLIP, PS_REFRESH_VOD, PS_SECOND, PS_LISTS };
 
 /* One request of the start path; owned by the job until its done() */
 typedef struct {
@@ -114,6 +100,7 @@ static int start_final;
 #define OFFLINE_TEXT "Channel offline"
 static char play_url[4400];
 static int play_ready;
+static int play_prepared;           /* the URL was prepared ahead */
 static int play_url_slot;           /* the bridge slot play_url comes from */
 static long play_start_ms;          /* -1 live, else the VOD/clip start position */
 static int play_slot;               /* where do_play prepares an unprepared stream */
@@ -155,8 +142,15 @@ static Uint32 cur_url_at;
 static int edge_reloads;            /* testdrive */
 static int cur_vod_bridged;         /* the recording that plays is remuxed by the bridge (ps_vod_bridged) */
 static int preview;                 /* ps_preview: 0 no, 1 a live stream, 2 a clip plays muted on a page (want_play too),
-                                     * 3 the mini player: the player's live stream goes on in a window (#552) */
+                                     * 3 the mini player: the player's live stream goes on in a window (#552), 4 page_warm */
 static int preview_failed;
+/* The focused card's stream in the player ahead of OK, muted and behind the page: preview 4, the
+ * preview_promote of the page previews takes it over. Developer switch, off: the file dev_warm in the app folder */
+#define PAGE_WARM_REST_MS 700u
+#define PAGE_WARM_HOLD_MS 60000u    /* about 1 MB/s for a card nobody opens: not for longer */
+static int page_warm;               /* the switch */
+static int page_warm_over;          /* this card had its turn (failed, or nobody pressed OK) */
+static Uint32 page_warm_at;
 /* the second video of multiview (ps_second): asked for, its URL on the way or handed to media2 */
 static int second;                  /* 0 none, 1 waits for the first video's picture, 2 its URL is on the way, 3 loaded */
 static int second_slot, second_ready, second_failed, second_tries, second_volume;
@@ -171,13 +165,20 @@ static Uint32 playing_since;
 static Item dwell_item;             /* focused card */
 static int dwell_set;
 static Uint32 focus_since;
-static Item neighbour;              /* the right neighbour in the player */
+static Item neighbour;              /* the player's neighbour the next zap goes to */
 static int neighbour_set;
+static int zapped;                  /* the item that plays took another live stream's place in the player */
+static char lists_login[2][64];     /* ps_prepare_lists: still to do, "" = none */
+#ifdef SHRUG_DESKTOP
+static char td_prep[64], td_lists[64];      /* testdrive ps_ahead_is: the last ones prepared */
+#endif
 static Uint32 ok_at;                /* key press of the running start */
 static int waiting_first_picture;
 static int waiting_picture;         /* the same until a frame of it is shown (picture_ms; PLAYING may come before) */
 static int url_wanted;              /* a start has no URL yet: what plays meanwhile is the stream before it */
 static Uint32 last_start_ms;
+/* what the start had in hand when its URL went to the player, for the "playing after" line */
+static struct { int prepared, pieces; double secs; Uint32 url_ms; } had;
 static PsHooks hooks;
 
 /* the item that plays: quality, error retry and stall watch */
@@ -248,13 +249,18 @@ static void ensure_started(void)
     app_listen(EV_FOREGROUND, on_foreground, NULL);
     app_listen(EV_NET, on_net, NULL);
     in_background = !app_foreground();   /* the event before the first use is gone */
+#if !defined(SHRUG_DESKTOP) && !defined(SHRUG_ANDROID)
+    char path[600];
+    page_warm = fs_exists(fs_join(path, sizeof path, app_data_dir(), "dev_warm"));
+    if (page_warm) fprintf(stderr, "playstart: dev_warm, the focused card loads behind the page\n");
+#endif
 }
 
 /* The last playback tokens' master URLs, one per login: a prefetch dropped while its bridge started, a card visited
  * again, a retry or the neighbour take it instead of asking again (215 ms on the C3). Four places,
  * the oldest is replaced: with one, the neighbour's or the switcher card's token pushed out the one of the channel that
  * plays, and its quality change and quality list asked again. Six since: the player prepares the
- * tokens of the left and the second right neighbour beside the right one's. Only worker threads use them; restart_item
+ * tokens of the neighbour behind and the second one ahead beside the next one's. Only worker threads use them; restart_item
  * drops them
  * from the main thread, so they are read and written under the lock. Twitch's token holds far longer than
  * TOKEN_FRESH_MS.
@@ -268,14 +274,6 @@ static int tok_requests;               /* tw_playback_url calls (testdrive ps_to
 #ifdef SHRUG_DESKTOP
 static int tok_mark;                   /* testdrive ps_tokens_mark: ps_tokens_since counts from here */
 #endif
-
-/* "expires" of the token in the usher URL (seconds since 1970), 0 = not found. The value is the token's JSON as
- * URLEncoder wrote it: ..%22expires%22%3A1765400000%2C.. */
-static long long token_expires(const char *url)
-{
-    const char *p = strstr(url, "%22expires%22%3A");
-    return p ? strtoll(p + 16, NULL, 10) : 0;
-}
 
 /* The kept token fits login (lock held). warm: a quality change of the item that plays, which takes it as long as
  * Twitch accepts it instead of only for TOKEN_FRESH_MS */
@@ -291,10 +289,7 @@ static int token_usable(const char *login, int warm, Uint32 *age)
     int i = tok_at_login(login);
     if (i < 0) return -1;
     *age = SDL_GetTicks() - tok_cache[i].at;
-    if (*age < TOKEN_FRESH_MS) return i;
-    if (!warm) return -1;
-    long long exp = token_expires(tok_cache[i].url);
-    return exp > 0 && exp - (long long)time(NULL) > TOKEN_EXPIRY_MARGIN_S ? i : -1;
+    return sr_token_usable(tok_cache[i].url, *age, warm, (long long)time(NULL)) ? i : -1;
 }
 
 static void tok_store(const char *login, const char *url)   /* lock held */
@@ -383,12 +378,7 @@ static int clip_hits;               /* starts that took one (testdrive ps_clip_h
 static int clip_valid(int i)        /* lock held */
 {
     if (!clip_cache[i].slug[0]) return 0;
-    Uint32 age = SDL_GetTicks() - clip_cache[i].at;
-    /* a URL issued a moment ago holds: a wrong wall clock on the TV does not throw it away */
-    if (age < CLIP_URL_FRESH_MS) return 1;
-    long long exp = token_expires(clip_cache[i].url);
-    if (exp > 0) return exp - (long long)time(NULL) > CLIP_URL_MARGIN_S;
-    return age < CLIP_URL_MAX_MS;
+    return sr_clip_usable(clip_cache[i].url, SDL_GetTicks() - clip_cache[i].at, (long long)time(NULL));
 }
 
 static int clip_at(const char *slug)   /* lock held; -1 = none valid */
@@ -461,7 +451,7 @@ static int live_url(const char *login, char *url, int n, int warm)
     if (pref_bool(PREF_pref_low_latency) && strlen(url) + 20 < (size_t)n) strcat(url, "&fast_bread=true");
     /* and on the TV the bridge joins nearer the edge: the flag alone left the picture 8-10 s behind live, the same as
      * without it (measured on the C3) */
-    bridge_set_live_lead(pref_bool(PREF_pref_low_latency) ? LL_LEAD : 4);
+    bridge_set_live_lead(pref_bool(PREF_pref_low_latency) ? LL_LEAD : FULL_LEAD);
     return 0;
 }
 
@@ -500,7 +490,7 @@ static int prepared_for(const char *login, const char *sig, char *out, size_t n)
 #ifdef SHRUG_WINDOWS
     running = running || media_warm_plays(pf_url);          /* the warm player keeps fetching its playlist */
 #endif
-    if (!running && SDL_GetTicks() - pf_at > PREFETCH_FRESH_MS) return 0;
+    if (!sr_prepared_usable(SDL_GetTicks() - pf_at, running)) return 0;
     snprintf(out, n, "%s", pf_url);
     play_url_slot = pf_slot;
     pf_ready_login[0] = 0;  /* from now on it is the stream that plays, not a prepared one */
@@ -509,26 +499,6 @@ static int prepared_for(const char *login, const char *sig, char *out, size_t n)
 }
 
 /* ---- the play lane (jobs.h) ---- */
-
-/* media_prepare's answer for a master usher refused ("!http <status>", media_webos.c): the status, else 0 */
-static int refused_status(const char *playable)
-{
-    return !strncmp(playable, "!http ", 6) ? atoi(playable + 6) : 0;
-}
-
-/* The failure text of a refused master for playerr.c: "master HTTP <status> [<usher's error_code>]"
- * (media_prepare's "!http 403 content_geoblocked") */
-static void refusal_text(const char *playable, int status, char *out, size_t n)
-{
-    const char *code = !strncmp(playable, "!http ", 6) ? strchr(playable + 6, ' ') : NULL;
-    snprintf(out, n, "master HTTP %d%s%.48s", status, code ? " " : "", code ? code + 1 : "");
-}
-
-/* The failure text of a token request that failed (tw_playback_url and the others: -2 = no answer at all) */
-static const char *token_failure(int rc)
-{
-    return rc == -2 ? "no network" : "token refused";
-}
 
 /* A prefetch that gave nothing (worker thread): it is no longer in flight (ps_idle) and not asked again at once */
 static void prefetch_failed(const char *login, const char *why)
@@ -658,7 +628,7 @@ static void do_prefetch(PsJob *j)
         return;
     }
 #endif
-    int refused = refused_status(playable);
+    int refused = sr_refused_status(playable);
     if (refused) {
         /* offline (404) or a refused token: nothing prepared, no bridge runs. A refused token is not taken again */
         char why[40];
@@ -692,7 +662,7 @@ static void do_play(PsJob *j)
     SDL_LockMutex(lock);
     /* OK came while the prefetch for this channel ran: it is ready now */
     if (j->seq == play_seq && prepared_for(j->login, j->sig, play_url, sizeof play_url)) {
-        play_ready = 1;
+        play_ready = play_prepared = 1;
         play_start_ms = -1;
         SDL_UnlockMutex(lock);
         fprintf(stderr, "time %u: url ready (prefetched)\n", SDL_GetTicks());
@@ -723,8 +693,8 @@ static void do_play(PsJob *j)
             bridge_expect_halts(halts_expected(j->halts, slot));
             media_prepare(url, playable, sizeof playable, 0, slot);
             bridge_expect_halts(-1);
-            refused = refused_status(playable);
-            if ((refused != 401 && refused != 403) || attempt > 0) break;
+            refused = sr_refused_status(playable);
+            if (sr_master(refused, attempt) != SR_NEW_TOKEN) break;
             /* the kept token was refused: once more with a new one at once, not after the retry's 2 s */
             fprintf(stderr, "time %u: master of %s answered %d, new token\n", SDL_GetTicks(), j->login, refused);
             forget_token(j->login);
@@ -766,16 +736,17 @@ static void do_play(PsJob *j)
             play_url_slot = slot;
             play_start_ms = -1;
             play_ready = 1;
-        } else if (ok && refused == 404) {
+            play_prepared = 0;
+        } else if (ok && sr_master(refused, 1) == SR_OFFLINE) {
             snprintf(status_text, sizeof status_text, "%s", OFFLINE_TEXT);
             start_final = 1;
         } else if (ok) {
             /* a fresh token refused as well: another one 2 s later would not do better. usher's error_code goes on
              * (geo block, subscribers only) */
-            refusal_text(playable, refused, status_text, sizeof status_text);
-            start_final = refused == 401 || refused == 403;
+            sr_refusal_text(playable, refused, status_text, sizeof status_text);
+            start_final = sr_master(refused, 1) == SR_REFUSED;
         } else {
-            snprintf(status_text, sizeof status_text, "%s", token_failure(tok_rc));
+            snprintf(status_text, sizeof status_text, "%s", sr_token_failure(tok_rc));
         }
     }
     SDL_UnlockMutex(lock);
@@ -822,7 +793,7 @@ static void do_second(PsJob *j)
     if (ok) {
         bridge_set_quality(j->cap);
         media_prepare(url, playable, sizeof playable, 1, slot);
-        int refused = refused_status(playable);
+        int refused = sr_refused_status(playable);
         if (refused) ok = 0;
         if (refused == 401 || refused == 403) forget_token(j->login);
     }
@@ -867,12 +838,13 @@ static void do_play_vod(PsJob *j)
             SDL_LockMutex(lock);
             clip_hits++;
             SDL_UnlockMutex(lock);
+            prepared = 1;
             fprintf(stderr, "time %u: url ready (clip prepared)\n", SDL_GetTicks());
         }
     }
     char why[80] = "";
     int final = 0;
-    if (ok != 0) snprintf(why, sizeof why, "%s", token_failure(ok));
+    if (ok != 0) snprintf(why, sizeof why, "%s", sr_token_failure(ok));
     ok = ok == 0;
     if (ok && j->item.kind == IT_VOD && !prepared) {
         int rc = bridge_resolve_vod(url, playable, sizeof playable, j->start_ms, slot);
@@ -884,7 +856,7 @@ static void do_play_vod(PsJob *j)
              * */
             char code[80];
             snprintf(code, sizeof code, "!http %d %.48s", -rc, playable);
-            refusal_text(code, -rc, why, sizeof why);
+            sr_refusal_text(code, -rc, why, sizeof why);
             ok = 0;
             final = rc == -404 || playable[0];
         }
@@ -896,6 +868,7 @@ static void do_play_vod(PsJob *j)
             play_url_slot = slot;
             play_start_ms = j->start_ms > 0 ? j->start_ms : 0;
             play_ready = 1;
+            play_prepared = prepared;
         } else {
             snprintf(status_text, sizeof status_text, "%s", why[0] ? why : "Playback failed");
             start_final = final;
@@ -918,6 +891,14 @@ static void do_token(PsJob *j)
         fprintf(stderr, "time %u: token of %s prepared\n", SDL_GetTicks(), j->login);
 }
 
+/* The row's other side (ui lane): master and media playlist with the kept token (ps_prepare_lists) */
+static void do_lists(PsJob *j)
+{
+    char url[4400];
+    if (live_url(j->login, url, sizeof url, 0) == 0 && bridge_prepare_live(url, j->cap) == 0)
+        fprintf(stderr, "time %u: playlists of %s prepared\n", SDL_GetTicks(), j->login);
+}
+
 static void job_run(void *ud)
 {
     PsJob *j = ud;
@@ -929,6 +910,7 @@ static void job_run(void *ud)
     else if (j->kind == PS_TOKEN) do_token(j);
     else if (j->kind == PS_PREPARE_CLIP) do_prepare_clip(j);
     else if (j->kind == PS_REFRESH_VOD) bridge_refresh_prepared_vod(j->item.id);
+    else if (j->kind == PS_LISTS) do_lists(j);
 }
 
 static void item_prep_forget(char kind, const char *id);
@@ -939,8 +921,9 @@ static void job_done(void *ud, int dropped)
     if (j->kind == PS_TOKEN) {
         tk_jobs--;
         app_timer(1, noop, NULL);   /* stage 2 waited for it: decide in the next loop pass */
-    } else if (j->kind == PS_REFRESH_VOD) {
+    } else if (j->kind == PS_REFRESH_VOD || j->kind == PS_LISTS) {
         bg_jobs--;
+        if (j->kind == PS_LISTS && lists_login[0][0]) app_timer(1, noop, NULL);   /* the other channel's follow */
     } else if (j->kind == PS_PREPARE_VOD || j->kind == PS_PREPARE_CLIP) {
         bg_jobs--;
         if (dropped) item_prep_forget(j->kind == PS_PREPARE_CLIP ? 'C' : 'V', j->item.id);
@@ -968,12 +951,12 @@ static void request(int kind, const char *login, const Item *item, long start_ms
         if (!jobs_submit(JP_BACKGROUND, 0, "playstart-tok", job_run, job_done, j)) { tk_jobs--; free(j); }
         return;
     }
-    if (kind == PS_PREPARE_VOD || kind == PS_PREPARE_CLIP || kind == PS_REFRESH_VOD) {
+    if (kind == PS_PREPARE_VOD || kind == PS_PREPARE_CLIP || kind == PS_REFRESH_VOD || kind == PS_LISTS) {
         /* The ui lane: requests nobody can abort, and on the play lane a zap right after a live start waited behind
          * them. They carry their own cap. A focused card has its own tag (warm != 0): a newer
          * card replaces its queued one, but never the archive's or the end card's preparation.
          * Not counted in pending: a live card's stage 2 does not wait for them. */
-        const char *tag = kind == PS_REFRESH_VOD ? "playstart-vodr" : kind == PS_PREPARE_CLIP ? (warm ? "playstart-clipf" : "playstart-clip")
+        const char *tag = kind == PS_LISTS ? "playstart-lists" : kind == PS_REFRESH_VOD ? "playstart-vodr" : kind == PS_PREPARE_CLIP ? (warm ? "playstart-clipf" : "playstart-clip")
                                                   : (warm ? "playstart-vodf" : "playstart-vod");
         bg_jobs++;
         if (!jobs_submit(JP_BACKGROUND, 0, tag, job_run, job_done, j)) { bg_jobs--; free(j); }
@@ -1090,6 +1073,7 @@ static void start_vod(const Item *it, long start_ms);
  * position; the quality chosen for it (audio only included) is kept */
 static void restart_item(void)
 {
+    zapped = 0;             /* the line may be the cause: the neighbour waits its 3 s */
     if (is_live) forget_token(cur_item.login);   /* the retry and the stall watch start with a new token, as before */
     forget_clips();
     long pos = is_live ? -1 : media_position_ms();
@@ -1248,39 +1232,26 @@ static void watch(Uint32 now)
             snprintf(failed, sizeof failed, "%s", OFFLINE_TEXT);
             final = 1;
         }
+        if (perr_classify(failed, is_live) == PERR_LIB) final = 1;     /* a retry finds no library either */
     }
     if (failed[0] && !retry_at) {
         snprintf(last_error, sizeof last_error, "%s", failed);
-        if (final) {
-            /* offline or a refused fresh token: the message at once, no retry */
+        long d;
+        SrFailed what = sr_failed(final, is_live ? bridge_held_ms() : -1, &held_since, &retry, now, &d);
+        if (what == SR_GIVE_UP) {
+            /* offline or a refused fresh token: the message at once; or the retries are used up.
+             * A failed start keeps its text for ps_error(), the pipeline shows the error */
             fail_for_good(last_error);
             return;
         }
-        /* the bridge had nothing to send because the playlist hook hides a section: the picture waited on purpose and
-         * mpv gave up on the empty playlist. Start again in a second without using up a retry, for at most ten
-         * minutes (Windows,: two such starts showed the error and the next channel) */
-        int held = is_live ? bridge_held_ms() : -1;
-        if (held >= 0 && held < 5000 && (!held_since || now - held_since < 600000u)) {
-            if (!held_since) held_since = now ? now : 1;
-            fprintf(stderr, "playstart: %s, the picture waits on purpose, again in 1000 ms\n", last_error);
-            SDL_LockMutex(lock);
-            status_text[0] = 0;
-            start_final = 0;
-            SDL_UnlockMutex(lock);
-            media_stop();
-            retry_at = now + 1000;
-            if (!retry_at) retry_at = 1;
-            app_timer(1005, noop, NULL);
-            return;
+        if (what == SR_HOLD) {
+            /* the bridge had nothing to send because the playlist hook hides a section, and mpv gave up on the empty
+             * playlist (Windows,: two such starts showed the error and the next channel) */
+            fprintf(stderr, "playstart: %s, the picture waits on purpose, again in %ld ms\n", last_error, d);
+        } else {
+            retries++;
+            fprintf(stderr, "playstart: %s, retry %d in %ld ms\n", last_error, retry.attempts, d);
         }
-        long d = retry_next(&retry);
-        if (d < 0) {
-            /* a failed start keeps its text for ps_error(), the pipeline shows the error */
-            fail_for_good(last_error);
-            return;
-        }
-        retries++;
-        fprintf(stderr, "playstart: %s, retry %d in %ld ms\n", last_error, retry.attempts, d);
         SDL_LockMutex(lock);
         status_text[0] = 0;
         start_final = 0;
@@ -1325,6 +1296,11 @@ static void watch(Uint32 now)
     }
     int wants = (st == MEDIA_LOADING || st == MEDIA_PLAYING) && !(hold_fn && hold_fn());
     long pos = media_position_ms();
+    int lost = 0;                   /* the TV swallowed the play after a rebuffer: the network is fine (#663) */
+#if !defined(SHRUG_DESKTOP) && !defined(SHRUG_ANDROID)
+    lost = media__play_lost();
+#endif
+    health_set_play_lost(&health, lost);
     HealthVerdict v = health_check(&health, (long long)now, wants, st == MEDIA_LOADING, st == MEDIA_PLAYING,
                                    pos >= 0 ? (long long)pos : (long long)now);
     PrefId heal_id = pref_id("pref_player_self_heal");
@@ -1339,16 +1315,18 @@ static void watch(Uint32 now)
         keep_edge_after_stall(v.ms);
         break;
     case HV_RELOAD:
-        fprintf(stderr, "playstart: stall %s for %lld ms, reload %d%s\n", health_kind_name(v.kind), v.ms, v.attempt,
-                heal ? "" : " (self heal off: only logged)");
-        if (heal && quality_stall(now)) {
+        fprintf(stderr, "playstart: stall %s for %lld ms%s, reload %d%s\n", health_kind_name(v.kind), v.ms,
+                lost ? " (play lost)" : "", v.attempt, heal ? "" : " (self heal off: only logged)");
+        if (heal && !lost && quality_stall(now)) {
             health_reloads++;       /* the step down is the reload: a warm start in the lower quality */
             break;
         }
         if (heal) {
             health_reloads++;
             health_reset(&health, 0);
-            restart_item();
+            /* a lost play leaves the bridge healthy: first only the TV's side again, without token and playlists */
+            if (lost && v.attempt == 1 && ps_reload_live()) health.reloads = v.attempt;   /* it counts as a new item */
+            else restart_item();
         }
         break;
     case HV_GIVE_UP:
@@ -1379,9 +1357,11 @@ void ps_dwell(const Item *it)
         return;
     dwell_item = *it;
     dwell_set = 1;
+    page_warm_over = 0;
     focus_since = SDL_GetTicks();
     app_timer(TOKEN_DWELL_MS + 5, noop, NULL);      /* wake the loop for stage 1 */
     app_timer(PREFETCH_DWELL_MS + 5, noop, NULL);   /* and when the dwell is over */
+    if (page_warm) app_timer(PAGE_WARM_REST_MS + 5, noop, NULL);
 }
 
 void ps_dwell_clear(void) { dwell_set = 0; }
@@ -1418,7 +1398,7 @@ static void start_live(const char *login)
     play_ready = 0;
     ++play_seq;                     /* a start still running for another item is superseded */
     int ready = prepared_for(login, sig, play_url, sizeof play_url);
-    if (ready) { play_ready = 1; play_start_ms = -1; }
+    if (ready) { play_ready = play_prepared = 1; play_start_ms = -1; }
     SDL_UnlockMutex(lock);
     if (ready) {
         /* Prepared (focus on the card, or the neighbour in the player): nothing to stop, its bridge keeps running;
@@ -1508,13 +1488,17 @@ static void preview_halt(void)
 /* The player wants the stream whose preview plays: it goes on, with sound and over the whole screen */
 static int preview_promote(const Item *it, const char *key)
 {
-    if ((preview != 1 && preview != 3) || preview_failed || strcmp(cur_key, key) != 0) return 0;
+    if ((preview != 1 && preview != 3 && preview != 4) || preview_failed || strcmp(cur_key, key) != 0) return 0;
     int picture = media_has_picture();
+    if (preview == 4) fprintf(stderr, "playstart: OK %u ms after %s was loaded behind the page\n", SDL_GetTicks() - page_warm_at, it->login);
     preview = 0;
     begin_item(key, it, 0);
     media_set_window(rectf(0, 0, SCREEN_W, SCREEN_H));
     media_set_muted(0);
     ok_at = SDL_GetTicks();
+    had.prepared = 1;
+    had.url_ms = 0;
+    had.pieces = 0;
     waiting_first_picture = !picture;
     if (picture) {
         last_start_ms = 0;
@@ -1535,6 +1519,10 @@ int ps_preview(const Item *it)
     if (!it || (want_play && !preview) || preview == 3 || in_background) return 0;   /* no page preview under the mini player */
     int live = it->kind != IT_CLIP;
     if (live ? !it->login[0] : !it->id[0]) return 0;
+    if (preview == 4 && live && !preview_failed && !strcmp(cur_item.login, it->login)) {
+        preview = 1;                /* it is loaded already: now the page shows it */
+        return 1;
+    }
     if (preview) preview_halt();
     char key[160];
     snprintf(key, sizeof key, "%s:%s", live ? "L" : "C", live ? it->login : it->id);
@@ -1575,6 +1563,53 @@ int ps_to_mini(Rectf window)
 
 int  ps_mini_on(void) { return preview == 3; }
 void ps_mini_stop(void) { if (preview == 3) preview_halt(); }
+
+/* MemAvailable in MB, -1 = unknown: the TV's player runs in a process of its own */
+static long mem_free_mb(void)
+{
+    long kb = -1;
+#ifdef __linux__
+    char l[128];
+    FILE *f = fopen("/proc/meminfo", "r");
+    while (f && fgets(l, sizeof l, f)) if (sscanf(l, "MemAvailable: %ld", &kb) == 1) break;
+    if (f) fclose(f);
+#endif
+    return kb < 0 ? -1 : kb / 1024;
+}
+
+/* Every pass, only with the switch. It starts once the card's stream is prepared, so it never delays the prefetch */
+static void page_warm_tick(void)
+{
+    int want = dwell_set && dwell_item.live && dwell_item.login[0] && !in_background;
+    Uint32 now = SDL_GetTicks();
+    if (preview == 4) {
+        static int seen;
+        if (waiting_first_picture) seen = 0;
+        else if (!seen) {
+            seen = 1;
+            fprintf(stderr, "playstart: %s is loaded behind the page, %u ms, %ld MB free\n", cur_item.login, now - page_warm_at,
+                    mem_free_mb());
+        }
+        int left = !want || strcmp(dwell_item.login, cur_item.login) != 0;
+        if (!left && !preview_failed && now - page_warm_at < PAGE_WARM_HOLD_MS) return;
+        fprintf(stderr, "playstart: %s behind the page ends after %u ms (%s)\n", cur_item.login, now - page_warm_at,
+                left ? "focus left" : preview_failed ? "failed" : "no OK");
+        if (!left) page_warm_over = 1;
+        preview_halt();
+        return;
+    }
+    if (!want || page_warm_over || preview || want_play || second || now - focus_since < PAGE_WARM_REST_MS) return;
+    SDL_LockMutex(lock);
+    int ready = !strcmp(pf_ready_login, dwell_item.login);
+    SDL_UnlockMutex(lock);
+    if (!ready) return;
+    fprintf(stderr, "playstart: %s loads behind the page, %ld MB free\n", dwell_item.login, mem_free_mb());
+    page_warm_at = now;
+    Item it = dwell_item;
+    if (!ps_preview(&it)) { page_warm_over = 1; return; }
+    preview = 4;
+    app_timer(PAGE_WARM_HOLD_MS + 5, noop, NULL);
+}
 
 int ps_preview_state(void)
 {
@@ -1656,7 +1691,7 @@ static int second_tick(Uint32 now)
         forget_prefetch();
         media_release(second_slot);
         int cap = setting_cap(0);
-        request(PS_SECOND, second_login, NULL, 0, cap <= 0 || cap > 720 ? 720 : cap, NULL, 0);
+        request(PS_SECOND, second_login, NULL, 0, sr_second_cap(cap), NULL, 0);
         return 0;
     }
     if (second == 2) {
@@ -1682,6 +1717,7 @@ void ps_play_live(const ItemList *list, int at)
     const Item *it = &list->v[at];
     char key[160];
     snprintf(key, sizeof key, "L:%s", it->login);
+    zapped = want_play && !preview && is_live && strcmp(cur_key, key) != 0;
     if (preview_promote(it, key)) return;
     if (preview) preview_halt();
     /* the same live item again with another cap: a quality change (the menu set it with media_set_quality) */
@@ -1746,7 +1782,6 @@ int ps_current_slot(void)
     return s;
 }
 
-Uint32 ps_last_start_ms(void) { return last_start_ms; }
 /* Member-wise: a NULL member keeps a hook another package set (P38 sets usher_url from its own REGISTER_INIT); NULL
  * clears all. */
 void ps_set_hooks(const PsHooks *h)
@@ -1766,22 +1801,39 @@ int ps_idle(void)
     return idle;
 }
 
-/* In the player: once the stream played for a moment, prepare the right neighbour (the zap Right goes to) */
+/* In the player: the neighbour is prepared, now the other side's playlists (ps_prepare_lists) */
+static void maybe_prepare_lists(void)
+{
+    if (!lists_login[0][0] || pending || tk_jobs > 0 || in_background) return;
+    char login[64];
+    snprintf(login, sizeof login, "%s", lists_login[0]);
+    snprintf(lists_login[0], sizeof lists_login[0], "%s", lists_login[1]);
+    lists_login[1][0] = 0;
+#ifdef SHRUG_DESKTOP
+    snprintf(td_lists, sizeof td_lists, "%s", login);
+#endif
+    request(PS_LISTS, login, NULL, 0, setting_cap(0), NULL, 0);
+}
+
+/* In the player: once the stream played for a moment, prepare the neighbour the next zap goes to */
 static void maybe_prefetch_neighbour(void)
 {
     if (!is_live || !neighbour_set || second) return;     /* the second video has the other slot */
     if (media_state() != MEDIA_PLAYING) { playing_since = 0; return; }
     if (!playing_since) {
         playing_since = SDL_GetTicks();
+        if (zapped) app_timer(ZAP_PREFETCH_MS + 5, noop, NULL);
         app_timer(PLAYER_PREFETCH_MS + 5, noop, NULL);
         return;
     }
-    if (SDL_GetTicks() - playing_since < PLAYER_PREFETCH_MS) return;
+    Uint32 played = SDL_GetTicks() - playing_since;
+    if (!sr_neighbour_due(played, zapped, media_buffered_ms())) return;
     const char *login = neighbour.login;
     SDL_LockMutex(lock);
     int asked = !strcmp(pf_login, login);
     SDL_UnlockMutex(lock);
-    if (asked || pending || prefetch_failed_recently(login)) return;
+    if (asked || prefetch_failed_recently(login)) { maybe_prepare_lists(); return; }
+    if (pending) return;
     /* its token first on the ui lane: a zap the other way must not wait behind it on the play lane (#487) */
     if (!token_fresh(login)) {
         if (token_coming(login)) return;
@@ -1792,7 +1844,12 @@ static void maybe_prefetch_neighbour(void)
         }
         /* stage 1 failed or is stuck: stage 2 fetches it itself */
     }
-    fprintf(stderr, "time %u: preparing neighbour %s\n", SDL_GetTicks(), login);
+    fprintf(stderr, "time %u: preparing neighbour %s, %u ms after the picture%s, %ld ms buffered\n", SDL_GetTicks(),
+            login, (unsigned)played, zapped ? " of a zap" : "", media_buffered_ms());
+#ifdef SHRUG_DESKTOP
+    snprintf(td_prep, sizeof td_prep, "%s", login);
+    td_metric("ps_prep_ms", (double)played);
+#endif
     ask_prefetch(login);
 }
 
@@ -1971,16 +2028,12 @@ static void maybe_prefetch(void)
         return;
     }
     if (!it->live || !it->login[0]) return;
-    if (preview == 1 && !preview_failed && !strcmp(cur_item.login, it->login)) return;   /* it plays already */
+    if ((preview == 1 || preview == 4) && !preview_failed && !strcmp(cur_item.login, it->login)) return;   /* it plays already */
     Uint32 rest = SDL_GetTicks() - focus_since;
     if (rest < TOKEN_DWELL_MS) return;
     SDL_LockMutex(lock);
-    /* A prepared bridge stays valid while it runs (prepared_for): only a direct URL ages within a minute. Asking
-     * again every 55 s rebuilt the bridge, and OK in that second took the slower in-flight way. After 10 minutes
-     * it is replaced all the same: a stream that ended and started again left a dead bridge */
     int bridged = pf_ready_login[0] && strstr(pf_url, "/live.mp4") != NULL;
-    Uint32 fresh = bridged ? 600000 : PREFETCH_FRESH_MS - 5000;
-    int asked = !strcmp(pf_login, it->login) && SDL_GetTicks() - pf_at < fresh;
+    int asked = !strcmp(pf_login, it->login) && sr_prefetch_holds(SDL_GetTicks() - pf_at, bridged);
     SDL_UnlockMutex(lock);
     if (asked || prefetch_failed_recently(it->login)) return;
     if (rest < PREFETCH_DWELL_MS) {
@@ -2020,7 +2073,7 @@ int ps_tick(Uint32 now)
     int redraw = 0;
     maybe_prefetch();
     SDL_LockMutex(lock);
-    int ready = play_ready;
+    int ready = play_ready, prepared = play_prepared;
     int slot = play_url_slot;
     long start = play_start_ms;
     play_ready = 0;
@@ -2028,6 +2081,9 @@ int ps_tick(Uint32 now)
     if (ready && want_play) {
         /* Hand over: the stream before ends with its bridge (the pipeline is unloaded by media_play) */
         url_wanted = 0;
+        had.prepared = prepared;
+        had.url_ms = SDL_GetTicks() - ok_at;
+        had.pieces = bridge_pieces(slot, &had.secs);
         if (LOG_ON(LA_MEDIA, LOG_DEBUG)) {
             char u[64];
             log_short_url(play_url, u, sizeof u);
@@ -2052,6 +2108,7 @@ int ps_tick(Uint32 now)
         redraw = 1;
     }
     if (second_tick(now)) redraw = 1;
+    if (page_warm) page_warm_tick();
     if (waiting_first_picture && !url_wanted && preview) {
         if (media_has_picture()) {
             waiting_first_picture = 0;
@@ -2060,7 +2117,10 @@ int ps_tick(Uint32 now)
     } else if (waiting_first_picture && !url_wanted && want_play && media_state() == MEDIA_PLAYING) {
         waiting_first_picture = 0;
         last_start_ms = SDL_GetTicks() - ok_at;
-        fprintf(stderr, "time %u: playing after %u ms\n", SDL_GetTicks(), last_start_ms);
+        char pieces[48] = "";
+        if (had.pieces) snprintf(pieces, sizeof pieces, " with %d pieces of %.1f s", had.pieces, had.secs);
+        fprintf(stderr, "time %u: playing after %u ms (%s, url after %u ms%s, buffered %ld ms)\n", SDL_GetTicks(),
+                last_start_ms, had.prepared ? "prepared" : "not prepared", had.url_ms, pieces, media_buffered_ms());
 #ifdef SHRUG_DESKTOP
         td_metric("start_ms", (double)last_start_ms);
 #endif
@@ -2098,6 +2158,7 @@ int ps_tick(Uint32 now)
         int toks = tok_requests;
         SDL_UnlockMutex(lock);
         td_metric("ps_prefetch", (double)pf);
+        td_metric("ps_page_warm", (double)(preview != 4 ? 0 : media_has_picture() ? 2 : 1));
         td_metric("ps_tokens", (double)toks);
         td_metric("ps_edge_reloads", (double)edge_reloads);
         SDL_LockMutex(lock);
@@ -2119,8 +2180,9 @@ int ps_tick(Uint32 now)
  * ps_live [dwell]       plays the most watched live channel (anonymous GQL); "dwell" rests on it 1.5 s first, so the
  *                       start takes the prefetched path; start_ms is reported when the first picture comes;
  *                       "dwell_only" only rests on it (the prefetch, no start)
- * ps_neighbour          the second channel of that category becomes the right neighbour (prepared 3 s after the
+ * ps_neighbour          the second channel of that category becomes the neighbour (prepared 3 s after the
  *                       picture)
+ * ps_ahead_is neighbour|lists <login>   the channel last prepared, or whose playlists were fetched ahead
  * ps_dwell_clear        the focus leaves the card (a prefetch of it is dropped)
  * ps_vod [start_ms]     plays the newest recording of that channel from start_ms
  * ps_login <login>      plays that channel (an unknown one gets no token and runs the error retry)
@@ -2130,6 +2192,7 @@ int ps_tick(Uint32 now)
  * ps_fail <text>        the item that plays fails for good with that text (the error card's cause)
  * ps_restart            the item that plays starts again in its mode (a new token), as the network's return does it
  * ps_stop               stops (Back out of the player)
+ * ps_page_warm on|off   the developer switch dev_warm; metric ps_page_warm: 1 = loads behind the page, 2 = has a picture
  * ps_tick publishes media_state, media_pos_ms, media_dur_ms, live_offset_ms, ps_reloads, ps_retries,
  * ps_final_error, ps_cap and ps_prefetch (0 none, 1 in flight, 2 prepared) as metrics for "assert"/"until metric". */
 #ifdef SHRUG_DESKTOP
@@ -2339,6 +2402,13 @@ int td_ps_dwell_clear(const char *td_args_)
 
 /* ps_reload: ps_reload_live (Back in the player, Live key); ps_replay: the same channel again (a quality change after
  * "ps_media quality <h>") */
+REGISTER_TD("ps_page_warm", td_ps_page_warm);
+int td_ps_page_warm(const char *td_args_)
+{
+    page_warm = td_args_ && !strcmp(td_args_, "on");
+    return 0;
+}
+
 REGISTER_TD("ps_reload", td_ps_reload);
 int td_ps_reload(const char *td_args_)
 {
@@ -2401,6 +2471,20 @@ int td_ps_tokens_mark(const char *td_args_)
     SDL_LockMutex(lock);
     tok_mark = tok_requests;
     SDL_UnlockMutex(lock);
+    return 0;
+}
+
+/* ps_ahead_is neighbour|lists <login>: the channel last prepared as the neighbour / whose playlists were asked for;
+ * metric ps_prep_ms = how long after the picture the neighbour was */
+REGISTER_TD("ps_ahead_is", td_ps_ahead_is);
+int td_ps_ahead_is(const char *td_args_)
+{
+    char buf[128], *argv[2];
+    if (td_args(td_args_, argv, 2, buf, sizeof buf) != 2) return 1;
+    const char *have = !strcmp(argv[0], "neighbour") ? td_prep : !strcmp(argv[0], "lists") ? td_lists : NULL;
+    if (!have) return 1;
+    if (strcmp(have, argv[1])) td_fail("ps_ahead_is %s: \"%s\", expected \"%s\"", argv[0], have, argv[1]);
+    else td_log("ps_ahead_is %s %s ok", argv[0], have);
     return 0;
 }
 
@@ -2470,6 +2554,7 @@ int ps_reload_live(void)
     fprintf(stderr, "time %u: reload %s at the live edge (slot %d keeps running)\n", SDL_GetTicks(), cur_item.login,
             cur_slot);
     edge_reloads++;
+    zapped = 0;
     edge_keep_reset(&edge);
     paused_at = 0;
     ok_at = SDL_GetTicks();
@@ -2506,14 +2591,11 @@ int ps_resume_live(void)
     /* a seekable pipeline keeps its own window: rewind.c's plan decides there (window_length) */
     if (media_live_seekable()) return 0;
     Uint32 ms = SDL_GetTicks() - at;
-    int lead = pref_bool(PREF_pref_low_latency) ? LL_LEAD : 4;
-    Uint32 limit = (Uint32)((RING_SEGMENTS - lead) * SEGMENT_MS);
-    if (ms < limit) {
+    if (!sr_pause_lost(ms, pref_bool(PREF_pref_low_latency))) {
         LOGAD(LA_MEDIA, "resume of %s after a pause of %u ms: goes on where it stood", cur_item.login, (unsigned)ms);
         return 0;
     }
-    LOGAI(LA_MEDIA, "resume of %s after a pause of %u ms (over %u): the paused point is gone", cur_item.login,
-          (unsigned)ms, (unsigned)limit);
+    LOGAI(LA_MEDIA, "resume of %s after a pause of %u ms: the paused point is gone", cur_item.login, (unsigned)ms);
     if (!to_live_edge(0, "resume")) return 0;
     if (media_state() == MEDIA_PAUSED) media_resume();   /* a seek keeps the pause; a reload plays by itself */
     return 1;
@@ -2532,6 +2614,14 @@ void ps_prepare_token(const char *login)
         return;
     }
     ask_token(login);
+}
+
+void ps_prepare_lists(const char *login)
+{
+    ensure_started();
+    if (!login) { lists_login[0][0] = lists_login[1][0] = 0; return; }
+    if (!login[0] || !pref_bool(PREF_pref_prefetch) || !strcmp(login, lists_login[0])) return;
+    snprintf(lists_login[lists_login[0][0] != 0], sizeof lists_login[0], "%s", login);
 }
 
 /* The app was started with a link to login's stream (app_run, before the window exists): its token and the hosts at

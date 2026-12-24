@@ -16,9 +16,10 @@
  * had 22 sp / 24 sp line height and r(20) here): title DLG_TS_TITLE, hint DLG_TS_BODY textMedium, the empty text
  * DLG_TS_BODY textMuted with 12 dp above and below, the list (at most 320 dp high, 4 dp padding above and below, rows 4 dp apart), then the
  * button (BTN_DIALOG: glass 0.14 / text, focused ink / background, scale 1.1). A row is a tv ListItem: 80 dp, 16 dp
- * inside, radius 8 dp, transparent, focused filled in the focus colour with dark content and no ring (the app's focus
- * language,; Android: surfaceHigh with the focus stroke at r(10)), no scale; name 15 sp
- * SemiBold text, the two lines below 12 sp textMuted (rows 80 dp for them), all with the ListItem's 0.2 sp letter spacing.
+ * inside, radius r(8), transparent, focused filled in ink with background-coloured content and no ring (the app's
+ * focus,; Android: surfaceHigh with the focus stroke at r(10)), no scale; name 14 sp SemiBold
+ * text, the two lines below 12 sp textMuted (rows 80 dp for them), all with the ListItem's 0.2 sp letter spacing and in
+ * the design's font.
  */
 #include "app.h"
 #include "events.h"
@@ -29,6 +30,7 @@
 #include "jw.h"
 #include "keys.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
 #include "sj.h"
 #include "strings_ids.h"
@@ -162,14 +164,6 @@ static int dev_tick(Screen *s, Uint32 now)
     return 0;
 }
 
-static TextStyle inter(float sp, int weight)
-{
-    TextStyle t = text_style(sp, weight);
-    t.family = FONT_INTER;
-    t.tracking = 0.5f * 2.0f * T.s.textScale;
-    return t;
-}
-
 #define ROW_H dp(80)                /* name and two lines (Android: 64 dp, one line) */
 #define ROW_GAP dp(4)
 #define LIST_PAD dp(4)
@@ -226,12 +220,12 @@ static void row(Devs *v, int i, Rectf r, int focused, Screen *s)
     (void)focus_fx(fid(s, 1, i), FX_LIST, focused, 0);
     focus_hit_rect(fid(s, 1, i), r, focused);   /* pointer hits (#476) */
     focused = focus_lit(fid(s, 1, i), focused); /* mouse mode: the row under the pointer */
-    /* the app's focus: a filled row with dark content, no ring (the context menu's entries) */
-    if (focused) gfx_rrect(r, dp(8), T.c.focus);
-    Argb fg = focused ? (T.light ? T.c.background : 0xFF000000u) : T.c.text;
+    /* the app's focus: a filled row, no ring (the context menu's entries) */
+    if (focused) gfx_rrect(r, rad(RAD_S), T.c.ink);
+    Argb fg = focused ? T.c.background : T.c.text;
     Argb fg2 = focused ? argb_fade(fg, 0.8f) : T.c.textMuted;
     Argb warn = W_DANGER;                      /* the app's one delete red */
-    TextStyle name = inter(15, FW_SEMIBOLD), sub = inter(12, FW_REGULAR);
+    TextStyle name = text_style(FS_SECTION, FW_SEMIBOLD), sub = text_style(FS_TEXT, FW_REGULAR);
     name.line_h = dp(24) * T.s.textScale;     /* titleMedium line height */
     sub.line_h = dp(16) * T.s.textScale;      /* bodySmall line height */
     /* tv-material's ListItem slots set titleMedium / bodySmall, both 0.2 sp letter spacing (widgets.c), not the
@@ -245,7 +239,8 @@ static void row(Devs *v, int i, Rectf r, int focused, Screen *s)
     text_draw(d->name, &name, &nb, tx, ty, fg);
     float ly = ty + name.line_h - dp(2);
     if (!strcmp(v->armed, d->id)) {
-        text_draw(tr(S_companion_devices_confirm), &sub, &nb, tx, ly, warn);
+        /* the row's fill is yellow, green or turquoise in some skins: the red had 2.7 : 1 there */
+        text_draw(tr(S_companion_devices_confirm), &sub, &nb, tx, ly, focused ? w_text_on(warn, T.c.focus) : w_danger_text());
     } else {
         /* "Last used just now" / "Paired 3 minutes ago" on two lines (one line read "Zuletzt
          * genutzt Vor 0 Minuten · gekoppelt Vor 0 Minuten", a sentence start's capital in the middle) */
@@ -265,7 +260,7 @@ static void dev_draw(Screen *s)
     Devs *v = s->st;
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("devices");
-    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xB3000000u);   /* black 70 %, like the confirmations */
+    gfx_scrim(0xB3000000u);   /* black 70 %, like the confirmations */
     const float pad = dp(28), w = dp(620), inner = w - 2 * pad, gap = dp(12);
     ButtonSpec bs = forget_btn();
     float hh = head(v, 0, 0, inner, 0), lh = list_h(v);
@@ -294,8 +289,6 @@ static void dev_draw(Screen *s)
         gfx_pop_clip();
         y += lh + gap;
         w_button(fid(s, 2, 0), &bs, x, y, v->focus == v->n, 0);
-    } else {
-        y += lh;
     }
     gfx_tag(NULL);
 }
@@ -307,7 +300,7 @@ static void dev_event(Screen *s, int ev, int a, void *data)
 }
 
 const ScreenDef devices_def = {
-    "devices", sizeof(Devs), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "devices", sizeof(Devs), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     dev_enter, NULL, NULL, NULL, dev_key, NULL, dev_tick, dev_draw, dev_event, NULL
 };
 REGISTER_SCREEN(devices_def);

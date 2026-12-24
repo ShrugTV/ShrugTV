@@ -211,6 +211,8 @@ static double lum(Argb c)
 
 static double contrast(double a, double b) { return ((a > b ? a : b) + 0.05) / ((a < b ? a : b) + 0.05); }
 
+float theme_contrast(Argb a, Argb b) { return (float)contrast(lum(a), lum(b)); }
+
 Argb on_color(Argb fill)
 {
     double l = lum(fill);
@@ -380,6 +382,8 @@ static const char *const FOCUS_NAMES[] = { "BORDER", "GLOW", "SCALE" };
 static const char *const BG_NAMES[] = { "SOLID", "GRADIENT", "TINT" };
 static const char *const FONT_NAMES[] = { "INTER", "SANS", "SERIF", "MONO" };
 
+static int system_still;          /* theme_system_still */
+
 static void resolve_plain(ThemeReader rd, void *ud, Theme *out)
 {
     const Theme *base = skin_by_id(rd(PREF_SKIN_KEY, ud));
@@ -403,9 +407,12 @@ static void resolve_plain(ThemeReader rd, void *ud, Theme *out)
     t.s.background = (BackgroundStyle)enum_of(rd, ud, "pref_theme_background_style", BG_NAMES, 3, s.background);
     t.s.font = (FontChoice)enum_of(rd, ud, "pref_theme_font", FONT_NAMES, 4, s.font);
     t.s.textScale = number(rd, ud, "pref_theme_text_scale", 0.8f, 1.4f, s.textScale);
+    /* on, off ("Reduced": no cross-fades), none ("Off": nothing moves) */
     const char *an = own(rd, ud, "pref_theme_animations");
-    t.s.animations = an && !strcmp(an, "on") ? 1 : an && !strcmp(an, "off") ? 0 : s.animations;
+    t.s.still = an ? !strcmp(an, "none") : s.still || system_still;
+    t.s.animations = t.s.still || (an && !strcmp(an, "off")) ? 0 : an && !strcmp(an, "on") ? 1 : s.animations;
     t.light = is_light(t.c.background);
+    t.on_live = on_color(t.c.live);
     *out = t;
 }
 
@@ -478,6 +485,7 @@ static void video_theme(const Theme *t, Theme *out)
     memcpy(v.name, t->name, sizeof v.name);
     v.s = t->s;
     v.light = 0;
+    v.on_live = on_color(v.c.live);
     *out = v;
 }
 
@@ -486,7 +494,7 @@ static int same_style(const ThemeStyle *a, const ThemeStyle *b)
     return a->cornerScale == b->cornerScale && a->focusScale == b->focusScale && a->borderWidth == b->borderWidth &&
            a->glass == b->glass && a->heroDim == b->heroDim && a->textScale == b->textScale &&
            a->focusStyle == b->focusStyle && a->background == b->background && a->font == b->font &&
-           a->animations == b->animations;
+           a->animations == b->animations && a->still == b->still;
 }
 
 /* The stream's surfaces over the resolved colours (theme_stream_tint); 1 = T.c changed */
@@ -516,6 +524,7 @@ void theme_reload(void)
     if (t.s.font != T.s.font || t.s.textScale != T.s.textScale) font_gen++;
     resolved = t.c;
     T = t;
+    T.page_top = t.c.surface;
     video_theme(&T, &TV);
     apply_stream_tint();
     if (changed) {
@@ -610,6 +619,13 @@ static void migrate(void)
 }
 
 static int listening;
+
+void theme_system_still(int on)
+{
+    if (on == system_still) return;
+    system_still = on;
+    if (listening) theme_reload();
+}
 
 static void on_pref(const char *key, void *ud)
 {

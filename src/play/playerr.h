@@ -10,6 +10,7 @@
  *   "Playback stalled (buffering)"       the stall watch gave up after its reloads ("(frozen)": the picture stood)
  *   "Playback failed"                    no finer reason known
  *   "playback error <code> <text>"       the TV's media pipeline (media_webos.c), "load refused", ...
+ *   "the TV does not start this stream"  no picture after three loads (media_webos.c)
  *   "ERROR_CODE_<NAME>: <message>"       Media3 on Android (ShrugPlayer.java)
  *   "usher HTTP <status> [<code>]"       Android and the PC engine (media_desktop.c)
  */
@@ -30,6 +31,8 @@ typedef enum {
     PERR_GONE,          /* a recording or clip that no longer exists */
     PERR_SLOW,          /* segments too slow, repeated buffering */
     PERR_DECODER,       /* the device's decoder refused the format */
+    PERR_DEVICE,        /* the TV loads the stream, but no picture ever comes */
+    PERR_LIB,           /* the LG has no FFmpeg that unpacks TS streams, neither the app's nor its own (#686) */
     PERR__N
 } PerrCause;
 

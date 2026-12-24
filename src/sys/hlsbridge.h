@@ -50,6 +50,13 @@ int  bridge_halts(int slot);
 /* Bytes the two bridges hold in buffers (TS input, fragment ring, init segment), for the TV's diag line
  *. */
 size_t bridge_mem_bytes(void);
+/* v1 append: bridge_stop for every slot that was told to end (bridge_halt) and not collected yet:
+ * it keeps its buffers until the next start on it, 18-20 MB each on the C3. A slot still serving is left alone. On the
+ * play lane, like bridge_resolve. Returns the bytes given back. */
+size_t bridge_release_halted(void);
+/* v1 append: how many pieces of the stream the slot holds ready, and how many seconds of it they
+ * are (may be NULL), for the "playing after" line. 0 = none, or no bridge in this build. Any thread. */
+int bridge_pieces(int slot, double *secs);
 /* v1 append: ms since a live playlist last had nothing to send because the playlist hook hid a
  * section (the picture waits on purpose), -1 = never. A start that fails meanwhile is no failure. The TV's bridge keeps
  * its stream open and always says -1. Any thread. */
@@ -76,6 +83,11 @@ int  bridge_refresh_prepared_vod(const char *key);
  * for its first fragment stops waiting, so the play lane is free for the newer one at once. TV build only (the PC
  * build has no remuxing; playstart.c calls it under #ifndef SHRUG_DESKTOP). */
 void bridge_vod_seek_abort(int slot);
+
+/* v1 append: the master playlist of a live channel fetched ahead (with the height cap its start will
+ * have) and its media playlist asked for once, without a bridge: bridge_resolve of the same URL within a minute skips the
+ * master and finds the connection warm. Worker thread. 0 = kept; -1 = not, or a build without the TV's bridge. */
+int  bridge_prepare_live(const char *master_url, int cap);
 
 /* v1 append: live start lead in segments before the edge, 2..4 (4 = the default start) */
 void bridge_set_live_lead(int n);

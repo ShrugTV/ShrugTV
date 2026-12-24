@@ -20,19 +20,25 @@ import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.VideoSize;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.Util;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.hls.HlsManifest;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -99,7 +105,9 @@ public final class ShrugPlayer {
         if (player != null) return;
         selector = new DefaultTrackSelector(activity, new AdaptiveTrackSelection.Factory(1_000, 2_000, 2_000, 0.85f));
         selector.setParameters(selector.buildUponParameters().setMaxVideoSize(1920, maxHeight)
-                .setForceHighestSupportedBitrate(true));
+                .setForceHighestSupportedBitrate(true)
+                /* CEA-608 captions have no language; decoded always, only then the core learns that there are some */
+                .setSelectUndeterminedTextLanguage(true));
         DefaultBandwidthMeter meter = new DefaultBandwidthMeter.Builder(activity)
                 .setInitialBitrateEstimate(12_000_000L).build();
         Map<String, String> headers = new HashMap<>();
@@ -119,6 +127,8 @@ public final class ShrugPlayer {
         player.setVideoSurfaceView(view);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) { sync(); }
+            @Override public void onCues(CueGroup g) { reportCaption(g); }
+            @Override public void onTimelineChanged(Timeline t, int reason) { reportMuted(); }
             @Override public void onIsPlayingChanged(boolean p) {
                 view.setKeepScreenOn(p && !muted);   /* the screen saver waits while a picture plays, not for a preview */
                 sync();
@@ -181,6 +191,53 @@ public final class ShrugPlayer {
         }
     }
 
+    private static native void nativeCaption(String text);
+    private static String captionSent = "";
+
+    /** The captions' text now, top line first: the core draws it, no view of ExoPlayer does. */
+    private static void reportCaption(CueGroup g) {
+        ArrayList<Cue> cues = new ArrayList<>(g.cues);
+        Collections.sort(cues, (a, b) -> Float.compare(line(a), line(b)));
+        StringBuilder t = new StringBuilder();
+        for (Cue c : cues) {
+            if (c.text == null || c.text.toString().trim().isEmpty()) continue;
+            if (t.length() > 0) t.append('\n');
+            t.append(c.text.toString().trim());
+        }
+        String s = t.toString();
+        if (s.equals(captionSent)) return;
+        captionSent = s;
+        nativeCaption(s);
+    }
+
+    /* a line counted from the bottom (-1 the last one) comes after those counted from the top */
+    private static float line(Cue c) { return c.line == Cue.DIMEN_UNSET ? 0 : c.line < 0 ? c.line + 1000 : c.line; }
+
+    private static native void nativeMuted(String url, String parts);
+    private static String vodUrl = "", mutedSent;
+
+    /** The parts of a finished recording Twitch muted, out of the playlist ExoPlayer read anyway
+     *  (TwitchPlaylistParser turned "-unmuted" into "-muted"): "from-to,from-to" in ms, to src/play/mutedparts.c. */
+    private static void reportMuted() {
+        Object m = recording && player != null ? player.getCurrentManifest() : null;
+        if (!(m instanceof HlsManifest) || vodUrl.equals(mutedSent)) return;
+        HlsMediaPlaylist p = ((HlsManifest) m).mediaPlaylist;
+        if (!p.hasEndTag) return;
+        mutedSent = vodUrl;
+        StringBuilder b = new StringBuilder();
+        long from = -1, to = -1;
+        for (HlsMediaPlaylist.Segment s : p.segments) {
+            if (!s.url.contains("muted.")) continue;
+            long a = s.relativeStartTimeUs / 1000, e = a + s.durationUs / 1000;
+            if (from >= 0 && a - to < 1000) { to = e; continue; }
+            if (from >= 0) b.append(from).append('-').append(to).append(',');
+            from = a;
+            to = e;
+        }
+        if (from >= 0) b.append(from).append('-').append(to);
+        nativeMuted(vodUrl, b.toString());
+    }
+
     private static final Runnable POLL = new Runnable() {
         @Override public void run() {
             ExoPlayer p = player;
@@ -238,6 +295,9 @@ public final class ShrugPlayer {
                     ? new HlsMediaSource.Factory(http).setPlaylistParserFactory(new TwitchPlaylistParser())
                     : new DefaultMediaSourceFactory(http)).createMediaSource(item);
             recording = at;
+            vodUrl = at ? url : "";
+            mutedSent = null;
+            captionSent = "";
             /* The recording of a stream that is still live would start at its live end. ExoPlayer takes 0 for "no
              * position given" here (it equals the placeholder's default position), so the start is 1 ms. */
             if (at) player.setMediaSource(source, Math.max(1, startMs));

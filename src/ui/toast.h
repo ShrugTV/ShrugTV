@@ -24,7 +24,8 @@ typedef struct {
     int animation;                /* accepted and ignored: ToastNotification never reads pref_notification_animation,
                                      every toast uses the system toast fade */
     const char *name;             /* channel name (accent), may be NULL */
-    const char *text;             /* body ("is live: game") */
+    const char *text;             /* HINT, SYSTEM: the text; MINIMAL, DETAILED: the first line with \x01 where the
+                                     channel's name goes, NULL = "<name> is live" */
     const char *title;            /* detailed: stream title */
     const char *avatar_url;       /* detailed: avatar */
     const char *tag;              /* one per tag at a time (one toast per channel); NULL = none */

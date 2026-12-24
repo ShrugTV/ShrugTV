@@ -1,5 +1,5 @@
 /* NEEDS-CONTRACT: gfx.h app.h theme.h */
-/* LINK: shade.c */
+/* LINK: shade.c backdrop.c */
 /*
  * Unit test of the baked shapes (src/gfx/shape.c) and gradients (src/gfx/shade.c), P03:
  *  - the coverage maths against numeric integration (disc/rect area, rounded rect, polygon);
@@ -10,12 +10,14 @@
  *  - whole-shape bakes without geometry (SHRUG_GFX_WHOLE=0 turns them off for the tests above): one call, the same
  *    pixels, no bake per frame for a width that changes every frame, none under a focus scale, with geometry or above
  *    the size limit;
- *  - gradients: stops held outside, premultiplied interpolation (Android), the page background styles.
+ *  - gradients: stops held outside, premultiplied interpolation (Android), the page background styles, a part of the
+ *    page and a fade into it, the picture backdrop's gradient on a light, a dark and two graded pages.
  * gfx.c's internals and the few SDL calls are faked here (the test links no SDL and has no renderer).
  */
 #define SDL_MAIN_HANDLED
 #include "gfx.h"
 #include "app.h"
+#include "backdrop.h"
 #include "theme.h"
 
 #include <math.h>
@@ -25,7 +27,7 @@
 #include <time.h>
 
 /* ---- the internal block of src/gfx (see gfx.c) ---- */
-enum { GFXK_RRECT = 1, GFXK_RING, GFXK_GLOW, GFXK_POLY, GFXK_SHADE, GFXK_RADIAL };
+enum { GFXK_RRECT = 1, GFXK_RING, GFXK_GLOW, GFXK_POLY, GFXK_SHADE, GFXK_RADIAL, GFXK_ARC };
 typedef struct { SDL_Texture *tex; int w, h; } GfxBaked;
 
 double shape_disc_area(double cx, double cy, double r, double x0, double y0, double x1, double y1);
@@ -62,6 +64,9 @@ void SDL_free(void *p) { free(p); }
 /* ---- fakes: the kernel and theme ---- */
 static PerfStats perf;
 PerfStats *app_perf_mut(void) { return &perf; }
+void app_dirty(void) { }
+/* bgload.h without its thread */
+void bgload(SDL_Surface *(*make)(void *), void (*done)(void *, SDL_Surface *), void *ud) { done(ud, make(ud)); }
 int app_is_main_thread(void) { return 1; }
 void app_thread_violation(const char *file, int line) { printf("thread violation %s:%d\n", file, line); exit(1); }
 Theme T;
@@ -98,7 +103,10 @@ const GfxBaked *gfxi_cache_put(int kind, const void *key, size_t n, SDL_Surface 
 float gfxi_scale(void) { return scale_; }
 Rectf gfxi_apply(Rectf r) { return rectf(scale_ * r.x + tx_, scale_ * r.y + ty_, scale_ * r.w, scale_ * r.h); }
 int gfxi_skip(void) { return 0; }
-int gfxi_defer(void) { return 0; }
+int gfx_defer(void) { return 0; }
+static int catching_up;
+int gfx_catching_up(void) { return catching_up; }
+int gfxi_walking(void) { return 0; }
 int gfx_deferring(void) { return 0; }
 Argb gfxi_faded(Argb c) { return c; }
 static char last_kind[16];
@@ -123,6 +131,12 @@ void gfxi_copy_dev(SDL_Texture *t, const SDL_Rect *src, const SDL_Rect *dst, Arg
     if (src) k->src = *src;
     else { SDL_Surface *s = (SDL_Surface *)t; k->src.x = k->src.y = 0; k->src.w = s->w; k->src.h = s->h; }
 }
+static double last_deg;
+void gfxi_turn_dev(SDL_Texture *t, const SDL_Rect *dst, double deg, Argb c)
+{
+    gfxi_copy_dev(t, NULL, dst, c);
+    last_deg = deg;
+}
 int gfx_has_geometry(void) { return geom_on; }
 int gfxi_geom(SDL_Texture *t, const SDL_Vertex *v, int nv, const int *idx, int ni)
 {
@@ -134,8 +148,25 @@ int gfxi_geom(SDL_Texture *t, const SDL_Vertex *v, int nv, const int *idx, int n
 /* gfx.c functions shade.c calls */
 static int n_fill, n_clip, n_unclip;
 void gfx_fill(Rectf r, Argb c) { (void)r; (void)c; n_fill++; }
-void gfx_push_clip(Rectf r) { (void)r; n_clip++; }
+static Rectf last_clip;
+void gfx_push_clip(Rectf r) { last_clip = r; n_clip++; }
 void gfx_pop_clip(void) { n_unclip++; }
+
+/* and backdrop.c: the "texture" is a copy of the surface */
+static SDL_Surface *made;
+static int made_n;
+SDL_Texture *gfx_create_texture(SDL_Surface *s)
+{
+    made = SDL_CreateRGBSurfaceWithFormat(0, s->w, s->h, 32, 0);
+    memcpy(made->pixels, s->pixels, (size_t)s->pitch * (size_t)s->h);
+    made_n++;
+    return (SDL_Texture *)made;
+}
+void gfx_destroy_texture(SDL_Texture *t, size_t bytes) { (void)bytes; SDL_FreeSurface((SDL_Surface *)t); }
+void gfx_tex(SDL_Texture *t, const SDL_Rect *src, Rectf dst, Argb tint) { (void)t; (void)src; (void)dst; (void)tint; }
+int SDL_SetTextureBlendMode(SDL_Texture *t, SDL_BlendMode m) { (void)t; (void)m; return 0; }
+const char *SDL_GetHint(const char *name) { (void)name; return NULL; }
+SDL_bool SDL_SetHint(const char *name, const char *value) { (void)name; (void)value; return SDL_TRUE; }
 
 /* ---- helpers ---- */
 
@@ -365,6 +396,11 @@ static void test_whole(void)
     reset_calls();
     for (int w = 60; w < 70; w++) gfx_rrect(rectf(10, 20, (float)w, 28), 4, 0xA6000000u);
     CHECK(n_calls == 10, "ten badge widths in one frame: %d calls", n_calls);
+    /* the 2 MB a frame count textures, not drawings: a keyboard's 200 equal keys (19 KB each) stay whole */
+    perf.frames += 20;
+    reset_calls();
+    for (int i = 0; i < 200; i++) gfx_rrect(rectf(10, 20, 67, 73), 12, 0xFFFFFFFFu);
+    CHECK(n_calls == 200, "200 equal keys: %d calls", n_calls);
 /* pill (3-slice), ring (8 slices), per-corner radii */
     float r40[4] = { 40, 40, 40, 40 };
     next_frame(); gfx_rrect(rectf(10, 20, 200, 80), 40, 0xFFFFFFFFu);
@@ -394,6 +430,11 @@ static void test_whole(void)
     CHECK(n_calls == 9, "animated width sliced: %d calls", n_calls);
     next_frame(); gfx_rrect(rectf(10, 20, 429, 120), 20, 0xFFFFFFFFu);
     CHECK(n_calls == 1 && puts_n == before + 2, "settled width: %d calls, %d bakes", n_calls, puts_n - before);
+    /* a page over several frames is no animation: the new sizes of its second frame are baked in it */
+    catching_up = 1;
+    next_frame(); gfx_rrect(rectf(10, 20, 431, 120), 20, 0xFFFFFFFFu);
+    CHECK(n_calls == 1 && puts_n == before + 3, "second frame of a page: %d calls, %d bakes", n_calls, puts_n - before);
+    catching_up = 0;
     /* focus scale, geometry, too large: sliced */
     scale_ = 1.1f;
     next_frame(); gfx_rrect(rectf(10, 20, 330, 180), 20, 0xFFFFFFFFu);
@@ -408,6 +449,37 @@ static void test_whole(void)
     next_frame(); gfx_rrect(rectf(10, 20, 640, 360), 20, 0xFFFFFFFFu);
     next_frame(); gfx_rrect(rectf(10, 20, 640, 360), 20, 0xFFFFFFFFu);
     CHECK(n_calls == 9, "large: %d calls", n_calls);
+}
+
+/* the turning arc: one texture for every angle, one call a frame, the fade towards the tail */
+static void test_arc(void)
+{
+    int before = puts_n;
+    for (int i = 0; i < 60; i++) {
+        next_frame();
+        gfx_arc(500, 400, 72, 4, 97, 0.35f, i / 22.0f, 0xFFFFFFFFu);
+        CHECK(n_calls == 1, "arc: %d calls", n_calls);
+        CHECK(fabs(last_deg - fmod(i * 360 / 22.0, 360)) < 0.01, "arc turned by %g in step %d", last_deg, i);
+    }
+    CHECK(puts_n == before + 1, "a turning arc bakes %d textures", puts_n - before);
+    CHECK(!strcmp(last_kind, "arc"), "arc logged as %s", last_kind);
+    SDL_Surface *s = (SDL_Surface *)calls[0].tex;
+    int m = s->w / 2;
+    CHECK(s->w == s->h && s->w == calls[0].dst.w && calls[0].dst.x + m == 500 && calls[0].dst.y + m == 400,
+          "arc %dx%d at %d,%d", s->w, s->h, calls[0].dst.x, calls[0].dst.y);
+    /* full alpha at the leading end (right), about a third at the tail (97 degrees against the clock), none opposite */
+    int lead = alpha_at(s, m + 71, m - 2), tail = alpha_at(s, m - 7, m - 72), off = alpha_at(s, m, m + 71);
+    CHECK(lead > 245 && tail > 80 && tail < 105 && off == 0, "arc alpha: lead %d, tail %d, off %d", lead, tail, off);
+    /* coverage: the area of a round-capped stroke, its outside row and column clear (it is turned with a filter) */
+    int edge = 0;
+    for (int i = 0; i < s->w; i++) edge += alpha_at(s, i, 0) + alpha_at(s, 0, i) + alpha_at(s, i, s->h - 1) + alpha_at(s, s->w - 1, i);
+    CHECK(edge == 0, "arc touches its edge: %d", edge);
+    next_frame();
+    gfx_arc(500, 400, 72, 4, 97, 1.0f, 0, 0xFFFFFFFFu);
+    s = (SDL_Surface *)calls[0].tex;
+    double sum = 0, want = 72 * 97 * M_PI / 180 * 4 + M_PI * 4;
+    for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++) sum += alpha_at(s, x, y) / 255.0;
+    CHECK(fabs(sum - want) < want * 0.01, "arc area %.1f, want %.1f", sum, want);
 }
 
 static void test_glow(void)
@@ -559,6 +631,13 @@ static void test_lines(void)
     sum = 0;
     for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++) sum += alpha_at(s, x, y) / 255.0;
     CHECK(fabs(sum - 4000) < 1.0, "triangle area %.2f", sum);
+    /* a line that ends a hair past a whole px has the key of the one that does not: one texture, drawn 1:1 by both */
+    reset_calls();
+    gfx_line(900.002f, 500, 900.002f, 517, 6, 1, 0xFFFFFFFFu);
+    gfx_line(900, 500, 900, 517, 6, 1, 0xFFFFFFFFu);
+    CHECK(n_calls == 2 && calls[0].tex == calls[1].tex, "same key, same texture");
+    CHECK(calls[1].dst.w == ((SDL_Surface *)calls[1].tex)->w && calls[1].dst.w == 6, "drawn %d wide, baked %d",
+          calls[1].dst.w, ((SDL_Surface *)calls[1].tex)->w);
 }
 
 static void test_shades(void)
@@ -603,11 +682,156 @@ static void test_shades(void)
     n_fill = n_clip = n_unclip = 0;
     reset_calls();
     gfx_page_background(rectf(0, 0, 1920, 1080));
-    CHECK(n_fill == 1 && n_clip == 1 && n_unclip == 1 && n_calls == 1, "TINT: fill, clipped radial");
-    CHECK(calls[0].dst.w == 3200 && calls[0].dst.x == 960 - 1600, "TINT radius 1600 px: %d", calls[0].dst.w);
+    CHECK(n_fill == 0 && n_clip == 0 && n_calls == 1, "TINT: one picture, nothing under it");
+    CHECK(calls[0].dst.x == 0 && calls[0].dst.w == 1920 && calls[0].dst.h == 1080, "TINT covers the page");
     s = (SDL_Surface *)calls[0].tex;
-    Uint32 centre = ((Uint32 *)s->pixels)[128 * 256 + 128];
-    CHECK((centre >> 24) >= 25 && (centre >> 24) <= 26, "TINT centre %08X", centre);
+    CHECK(s->w == 120 && s->h == 68, "TINT baked %dx%d", s->w, s->h);
+    int off = 0;
+    for (int ty = 0; ty < s->h; ty++)
+        for (int tx = 0; tx < s->w; tx++) {
+            Uint32 px1 = ((Uint32 *)((Uint8 *)s->pixels + ty * s->pitch))[tx];
+            if (px1 != gfx_page_color(rectf(0, 0, 1920, 1080), (tx + 0.5f) * 16, (ty + 0.5f) * 1080 / 68)) off++;
+        }
+    CHECK(off == 0, "TINT: %d texels off the page's colour", off);
+    before = puts_n;
+    reset_calls();
+    gfx_page_part(rectf(0, 0, 1920, 1080), rectf(0, 680, 1920, 400));
+    CHECK(puts_n == before && n_calls == 1 && n_fill == 0 && n_clip == 1 && n_unclip == 1, "TINT: a part, clipped");
+}
+
+static int far_from(Argb a, Argb b)       /* the largest channel difference */
+{
+    int d = 0;
+    for (int s = 0; s < 24; s += 8) {
+        int e = abs((int)((a >> s) & 255) - (int)((b >> s) & 255));
+        if (e > d) d = e;
+    }
+    return d;
+}
+
+/*: a part of the page, a fade into it */
+static void test_page(void)
+{
+    const Rectf frame = rectf(0, 0, 1920, 1080);
+    T.c.background = 0xFF08161Cu; T.c.surface = 0xFF123456u; T.page_top = 0xFF0F2630u; T.c.accent = 0xFFFF7A45u;
+    T.s.background = BG_GRADIENT;
+    CHECK(gfx_page_color(frame, 5, 0) == 0xFF0F2630u && gfx_page_color(frame, 5, 1080) == 0xFF08161Cu, "page ends");
+    CHECK(gfx_page_color(frame, 5, 680) == shade_mix(0xFF0F2630u, 0xFF08161Cu, 680 / 1080.0f), "page at 680");
+    CHECK(gfx_page_color(rectf(0, -680, 1920, 1080), 5, 900) == 0xFF08161Cu, "below the page: its end");
+    reset_calls();
+    n_clip = n_unclip = 0;
+    gfx_page_background(frame);
+    int before = puts_n;
+    CHECK(n_clip == 0, "the whole page needs no clip");
+    gfx_page_part(frame, rectf(0, 680, 1920, 400));
+    CHECK(puts_n == before && n_calls == 2 && calls[1].dst.y == 0 && calls[1].dst.h == 1080 && n_clip == 1 &&
+          n_unclip == 1 && last_clip.y == 680, "a part is the page's strip under a clip");
+    /* the fade: one white strip, each band in the page's colour at its middle */
+    Shade fade = { 1, 0, 1, 3, { { 0, 0xFF000000u }, { 0.4f, 0xBF000000u }, { 1, 0 } } };
+    reset_calls();
+    gfx_page_fade(rectf(136, 500, 240, 300), &fade);
+    CHECK(n_calls == 5, "fade: %d bands", n_calls);
+    int y = 500;
+    for (int i = 0; i < n_calls; i++) {
+        SDL_Rect d = calls[i].dst;
+        CHECK(d.y == y && d.x == 136 && d.w == 240, "band %d at %d", i, d.y);
+        CHECK(calls[i].c == gfx_page_color(frame, 136, d.y + d.h / 2.0f), "band %d colour %08X", i, calls[i].c);
+        y += d.h;
+    }
+    CHECK(y == 800, "bands end at %d", y);
+    CHECK((((Uint32 *)((SDL_Surface *)calls[0].tex)->pixels)[0] & 0xFFFFFFu) == 0xFFFFFFu, "white strip");
+    before = puts_n;
+    gfx_page_fade(rectf(136, 377, 240, 300), &fade);
+    CHECK(puts_n == before, "a scrolling row bakes nothing");
+    /* the page moved up with the channel page's header: so does the fade's colour */
+    gfx_page_part(rectf(0, -300, 1920, 1080), frame);
+    reset_calls();
+    gfx_page_fade(rectf(136, 500, 240, 64), &fade);
+    CHECK(n_calls == 1 && calls[0].c == gfx_page_color(rectf(0, -300, 1920, 1080), 136, 532), "moved page");
+    /* a tint: what the radial draws over the background */
+    T.s.background = BG_TINT;
+    CHECK(gfx_page_color(frame, 960, 540) == shade_mix(0xFF08161Cu, 0xFFFF7A45u, 26 / 255.0f), "tint centre");
+    CHECK(far_from(gfx_page_color(frame, 0, 540), shade_mix(0xFF08161Cu, 0xFFFF7A45u, 0.1f * 0.4f)) <= 1, "tint edge");
+    /* one colour: the plain shade in it, no bands */
+    T.s.background = BG_SOLID;
+    CHECK(gfx_page_color(frame, 5, 680) == 0xFF08161Cu, "solid page");
+    Shade same = { 1, 0, 1, 3, { { 0, 0xFF08161Cu }, { 0.4f, 0xBF08161Cu }, { 1, 0x0008161Cu } } };
+    gfx_shade(rectf(0, 0, 9, 9), &same);
+    before = puts_n;
+    reset_calls();
+    gfx_page_fade(rectf(136, 500, 240, 300), &fade);
+    CHECK(puts_n == before && n_calls == 1 && calls[0].c == 0xFFFFFFFFu, "solid: the shade of the background");
+    T.page_top = 0;
+}
+
+/*: the backdrop's gradient ends in the page and never passes a darker colour on its way */
+static void test_backdrop(void)
+{
+    static const struct { const char *name; Argb bg, top, accent; BackgroundStyle st; } P[] = {
+        { "light", 0xFFF2F1FBu, 0xFFFFFFFFu, 0xFF7B3FE4u, BG_SOLID }, { "dracula", 0xFF21222Cu, 0xFF282A36u, 0xFFFF79C6u, BG_SOLID },
+        { "ocean", 0xFF08161Cu, 0xFF0F2630u, 0xFF1FC8B8u, BG_GRADIENT }, { "nord", 0xFF2E3440u, 0xFF3B4252u, 0xFF88C0D0u, BG_GRADIENT },
+        { "sunset", 0xFF1A0F0Cu, 0xFF2A1712u, 0xFFFF7A45u, BG_TINT },
+    };
+    const Rectf frame = rectf(0, 0, 1920, 1080);
+    T.s.heroDim = 1;
+    for (int k = 0; k < COUNT_OF(P); k++) {
+        T.c.background = P[k].bg; T.c.surface = P[k].top; T.c.accent = P[k].accent; T.s.background = P[k].st;
+        int n = made_n;
+        CHECK(!backdrop_ready(), "%s: another skin", P[k].name);
+        backdrop_bake();
+        CHECK(backdrop_ready() && made_n == n + 1, "%s: baked", P[k].name);
+        backdrop_bake();
+        CHECK(made_n == n + 1, "%s: one bake", P[k].name);
+        const Uint32 *px = made->pixels;
+        int worst = 0, seam = 0;
+        for (int y = 0; y < 680; y++)
+            for (int x = 3; x < 1920; x += 101) {
+                Uint32 c = px[y * 1920 + x];
+                if (!(c >> 24)) continue;
+                int d = far_from(c, gfx_page_color(frame, x, y));
+                if (d > worst) worst = d;
+            }
+        for (int x = 3; x < 1920; x += 101) {
+            Uint32 c = px[679 * 1920 + x];
+            int d = far_from(c, gfx_page_color(frame, x, 680));
+            if (d > seam) seam = d;
+            CHECK((c >> 24) == 255, "%s: covers at its end, alpha %u", P[k].name, c >> 24);
+        }
+        CHECK(worst <= 1 && seam <= 1, "%s: %d levels off the page, %d at its end", P[k].name, worst, seam);
+    }
+    /* a stream's tint on the surfaces does not bake it again: the page keeps the skin's surface */
+    T.s.background = BG_GRADIENT;
+    T.page_top = P[2].top;
+    backdrop_bake();
+    T.c.surface = 0xFF102731u;
+    CHECK(backdrop_ready(), "stream tint: no new bake");
+    T.page_top = 0;
+    /* the main skin keeps the picture it had: the faint veil of transparent black included */
+    T.c.background = 0xFF0B0A12u; T.s.background = BG_SOLID;
+    backdrop_bake();
+    CHECK(backdrop_ready(), "main skin baked");
+    const Uint32 *px = made->pixels;
+    static const struct { int x, y; Uint32 c; } M[] = {
+        { 110, 100, 0xF50B0A12u }, { 110, 500, 0xF908080Eu }, { 1300, 100, 0x70050509u }, { 1800, 400, 0x16010102u },
+        { 1400, 620, 0xD409080Eu }, { 1800, 679, 0xFF0B0A12u },
+    };
+    for (int i = 0; i < COUNT_OF(M); i++) {
+        Uint32 c = px[M[i].y * 1920 + M[i].x];
+        CHECK(c == M[i].c, "main skin at %d,%d: %08X", M[i].x, M[i].y, c);
+    }
+
+    /* the layout "Cinema": a gradient of its own at half size, both stay */
+    CHECK(!backdrop_full_ready(), "Cinema's is not baked with the hero's");
+    int n = made_n;
+    backdrop_full_bake();
+    CHECK(backdrop_full_ready() && backdrop_ready() && made_n == n + 1, "Cinema baked");
+    CHECK(made->w == 960 && made->h == 540, "Cinema %dx%d", made->w, made->h);
+    CHECK(alpha_at(made, 850, 60) == 0 && alpha_at(made, 959, 180) == 0, "Cinema: the top right is the picture");
+    CHECK(alpha_at(made, 100, 220) >= 0.90f * 255 && alpha_at(made, 500, 220) >= 0.78f * 255, "Cinema: dark behind the texts");
+    CHECK(alpha_at(made, 959, 340) >= 0.88f * 255 && alpha_at(made, 959, 539) >= 0.94f * 255, "Cinema: dark behind the rows");
+    for (int y = 1; y < 540; y++)
+        CHECK(alpha_at(made, 940, y) >= alpha_at(made, 940, y - 1) && alpha_at(made, 940, y) - alpha_at(made, 940, y - 1) <= 4,
+              "Cinema: no edge at row %d", y);
 }
 
 int main(void)
@@ -620,10 +844,13 @@ int main(void)
     test_cache();
     putenv("SHRUG_GFX_WHOLE=");
     test_whole();
+    test_arc();
     test_glow();
     test_glow_bake();
     test_lines();
     test_shades();
+    test_page();
+    test_backdrop();
     printf("test_shape: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

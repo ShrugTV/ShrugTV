@@ -84,8 +84,28 @@ Root: HKCU; Subkey: "Software\Classes\shrugtv\shell\open\command"; ValueType: st
 
 [Run]
 Filename: "{app}\shrugtv.exe"; Description: "{cm:LaunchProgram,ShrugTV}"; Flags: nowait postinstall skipifsilent
+; the update from inside the app runs this setup with /SILENT and wants the app back
+Filename: "{app}\shrugtv.exe"; Flags: nowait; Check: StartedByApp
 
 [Code]
+{ /SHRUGSTART=1 comes from the running ShrugTV, which ends right after it started this setup (src/sys/updinst.c) }
+function StartedByApp: Boolean;
+begin
+  Result := ExpandConstant('{param:SHRUGSTART|0}') = '1';
+end;
+
+{ Up to 30 s for that; without the wait AppMutex above would ask the user to close ShrugTV by hand. A silent setup from
+  elsewhere (winget) neither waits nor starts the app. }
+function InitializeSetup: Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to 300 do
+    if StartedByApp and CheckForMutexes('Local\ShrugTV.app') then
+      Sleep(100);
+  Result := True;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   { a silent uninstall keeps the data }
@@ -93,6 +113,7 @@ begin
     if MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
     begin
       DelTree(ExpandConstant('{userappdata}\ShrugTV\ShrugTV'), True, True, True);
+      DelTree(ExpandConstant('{localappdata}\ShrugTV\backup'), True, True, True);
       DelTree(ExpandConstant('{localappdata}\ShrugTV\cache'), True, True, True);
     end;
 end;

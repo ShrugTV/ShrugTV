@@ -31,6 +31,8 @@ AppTimer app_every(Uint32 period_ms, void (*fn)(void *ud), void *ud) { (void)per
 void app_timer_cancel(AppTimer t) { (void)t; }
 int pref_bool(PrefId id) { (void)id; return 1; }
 void stats_upsert(const WatchSession *w) { (void)w; }
+void stats_checkpoint(const WatchSession *w) { (void)w; }
+void livehist_add(const char *user_id) { (void)user_id; }
 Uint32 now_ms(void) { return 0; }
 int64_t wall_ms(void) { return 0; }
 static int zone_offset_h;     /* +1 = Europe/Berlin in November */
@@ -55,7 +57,10 @@ typedef struct {
     long long (*epoch_ms)(void);
     int (*enabled)(void);
     void (*save)(const WatchSession *w);
+    void (*checkpoint)(const WatchSession *w);
     void (*local)(long long epoch_ms, struct tm *out);
+    int (*hist_on)(void);
+    void (*hist_add)(const char *channel_id);
 } TrackerEnv;
 void wst_set_env(const TrackerEnv *e);
 void wst_start(const char *channel_id, const char *login, const char *channel_name, const char *category, int is_vod,
@@ -63,30 +68,37 @@ void wst_start(const char *channel_id, const char *login, const char *channel_na
 void wst_update_channel(const char *channel_id, const char *login, const char *channel_name, const char *category);
 void wst_playing(int is_playing);
 void wst_tick(void);
+void wst_save(void);
 void wst_stop(void);
 void wst_item_changed(const Item *it, int playing_now);
 
 static long long elapsed, epoch;
 static int on;
 static WatchSession saved[16];
-static int n_saved;
+static int n_saved, n_checkpoints;     /* how many of saved[] were checkpoints */
+static int hist_on;
+static char hist[256];                 /* the channels added to the live history, "7 8 " */
 
 static long long f_elapsed(void) { return elapsed; }
 static long long f_epoch(void) { return epoch; }
 static int f_enabled(void) { return on; }
 static void f_save(const WatchSession *w) { if (n_saved < 16) saved[n_saved++] = *w; }
+static void f_checkpoint(const WatchSession *w) { n_checkpoints++; f_save(w); }
 static void f_local(long long ms, struct tm *out) { local_time(ms, out); }
+static int f_hist_on(void) { return hist_on; }
+static void f_hist_add(const char *id) { size_t n = strlen(hist); snprintf(hist + n, sizeof hist - n, "%s ", id); }
 
 static void reset(void)
 {
     elapsed = 0;
     epoch = 1762200000000LL;      /* 2025-11-03 20:00 UTC */
-    on = 1;
+    on = hist_on = 1;
     n_saved = 0;
     zone_offset_h = 0;
     wst_stop();
-    n_saved = 0;
-    TrackerEnv e = { f_elapsed, f_epoch, f_enabled, f_save, f_local };
+    n_saved = n_checkpoints = 0;
+    hist[0] = 0;
+    TrackerEnv e = { f_elapsed, f_epoch, f_enabled, f_save, f_checkpoint, f_local, f_hist_on, f_hist_add };
     wst_set_env(&e);
 }
 static void begin(int playing, int vod) { wst_start("7", "lirik", "LIRIK", "Just Chatting", vod, playing, 0); }
@@ -143,6 +155,46 @@ static void test_item_changed(void)
     CHECK_STR(saved[0].category, "Chess");
 }
 
+/* "Recently watched live" fills itself */
+static void test_live_history(void)
+{
+    /* after a minute of playing, once a session, also when nothing but the end looks */
+    reset(); begin(1, 0); pass(59); wst_tick();
+    CHECK_STR(hist, "");
+    pass(1); wst_tick();
+    CHECK_STR(hist, "7 ");
+    for (int i = 0; i < 5; i++) { pass(60); wst_tick(); }
+    wst_save(); wst_stop();
+    CHECK_STR(hist, "7 ");
+    reset(); begin(1, 0); pass(200); wst_stop();
+    CHECK_STR(hist, "7 ");
+    /* zapped through: not; paused: not; each channel that was watched: in the order watched */
+    reset(); begin(1, 0); pass(30); wst_start("8", "zack", "Zack", "", 0, 1, 0); wst_playing(0); pass(300); wst_tick();
+    wst_start("9", "a", "A", "", 0, 1, 0); pass(70); wst_start("7", "lirik", "LIRIK", "", 0, 1, 0); pass(80); wst_stop();
+    CHECK_STR(hist, "9 7 ");
+    /* recordings and clips are not live */
+    reset(); begin(1, 1); pass(600); wst_tick(); wst_start("7", "lirik", "LIRIK", "", 1, 1, 1); pass(600); wst_stop();
+    CHECK_STR(hist, "");
+    /* opened by link: as soon as the channel is known */
+    reset(); wst_start("", "bonjwa", "bonjwa", "", 0, 1, 0); pass(90); wst_tick();
+    CHECK_STR(hist, "");
+    wst_update_channel("41", "bonjwa", "Bonjwa", ""); pass(60); wst_tick(); wst_stop();
+    CHECK_STR(hist, "41 ");
+    /* its own switch: without the statistics it goes on and nothing else is written; off, only the statistics are */
+    reset(); on = 0; begin(1, 0); pass(90); wst_tick(); wst_stop();
+    CHECK_STR(hist, "7 ");
+    CHECK(n_saved == 0);
+    reset(); hist_on = 0; begin(1, 0); pass(90); wst_tick(); wst_stop();
+    CHECK_STR(hist, "");
+    CHECK(n_saved == 2);
+    /* statistics switched on in the middle of a session: what came before stays unrecorded */
+    reset(); on = 0; begin(1, 0); pass(600); on = 1; pass(60); wst_tick(); wst_stop();
+    CHECK(n_saved == 0);
+    /* both off: no session at all */
+    reset(); on = hist_on = 0; begin(1, 0); pass(600); hist_on = 1; wst_tick(); wst_stop();
+    CHECK_STR(hist, "");
+}
+
 static void test_tracker(void)
 {
     /* played time counts while playing, not while paused or buffering */
@@ -182,6 +234,7 @@ static void test_tracker(void)
     CHECK_STR(saved[0].channel_name, "Forsen");
     CHECK_STR(saved[0].category, "");
     test_item_changed();
+    test_live_history();
     /* a session under a minute is dropped, one of exactly a minute counts */
     reset(); begin(1, 0); pass(59); wst_stop();
     CHECK(n_saved == 0);
@@ -193,6 +246,18 @@ static void test_tracker(void)
     /* a checkpoint writes the running session and the end replaces the same row */
     reset(); begin(1, 0); pass(90); wst_tick(); pass(60); wst_stop();
     CHECK(n_saved == 2 && saved[0].id == saved[1].id && saved[0].played_sec == 90 && saved[1].played_sec == 150);
+    CHECK(n_checkpoints == 1);
+    /* the timer and the player's checkpoints write once a minute together, and never in a pause */
+    reset(); begin(1, 0);
+    for (int i = 0; i < 10; i++) { pass(20); wst_tick(); pass(40); wst_tick(); }
+    CHECK(n_checkpoints == 10 && saved[0].played_sec == 60 && saved[9].played_sec == 600);
+    wst_playing(0); pass(3600); wst_tick(); wst_tick();
+    CHECK(n_checkpoints == 10);
+    /* to the background: the statistics themselves, and the session runs on */
+    wst_save();
+    CHECK(n_checkpoints == 10 && n_saved == 11 && saved[10].played_sec == 600);
+    wst_playing(1); pass(60); wst_stop();
+    CHECK(n_saved == 12 && saved[11].played_sec == 660 && saved[11].id == saved[0].id);
     /* a checkpoint before a minute writes nothing */
     reset(); begin(1, 0); pass(30); wst_tick();
     CHECK(n_saved == 0);

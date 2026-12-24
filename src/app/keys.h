@@ -23,6 +23,7 @@ typedef enum {
     K_CHAR,         /* a printable character from a PC keyboard (ch = code point); text comes via ScreenDef.text */
     K_VOL_UP,       /* PC keyboard: + and - (main and number block), Ctrl+Up/Down; the player's */
     K_VOL_DOWN,     /* volume of the Windows app (volume.h). Never while a text field has the focus */
+    K_LAST,         /* back to the channel before (pl_last.c): Tab on the keyboard; a remote's 0 */
     K__N
 } KeyCode;
 
@@ -89,8 +90,12 @@ int keys_has_colour_keys(void);                  /* the colour keys (or their st
                                                   * one arrived on this device (remembered in priv/input.json) */
 const char *keys_colour_cap(KeyCode c);          /* KP_KEYBOARD: "F2".."F5" for K_RED..K_BLUE; else NULL (a dot) */
 /* A text field takes the PC keyboard's characters now (the top screen has a text() and turned text input on, or is a
- * modal dialog): Space, Backspace and M are then text, not Play/Pause, Back and Menu. */
+ * modal dialog): Space, Backspace and M are then text, Tab does nothing; with the keyboard profile Enter
+ * is K_ENTER there (submit), not OK. PC: SDL's text input runs then, also for a dialog's field (keys_tick). */
 int keys_text_focus(void);
+/* v1 append: 1 while the arrow being delivered is a step of the pointer's steering, not a key: a
+ * row whose Left/Right change something (the "Rows" page) must not change it because the pointer passes. */
+int keys_steering(void);
 /* Desktop mouse mode: 1 while the mouse drives a PC build with the keyboard profile (the Windows
  * app, SHRUG_INPUT=keyboard). A pointer motion, click or wheel turns it on, any key (keyboard, phone, script) off.
  * Then the pointer only highlights (focus_lit), a click opens the element under it, the right button opens its
@@ -98,6 +103,11 @@ int keys_text_focus(void);
  * stays hidden until a key. Always 0 on the TV, on Android and with KP_REMOTE: there the pointer steers the focus
  * with arrows (the Magic Remote). */
 int keys_mouse_mode(void);
+/* v1 append: where the key being delivered now comes from: 0 = a key, 1 = an arrow with which the
+ * pointer pulls the focus under it, 2 = a click (its OK or Menu, or an arrow on the way to the element clicked). x, y
+ * (may be NULL): the pointer, frame px. For what acts by itself on arrows or has parts: a value row must not step on
+ * the pointer's arrows and learns from x which of its sides was clicked. */
+int keys_from_pointer(float *x, float *y);
 #ifdef SHRUG_DESKTOP
 void keys_set_profile(KeyProfile p);             /* testdrive "input_profile remote|keyboard" */
 /* PC mouse: a hook that sees every mouse event (button, motion, wheel; frame px) before the key

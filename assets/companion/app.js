@@ -104,6 +104,7 @@ async function start() {
   try {
     const s = await api('/api/state');
     $('pair').hidden = true;
+    $('pair-back').hidden = true;
     $('app').hidden = false;
     render(s);
     connect();
@@ -124,7 +125,12 @@ $('pin-form').addEventListener('submit', async ev => {
     showPair(L.offline); // TV not reachable, the PIN may well be right
     return;
   }
-  if (r.ok) start(); else showPair(r.status === 401 ? L.pinWrong : L.offline);
+  if (!r.ok) { showPair(r.status === 401 ? L.pinWrong : L.offline); return; }
+  // A socket opened before (the page works without a pairing, writing in the chat does not) still counts as unpaired
+  const old = ws;
+  ws = null;
+  if (old) old.close();
+  start();
 });
 
 let reconnectTimer = 0;
@@ -155,6 +161,7 @@ function connect() {
     const msg = JSON.parse(ev.data);
     if (msg.t === 'state') render(msg.d);
     else if (msg.t === 'chat') addChat(msg.d.lines);
+    else if (msg.t === 'chat_sent') chatSent(msg.d);
     else if (msg.t === 'settings') { settingsChanged(msg.d.key); if (/^pref_(theme_|skin$|custom_skins$|companion_skin$)/.test(msg.d.key || '')) loadSkin(); }
   };
   sock.onclose = ev => {
@@ -246,7 +253,7 @@ function addChat(lines) {
       r.textContent = '↪ ' + l.r;
       div.append(r);
     }
-    if (l.n && !l.no) {
+    if (l.n && (!l.no || l.an)) { // an announcement is a notice with an author
       for (const url of l.b || []) {
         if (!/^https:\/\//.test(url)) continue;
         const b = document.createElement('img');
@@ -259,7 +266,8 @@ function addChat(lines) {
       n.className = 'n';
       n.style.color = /^#[0-9A-F]{6}$/i.test(l.c) ? l.c : '';
       n.textContent = l.n;
-      div.append(n, document.createTextNode(': '));
+      div.append(n, document.createTextNode(l.me ? ' ' : ': '));
+      if (l.me && !l.d) div.style.color = n.style.color;
     }
     if (l.d) { div.append(document.createTextNode(L.removed)); div.classList.add('del'); }
     else div.append(...withEmotes(l.x || '', l.e || []));
@@ -272,6 +280,7 @@ function addChat(lines) {
 function markDeleted(el) {
   const name = el.querySelector('.n');
   el.replaceChildren(...(name ? [name, document.createTextNode(': ')] : []), document.createTextNode(L.removed));
+  el.style.color = '';
   el.classList.add('del');
 }
 
@@ -298,12 +307,54 @@ $('chat-form').addEventListener('submit', ev => {
   ev.preventDefault();
   let text = $('chat-input').value.trim();
   if (text && replyTo && !/^@/.test(text)) text = `@${replyTo} ${text}`;
-  if (!text) return;
-  if (!cmd('chat_message', text.slice(0, 500))) return; // not connected: keep the text
+  if (text) chatSend(text, $('chat-input').value);
+});
+
+// The TV writes with its own Twitch account, so it takes a message from a paired phone only, and it answers each one:
+// {"t":"chat_sent","d":{"n":our number,"ok":bool,"code","text"}}. Until then the text stays in the field.
+let chatLast = { n: 0, typed: null, timer: 0 }; // typed: the field's text, null for a quick phrase
+function chatSend(text, typed) {
+  if ($('chat-send').disabled) return; // one at a time
+  if (!send({ t: 'cmd', name: 'chat_message', payload: text.slice(0, 500), n: chatLast.n + 1 })) return; // not connected
+  chatNote('');
+  $('chat-send').disabled = true;
+  chatLast = { n: chatLast.n + 1, typed, timer: setTimeout(() => { $('chat-send').disabled = false; chatNote(L.offline); }, 20000) };
+}
+function chatSent(d) {
+  if (d.n !== chatLast.n) return;
+  clearTimeout(chatLast.timer);
+  $('chat-send').disabled = false;
+  if (!d.ok) {
+    chatNote(d.code === 'pair' ? L.chatPair : d.code === 'off' ? L.chatOff : L.chatNotSent(d.text), d.code === 'pair');
+    return;
+  }
+  chatNote('');
+  if (chatLast.typed == null || $('chat-input').value !== chatLast.typed) return; // meanwhile something new was typed
   $('chat-input').value = '';
   setReply(null);
   showEmotes(false);
-});
+}
+function chatNote(text, pair) {
+  const box = $('chat-note');
+  box.hidden = !text;
+  box.className = 'status-note' + (pair ? '' : ' error');
+  const p = document.createElement('p');
+  p.textContent = text;
+  box.replaceChildren(p);
+  if (!pair) return;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = L.chatPairBtn;
+  b.addEventListener('click', () => {
+    chatNote('');
+    showPair('');
+    $('pair-text').textContent = `${L.chatPair} ${L.pairText}`;
+    $('pair-back').hidden = false; // the rest of the page needs no pairing
+    $('pin').focus();
+  });
+  box.append(b);
+}
+$('pair-back').addEventListener('click', () => { $('pair').hidden = true; $('app').hidden = false; });
 
 // ---------------------------------------------------------------- find
 /** Channel cards; a search adds its categories below them. */
@@ -627,6 +678,7 @@ let currentTab = 'remote';
 function showTab(name, updateHash) {
   if (!TABS.includes(name)) name = 'remote';
   currentTab = name;
+  $('app').dataset.tab = name; // app.css: the chat fills the screen
   for (const t of document.querySelectorAll('[role=tab]')) t.setAttribute('aria-selected', String(t.dataset.tab === name));
   for (const s of document.querySelectorAll('.tab')) s.hidden = s.id !== 'tab-' + name;
   $('set-groups').hidden = name !== 'settings';
@@ -647,6 +699,19 @@ function setHash() {
   if (currentTab === 'settings' && setTree) h += '/' + (setGroup === PINNED ? 'pinned' : (setTree.pages[setGroup] || {}).key || '');
   if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h);
 }
+
+// The chat list gives room to the emotes and the reply bar and changes with a turn of the phone: whoever read the newest
+// message still sees it afterwards
+let chatEnd = true, chatHeight = 0;
+$('chat').addEventListener('scroll', () => {
+  const b = $('chat');
+  if (b.clientHeight === chatHeight) chatEnd = b.scrollHeight - b.scrollTop - chatHeight < 40; // else the resize comes next
+});
+if (window.ResizeObserver) new ResizeObserver(() => {
+  const b = $('chat');
+  chatHeight = b.clientHeight;
+  if (chatEnd) b.scrollTop = b.scrollHeight;
+}).observe($('chat'));
 
 let wantedGroup = null; // group key from the address, applied once the tree is loaded
 function routeFromHash() {
@@ -689,6 +754,9 @@ $('theme').addEventListener('click', () => {
   store('shrugtv.theme', t);
 });
 applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+// Without a saved choice the page follows the phone when it changes to dark or back
+const systemLight = matchMedia('(prefers-color-scheme: light)');
+if (systemLight.addEventListener) systemLight.addEventListener('change', () => { if (!skinOn) applyTheme(pickTheme()); });
 $('set-search').value = ''; // browsers restore form fields on reload
 
 // "/" or Ctrl/Cmd+K: search the settings from anywhere (computer keyboard)
@@ -902,13 +970,12 @@ async function refreshMqtt() {
   const card = $('mqtt-card');
   if (!card || currentTab !== 'settings') return;
   try {
-    const r = await fetch('/api/mqtt', { credentials: 'same-origin' });
+    const r = await fetch('/api/mqtt?lang=' + LANG, { credentials: 'same-origin' });
     if (!r.ok) return;
     const m = await r.json();
     const row = $('conn-mqtt');
-    const status = L.mqttStates[m.status] || m.status;
     row.querySelector('strong').textContent = m.broker ? m.broker.replace(/^tcp:\/\//, '') : L.mqttBroker;
-    const sub = [m.connected_s != null ? L.connectedFor(m.connected_s) : status];
+    const sub = [m.connected_s != null ? L.connectedFor(m.connected_s) : m.text];
     if (m.last_publish_s != null) sub.push(L.lastPublish(m.last_publish_s));
     if (m.broker && !m.tls) sub.push(L.noTls);
     row.querySelector('.conn-sub').textContent = sub.join(' · ');
@@ -1365,9 +1432,12 @@ function toggleText(e) {
   return e.text || '';
 }
 
-// Rows whose switch (android:dependency) is off are greyed out, as on the TV
+// Rows whose switch (android:dependency) is off are greyed out, as on the TV; a list switches off with its value "off"
 function updateActive() {
-  for (const el of document.querySelectorAll('#set-content [data-dep]')) el.classList.toggle('inactive', !setValues[el.dataset.dep]);
+  for (const el of document.querySelectorAll('#set-content [data-dep]')) {
+    const v = setValues[el.dataset.dep];
+    el.classList.toggle('inactive', !v || v === 'off');
+  }
   for (const c of document.querySelectorAll('#set-content .set-row > input, #set-content .set-row > select, #set-content .set-row > button')) {
     c.disabled = !!c.closest('.inactive, .tv-only');
   }
@@ -1425,7 +1495,7 @@ async function save(e, value, row, control) {
 
 async function runAction(e, row) {
   try {
-    const res = await postJson('/api/settings/action', { key: e.key });
+    const res = await postJson('/api/settings/action?lang=' + LANG, { key: e.key });
     if (res.ok) {
       flash(row, res.message ? `${L.status}: ${res.message}` : L.done);
       // The home rows list is sorted by place: load it again
@@ -1438,34 +1508,58 @@ async function runAction(e, row) {
 
 $('set-search').addEventListener('input', () => { if (setTree) { renderGroups(); renderSettings(); } });
 
-// Backup: every value except secrets, MQTT and companion (those belong to this TV), as a JSON file
-$('set-export').addEventListener('click', () => {
+// The data as one file on the phone and back: the settings (every value except secrets, MQTT and
+// companion, those belong to this TV), and beside them what /api/backup holds: favourites, history, statistics, own
+// skins; never the sign-in. The TV wants a paired phone for it, like for the log. Files with settings alone still load.
+const BACKUP_LISTS = ['live_history', 'favorites', 'clips_seen', 'vod', 'watch_sessions'];
+const BACKUP_PIECE = 50000;       // bytes of a list per request, the TV takes 64 000
+
+/** The file as request bodies; the TV merges every piece, so sending one twice changes nothing. */
+function backupPieces(data) {
+  const out = data.state ? [{ state: data.state }] : [];
+  for (const key of BACKUP_LISTS) {
+    let part = [];
+    let size = 0;
+    for (const row of Array.isArray(data[key]) ? data[key] : []) {
+      const n = new Blob([JSON.stringify(row)]).size + 1;
+      if (part.length && size + n > BACKUP_PIECE) { out.push({ [key]: part }); part = []; size = 0; }
+      part.push(row);
+      size += n;
+    }
+    if (part.length) out.push({ [key]: part });
+  }
+  return out;
+}
+
+$('set-export').addEventListener('click', async () => {
   if (!setTree) return;
+  let rest;
+  try { rest = await api('/api/backup'); } catch (e) { rest = { error: e.message }; }
+  if (rest.error) { if (rest.error !== 'unpaired') $('set-status').textContent = L.offline; return; }
   const settings = {};
   for (const [e] of allEntries()) {
     if (e.key && !e.secret && !e.noBackup && e.value !== undefined) settings[e.key] = e.key in setValues ? setValues[e.key] : e.value;
   }
-  const data = { app: 'ShrugTV', version: setTree.version, exported: new Date().toISOString(), settings };
+  const data = { app: 'ShrugTV', version: setTree.version, exported: new Date().toISOString(), ...rest, settings };
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `shrugtv-settings-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `shrugtv-${new Date().toISOString().slice(0, 10)}.json`;
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  $('set-status').textContent = L.exported(Object.keys(settings).length);
+  $('set-status').textContent = L.exported(Object.keys(settings).length,
+    BACKUP_LISTS.reduce((n, k) => n + (rest[k] || []).length, 0));
 });
 
 $('set-import').addEventListener('change', async ev => {
   const file = ev.target.files[0];
   ev.target.value = '';
   if (!file) return;
-  let values = null;
-  try {
-    const data = JSON.parse(await file.text());
-    if (data && data.app === 'ShrugTV' && data.settings && typeof data.settings === 'object') values = data.settings;
-  } catch (e) { values = null; }
+  let data = null;
+  try { data = JSON.parse(await file.text()); } catch (e) { data = null; }
+  const values = data && data.app === 'ShrugTV' && data.settings && typeof data.settings === 'object' ? data.settings : null;
   if (!values) { $('set-status').textContent = L.importBad; return; }
   // Numbers (type "number", e.g. pref_chat_reply_chars) go as text, as the TV stores them; anything else cannot be a
   // setting and counts as skipped instead of vanishing
@@ -1478,10 +1572,16 @@ $('set-import').addEventListener('change', async ev => {
   }
   for (const k of Object.keys(clean)) ownKeys.set(k, Date.now());
   try {
+    let taken = 0;                // first: an own skin has to be there before the setting that picks it
+    for (const piece of backupPieces(data)) {
+      const r = await postJson('/api/backup', piece);
+      if (!r.ok) throw new Error(r.error);
+      taken += r.taken;
+    }
     const res = await postJson('/api/settings', { values: clean, backup: true });
     // Keys the TV keeps to itself without a PIN (tv_only) count as skipped, each key once
     const skipped = new Set([...dropped, ...(res.rejected || []), ...(res.skipped || []), ...(res.tv_only || [])]);
-    $('set-status').textContent = L.imported(res.stored || 0, skipped.size);
+    $('set-status').textContent = L.imported(res.stored || 0, skipped.size, taken);
     loadSettings();
   } catch (e) { $('set-status').textContent = L.offline; }
 });
@@ -2054,7 +2154,7 @@ function renderQuick() {
       if (confirm(L.quickRemove(text))) { store('shrugtv.quick', quickList().filter(t => t !== text)); renderQuick(); }
     }, 650); });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(hold));
-    b.addEventListener('click', () => { if (!held && state.chat_allowed !== false) { cmd('chat_message', text); buzz(10); } });
+    b.addEventListener('click', () => { if (!held && state.chat_allowed !== false) { chatSend(text, null); buzz(10); } });
     return b;
   });
   const add = document.createElement('button');
@@ -2218,9 +2318,7 @@ function applySkin(s) {
   $('theme').hidden = skinOn;
   if (!valid) {
     for (const v of SKIN_VARS) root.style.removeProperty(v);
-    let t = 'dark';
-    try { if (localStorage.getItem('shrugtv.theme') === 'light') t = 'light'; } catch (e) { /* private mode */ }
-    applyTheme(t);
+    applyTheme(pickTheme());
     return;
   }
   const c = s.colors;

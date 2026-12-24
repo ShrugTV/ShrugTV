@@ -941,6 +941,44 @@ static int collect(const char *text, const char *user_id, unsigned providers, Ca
     return n;
 }
 
+int emotes_suggest(const char *q, int (*rank)(const char *, const char *), int worst, unsigned providers, Emote *out,
+                   int max)
+{
+    struct { const Emote *e; int rank; size_t len; } best[16];
+    int n = 0;
+    if (max > 16)
+        max = 16;
+    if (max <= 0)
+        return 0;
+    lock();
+    for (int t = 0; t < 2; t++)
+        for (int i = 0; tables[t] && i < tables[t]->n; i++) {
+            const Emote *e = &tables[t]->e[i];
+            int r = providers & EMOTES_MASK(e->provider) ? rank(e->name, q) : -1;
+            if (r < 0 || r > worst)
+                continue;
+            size_t len = strlen(e->name);
+            int at = n;
+            while (at > 0 && (r < best[at - 1].rank ||
+                              (r == best[at - 1].rank && (len < best[at - 1].len ||
+                               (len == best[at - 1].len && strcmp(e->name, best[at - 1].e->name) < 0)))))
+                at--;
+            if (at >= max)
+                continue;
+            if (n < max)
+                n++;
+            for (int k = n - 1; k > at; k--)
+                best[k] = best[k - 1];
+            best[at].e = e;
+            best[at].rank = r;
+            best[at].len = len;
+        }
+    for (int i = 0; i < n; i++)
+        out[i] = *best[i].e;
+    unlock();
+    return n;
+}
+
 static int blank_range(const char *s, int a, int b)
 {
     const char *p = s + a;
@@ -1040,6 +1078,8 @@ typedef struct {
     char login[32];
     char key[128];
     int history;
+    unsigned hist;      /* hist_gen of the enter */
+    int again;          /* the channel that is entered already: only its history (and badges that are missing) */
     unsigned reload;    /* emotes_reload: providers to load again; 0 = a normal enter */
     EmotesConfig cfg;
     int part;           /* 0 = start (disk), 1 = the chat history, 2 = the badges, 3 = one provider (own threads) */
@@ -1055,17 +1095,31 @@ static int current(const Job *j)
     return c;
 }
 
+static unsigned hist_gen;       /* counts emotes_enter, under the lock: only the last history asked for is handed on */
+
+static int history_wanted(const Job *j)
+{
+    lock();
+    int c = j->hist == hist_gen;
+    unlock();
+    return c;
+}
+
 enum { FETCH_TIMEOUT_MS = 5000, FETCH_RETRY_MS = 10000 };
+/* The most a service may answer: 50 lines of history are 20-40 KB, and the largest list seen, a
+ * full 7TV set of 1,000 emotes, was 2.4 MB. */
+enum { HISTORY_MAX_BYTES = 1 << 20, LIST_MAX_BYTES = 8 << 20 };
 
 /* GET url; 1 and the body when the answer is 200. copy = the list is on screen already (disk, cache): background
  * priority, no second try. Without a copy NETP_VISIBLE, and a request that got no answer at all (timeout, no
  * connection) goes once more in the background with more time. */
-static int fetch(const char *url, int copy, Buf *b)
+static int fetch(const char *url, int copy, long max_bytes, Buf *b)
 {
     NetOpts o;
     memset(&o, 0, sizeof o);
     o.prio = copy ? NETP_BACKGROUND : NETP_VISIBLE;
     o.timeout_ms = FETCH_TIMEOUT_MS;
+    o.max_bytes = max_bytes;
     for (int attempt = 0; attempt < 2; attempt++) {
         if (net_request_ex(url, &o, b) == 0 && b->status == 200 && b->data)
             return 1;
@@ -1111,6 +1165,10 @@ static void load_badges(Job *j)
     Sj *root = NULL;
     char path[96];
     lock();
+    if (j->again && badges[1].n) {      /* there already; missing when the first enter was signed out */
+        unlock();
+        return;
+    }
     int fresh = badges[0].n && wall_ms() - global_badges_at <= GLOBAL_BADGES_TTL_MS;
     CacheEntry *c = cache_get(j->key);
     int cached = c && c->have_badges;
@@ -1194,7 +1252,7 @@ static char *disk_read(const char *provider, const char *id)
 static void disk_write(const char *provider, const char *id, const Buf *b)
 {
     char path[640];
-    fs_write_atomic(disk_path(path, sizeof path, provider, id), b->data, b->len);
+    fs_write_cache(disk_path(path, sizeof path, provider, id), b->data, b->len);
 }
 
 static int start_thread(Job *j);
@@ -1252,7 +1310,7 @@ static void load_provider(Job *j)
             emote_list_free(&l);
         } else {
             snprintf(url, sizeof url, CHANNEL_URL[p], j->id);
-            if (fetch(url, j->copy, &b)) {
+            if (fetch(url, j->copy, LIST_MAX_BYTES, &b)) {
                 int n = PARSE[p](b.data, &l);
                 if (p == EMOTES_7TV)
                     seven_ids(b.data);
@@ -1273,7 +1331,7 @@ static void load_provider(Job *j)
     lock();
     int have = global_from_net[p], shown = global_lists[p].n > 0;
     unlock();
-    if (have || !fetch(GLOBAL_URL[p], shown, &b))
+    if (have || !fetch(GLOBAL_URL[p], shown, LIST_MAX_BYTES, &b))
         return;
     EmoteList l = { 0 };
     int n = PARSE[p](b.data, &l);
@@ -1297,8 +1355,8 @@ static void run(Job *j)
         snprintf(url, sizeof url,
                  "https://recent-messages.robotty.de/api/v2/recent-messages/%s?limit=50&hide_moderation_messages=true",
                  j->login);
-        if (current(j) && fetch(url, 0, &b)) {
-            if (current(j))
+        if (history_wanted(j) && fetch(url, 0, HISTORY_MAX_BYTES, &b)) {
+            if (history_wanted(j))
                 fprintf(stderr, "emotes: history of %s: %d lines\n", j->login, emotes_parse_history(b.data, j->login));
             buf_free(&b);
         }
@@ -1318,6 +1376,10 @@ static void run(Job *j)
     if (!j->reload) {
         if (j->history && j->login[0]) spawn_part(j, 1, 0, 0);
         spawn_part(j, 2, 0, 0);
+    }
+    if (j->again) {
+        free(j);
+        return;
     }
     /* from disk first, the channel's lists and the global ones the run has none of yet */
     int from_disk[EMOTES_PROVIDERS] = { 0 };
@@ -1409,10 +1471,25 @@ void emotes_enter(const char *user_id, const char *login, int history)
     Table *old[2] = { NULL, NULL };
     BadgeMap old_badges = { 0 };
     Job *j = *id ? calloc(1, sizeof *j) : NULL;
+    if (j) {
+        snprintf(j->id, sizeof j->id, "%s", id);
+        history_login(login, j->login, sizeof j->login);
+        j->history = history;
+    }
     lock();
+    hist_gen++;
     if (*id && !strcmp(cur_id, id)) {
+        /* The channel that ran last, opened again or restarted with another text size: its lists are there, but the chat
+         * starts empty. Until 3.8.0 nothing happened here, and it stayed empty. */
+        if (j) {
+            j->again = 1;
+            j->gen = gen;
+            j->hist = hist_gen;
+            snprintf(j->key, sizeof j->key, "%s", cur_key);
+        }
         unlock();
-        free(j);
+        if (j && start_thread(j))
+            free(j);
         return;
     }
     gen++;
@@ -1431,6 +1508,7 @@ void emotes_enter(const char *user_id, const char *login, int history)
         cur_key[0] = 0;
     if (j) {
         j->gen = gen;
+        j->hist = hist_gen;
         j->cfg = cfg;
         snprintf(j->key, sizeof j->key, "%s", cur_key);
     }
@@ -1439,12 +1517,7 @@ void emotes_enter(const char *user_id, const char *login, int history)
     table_free(old[0]);
     table_free(old[1]);
     badge_map_free(&old_badges);
-    if (!j)
-        return;
-    snprintf(j->id, sizeof j->id, "%s", id);
-    history_login(login, j->login, sizeof j->login);
-    j->history = history;
-    if (start_thread(j))
+    if (j && start_thread(j))
         free(j);
 }
 

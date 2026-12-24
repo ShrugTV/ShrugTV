@@ -4,6 +4,7 @@
  * IntListPref.get = String.toIntOrNull() else the default, .text = the stored text else the default as text.
  */
 #include "chatcfg.h"
+#include "anim.h"
 #include "chatcolor.h"
 #include "prefs.h"
 #include "prefs_ids.h"
@@ -291,7 +292,8 @@ void chatcfg_load(ChatCfg *c)
     c->emote_px = chat_emote_px(pref_str(PREF_pref_chat_emote_size), c->text_px, CHAT_DENSITY);
     int badge = (int)(c->text_px * 1.15f);
     c->badge_px = badge < 1 ? 1 : badge;
-    c->animated = pref_bool(PREF_pref_chat_usegifs);
+    c->still = anim_still();                                /* "Animations: Off" */
+    c->animated = pref_bool(PREF_pref_chat_usegifs) && !c->still;
     const char *delay = pref_str(PREF_prefs_chat_delay);
     int d;
     c->delay_ms = chat_toint(delay, &d) ? (d < 0 ? 0 : d) : 0;
@@ -305,6 +307,8 @@ void chatcfg_load(ChatCfg *c)
                    (pref_bool(PREF_pref_chat_emotes_ffz) ? EMOTES_MASK(EMOTES_FFZ) : 0);
     c->zero_width = pref_bool(PREF_pref_chat_zero_width);
     c->show_badges = pref_bool(PREF_pref_chat_show_badges);
+    c->first_message = pref_bool(PREF_pref_chat_first_message);
+    c->gifs = pref_bool(PREF_pref_chat_gifs);
     c->paints_7tv = pref_bool(PREF_pref_chat_7tv_paints);
     c->badges_7tv = pref_bool(PREF_pref_chat_7tv_badges);
     c->personal_7tv = pref_bool(PREF_pref_chat_7tv_personal);
@@ -315,7 +319,7 @@ void chatcfg_load(ChatCfg *c)
     c->compact = pref_bool(PREF_pref_chat_compact);
     c->timestamps = pref_bool(PREF_pref_show_timestamp);
     c->deleted_style = chat_deleted_style_of(pref_str(PREF_pref_chat_deleted_style));
-    c->animation = chat_animation_of(pref_str(PREF_pref_chat_animation));
+    c->animation = c->still ? CHAT_ANIM_OFF : chat_animation_of(pref_str(PREF_pref_chat_animation));
     c->text_shadow = chat_shadow_of(pref_str(PREF_pref_chat_text_shadow));
     c->name_colors = chat_name_mode(pref_str(PREF_pref_chat_name_colors));
     long long m = int_list(PREF_pref_chat_merge_repeats, 0);

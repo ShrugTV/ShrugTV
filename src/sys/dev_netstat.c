@@ -5,7 +5,7 @@
  *   net_probe_ms <first> <cap> the probe's first delay and cap (short in tests)
  *   netstat_is <online|offline|unknown> [gen <n>] [kind <name>]   the state, the ways back so far, the failure kind
  *   net_delay <ms>             while replaying, every answer but pictures waits ms (net_replay_delay)
- *   app_fg <0|1>               the app goes to the background / comes back (EV_FOREGROUND as app.c emits it)
+ *   app_fg <0|1>               the app goes to the background / comes back, by the SDL_APP_* events app.c gets for it
  * An outage itself is "net offline" (or "net dns", "net timeout"): a replay folder that does not exist.
  */
 #ifdef SHRUG_DESKTOP
@@ -14,10 +14,10 @@
 #include "net.h"
 
 #include "app.h"
-#include "events.h"
 #include "reg.h"
 #include "testdrive.h"
 
+#include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,7 +66,10 @@ int td_netstat_is(const char *td_args_)
 REGISTER_TD("app_fg", td_app_fg);
 int td_app_fg(const char *td_args_)
 {
-    app_emit(EV_FOREGROUND, atoi(td_args_) ? 1 : 0, NULL, NULL);
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = atoi(td_args_) ? SDL_APP_DIDENTERFOREGROUND : SDL_APP_WILLENTERBACKGROUND;
+    SDL_PushEvent(&e);
     return 0;
 }
 #endif

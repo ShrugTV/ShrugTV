@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 o M: altro sulla scheda selezionata: pagina del canale, cronologia, nasconderla</string>
     <string name="webos_tour_key_back_pc">Esc, Backspace o clic destro su uno spazio vuoto: un passo indietro</string>
     <string name="webos_tour_key_bar_pc">Giù o Invio: la barra dei comandi</string>
-    <string name="webos_tour_key_chat_pc">F5: attiva o disattiva la chat</string>
     <string name="webos_tour_colours_title_pc">Tasti rapidi</string>
     <string name="webos_tour_colours_intro_pc">Da F2 a F5 fanno ciò che fanno i tasti colorati del telecomando.</string>
-    <string name="webos_tour_key_space_pc">Pausa e ripresa</string>
     <string name="webos_tour_key_mini_back_pc">Esc in una diretta chiede se continuare a guardarla nell\'angolo; Invio dice di sì</string>
     <string name="webos_tour_key_mini_play_pc">Spazio, F3 o la scheda del canale: di nuovo a schermo intero</string>
     <string name="webos_tour_key_mini_close_pc">F2, o Esc nella Home: chiudi la finestra</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">Rosso, o Indietro nella Home: chiudi la finestra</string>
     <string name="webos_tour_phone_title">Il telefono come telecomando</string>
     <string name="webos_tour_phone_intro">Nessuna app: il telefono apre una pagina che il televisore offre nella stessa rete Wi-Fi.</string>
-    <string name="webos_tour_phone_step1">Impostazioni → Connessioni → %1$s: attiva «%2$s»</string>
+    <string name="webos_tour_phone_step1">Impostazioni → Telefono e Home Assistant → %1$s: attiva «%2$s»</string>
     <string name="webos_tour_phone_step1b">Poi «%1$s»</string>
     <string name="webos_tour_phone_step2">Inquadra il codice QR con la fotocamera del telefono</string>
     <string name="webos_tour_phone_step3">Ora il telefono mostra cosa è in onda, comanda il televisore e scrive ricerche e messaggi di chat</string>
     <string name="webos_tour_done_title">Tutto pronto</string>
     <string name="webos_tour_done_intro">Buona visione.</string>
     <string name="webos_tour_done_sign_in">Non hai ancora effettuato l\'accesso? «%1$s» in alto nella Home collega il tuo account Twitch.</string>
-    <string name="webos_tour_done_again">Rivedi questo tour: Impostazioni → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">Rivedi questo tour: Impostazioni → App → %1$s → %2$s</string>
     <string name="webos_tour_again_title">Tour</string>
     <string name="webos_tour_again_text">OK mostra di nuovo il breve tour: il telecomando, il player, il mini player, il telefono e, dove il telecomando li ha, i tasti colorati.</string>
     <string name="webos_whatsnew_title">Novità della versione %1$s</string>

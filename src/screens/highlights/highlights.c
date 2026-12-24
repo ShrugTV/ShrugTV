@@ -33,6 +33,7 @@
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "scale.h"
 #include "store.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -82,8 +83,6 @@ static struct {
 } hl;
 
 static int is_live(const Item *it) { return it && (it->kind == IT_STREAM || it->kind == IT_CHANNEL); }
-
-int hl_strip_open(void) { return hl.open; }
 
 /* ---- cache (one entry per channel and start, 2 min) ---- */
 
@@ -190,7 +189,7 @@ static void open_strip(void)
     hl.retry_pressed = 0;
     player_bar_show(0);
     load(0);
-    tween_to(&hl.fade, 1.0f, 300, EASE_FAST_OUT_SLOW_IN);
+    tween_to(&hl.fade, 1.0f, ANIM_LARGE, EASE_COME);
     app_dirty();
 }
 
@@ -199,7 +198,7 @@ static void close_strip(int to_bar)
     if (!hl.open) return;
     hl.open = 0;
     hl.seq++;
-    tween_to(&hl.fade, 0.0f, 220, EASE_FAST_OUT_SLOW_IN);
+    tween_to(&hl.fade, 0.0f, ANIM_NORMAL, EASE_GO);
     if (to_bar) player_bar_show(1);  /* backTarget(HIGHLIGHTS) = CONTROLS */
     app_dirty();
 }
@@ -335,7 +334,8 @@ static void clip_tile(int i, Rectf r, int focused)
 {
     const Item *it = &hl.clips[i];
     FocusLook f = focus_fx(fid(&hl, 2, i), FX_CARD, focused, 0);
-    float radius = rad(10);
+    focus_over_video(&f);
+    float radius = rad(RAD_M);
     gfx_push_scale(r.x + r.w / 2, r.y + r.h / 2, f.scale);
     focus_glow(r, radius, &f);
     ImgReq rq;
@@ -357,7 +357,7 @@ static void clip_tile(int i, Rectf r, int focused)
     gfx_pop_clip();
     gfx_rrect_corners(rectf(r.x, r.y + r.h - radius, r.w, radius), 0, 0, radius, radius, 0xB0000000u);
     card_rank(it->rank, r.x + dp(6), r.y + dp(6), 0, 0);
-    TextStyle vs = text_style(9, FW_BOLD), ls = text_style(9, FW_SEMIBOLD);
+    TextStyle vs = text_style(FS_LABEL, FW_BOLD), ls = text_style(FS_LABEL, FW_SEMIBOLD);
     char dur[24], views[48];
     hl_duration(it->duration_s, dur, sizeof dur);
     float ph = text_line_height(&ls) + dp(2), pw = text_measure(dur, &ls, NULL).w + dp(10);
@@ -366,11 +366,11 @@ static void clip_tile(int i, Rectf r, int focused)
     if (it->views > 0) {
         char c[24];
         fmt_compact(it->views, c, sizeof c);
-        snprintf(views, sizeof views, "\xE2\x96\xB6 %s", c);
+        snprintf(views, sizeof views, "\xE2\x96\xB6\xEF\xB8\x8E %s", c);      /* U+FE0E: not the emoji */
         text_draw(views, &vs, NULL, r.x + dp(7), y + (rowh - text_line_height(&vs)) / 2, 0xFFFFFFFFu);
     }
     float px = r.x + r.w - dp(7) - pw, py = y + (rowh - ph) / 2;
-    gfx_rrect(rectf(px, py, pw, ph), rad(4), 0x8C000000u);
+    gfx_rrect(rectf(px, py, pw, ph), rad(RAD_XS), 0x8C000000u);
     text_draw(dur, &ls, NULL, px + dp(5), py + dp(1), 0xFFFFFFFFu);
     focus_ring(r, radius, &f);
     gfx_pop_scale();
@@ -379,7 +379,7 @@ static void clip_tile(int i, Rectf r, int focused)
 /* the card's text block: title Bold 12 sp (line 15 sp, 2 lines, 6 dp above), meta 10 sp TextMuted (2 dp above) */
 static float card_text(int i, float x, float y, int draw)
 {
-    TextStyle ts = text_style(12, FW_BOLD), ms = text_style(10, FW_REGULAR);
+    TextStyle ts = text_style(FS_TEXT, FW_BOLD), ms = text_style(FS_SUB, FW_REGULAR);
     TextBox tb = { CARD_W - dp(2), 2, TXT_LEFT };
     float h = dp(6);
     const char *title = hl.clips[i].title;
@@ -422,7 +422,7 @@ static void hl_draw(void)
     sh.s[3] = (GradStop){ 1.0f, ARGB(0xF8, TV.c.background) };
     gfx_shade(rectf(0, 0, SCREEN_W, SCREEN_H), &sh);
     float slide = (1.0f - a) * SCREEN_H / 2;   /* slideInVertically { it / 2 } */
-    TextStyle tt = text_style(18, FW_BOLD), hs = text_style(12, FW_REGULAR);
+    TextStyle tt = text_style(18, FW_BOLD), hs = text_style(FS_TEXT, FW_REGULAR);
     float head_h = dp(12) + text_line_height(&tt) + text_line_height(&hs) + dp(12);
     float tile_h = CARD_W * 9.0f / 16.0f;
     float row_h = dp(72);

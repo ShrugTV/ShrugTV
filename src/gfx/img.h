@@ -20,11 +20,18 @@ typedef struct {
     ImgTick tick;
     unsigned group;               /* job group (Screen.gen): dropped from the queue when the screen leaves */
     int visible;                  /* 1 = on screen now (fetched before preloads) */
+    int no_redirect;              /* v1 append: a redirect is a failure, not another picture (a live
+                                   * preview Twitch does not have leads to its grey "404_preview") */
 } ImgReq;
 
 /* tex/prev belong to the image cache: use them only within the current frame (the cache may trim or replace them at
  * frame end); never destroy them. */
-typedef struct { ImgState state; SDL_Texture *tex; SDL_Texture *prev; float fade; int w, h; } ImgView;
+typedef struct {
+    ImgState state; SDL_Texture *tex; SDL_Texture *prev; float fade; int w, h;
+    /* v1 append: the part of tex / prev to draw, w = 0: all of it. While a picture loads, tex
+     * can be a loaded picture of the same channel in another size (state stays IMG_LOADING, src cuts its shape). */
+    SDL_Rect src, prev_src;
+} ImgView;
 
 ImgView  img_get(const char *url, const ImgReq *rq);          /* main thread; starts the load when needed */
 /* Draws the picture into dst (placeholder fill until ready, cross-fade), returns the state. alpha 0..1. */
@@ -33,9 +40,8 @@ void     img_preload(const char *url, const ImgReq *rq);
 void     img_forget_group(unsigned group);                    /* drop queued, not yet fetched requests */
 void     img_pump(void);                                      /* app.c: upload budget per frame */
 void     img_clear_cache(void);                               /* settings "Clear caches" */
-void     img_set_budget(size_t bytes);
+void     img_set_budget(size_t bytes);                        /* trims at once, never what the last frame drew */
 unsigned img_version(void);                                   /* bumps when any picture arrived */
-SDL_Texture *img_asset(const char *rel_path, int *w, int *h); /* local PNG under app_asset_dir(), cached */
 /* v1 append: pictures asked for in the last drawn frame that are not on screen yet (queued,
  * fetching or waiting for the upload); app.c's "page ready" log waits for 0. Main thread. */
 int      img_waiting(void);
@@ -47,5 +53,7 @@ void     img_lead(int on);
  * up like img_get without asking for it: 1 = decoded (*out = its colour, 0 when it has none), 0 = not there yet. */
 void     img_tone_hook(Argb (*fn)(const Uint32 *px, int w, int h, int pitch));
 int      img_tone(const char *url, const ImgReq *rq, Argb *out);
+/* v1 append: a stream's live preview (its picture changes every minute and exists in any size) */
+int      img_is_live_preview(const char *url);
 
 #endif

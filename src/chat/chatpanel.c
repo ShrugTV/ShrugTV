@@ -6,12 +6,20 @@
  *    (black at the chosen opacity), transparent (no background, the last 8 lines younger than 30 s, no status line,
  *    text shadow by default). Width 2 x widthDp (Auto = 16 x text sp), height 33..100 %, top/middle/bottom, left/right.
  *  - Inside: padding 8/24 px, room status line (slow · followers · subs · emotes · unique), the rows bottom-anchored
- *    (newest at the bottom, clipped at the top), no scrolling.
+ *    (newest at the bottom, clipped at the top).
+ *  - Holding: the wheel over the chat (Windows app) or the reading mode (bar "Read chat": Up/Down
+ *    go from line to line, OK answers one, Back ends) keeps the lines where they are. What the reader sees is an
+ *    anchor line and how many px of it lie below the list's edge; new lines join the list behind it and only count in
+ *    the pill at the foot ("Paused · 12 new"), a click on it or scrolling past the newest line goes on. While held up
+ *    to CHATLINES_HELD lines stay.
  *  - Lifecycle (PlayerChatController): live = IRC chat_join + emotes/badges/history, events through the chat delay
  *    into chatlines; a recording = vodchat.c paced by the player's position; a clip = the recording's chat from the
  *    clip's offset, or no panel when it has none. Settings are read at every open and again when a chat, filter
  *    or highlight preference changes while the panel is open (a size change restarts the chat, as Adjust does).
  *    A recording's position comes from chat_panel_vod_position, else from media_position_ms().
+ *  - In the background the live chat runs on for 120 s, like the phone companion and MQTT (lifecycle.c, mqtt.c), then
+ *    it ends with its emote sockets and the FrankerFaceZ timer; back in front it starts again, the history fills the
+ *    gap. A minimised window of the Windows app is no background (app.c).
  *  - Visibility is not saved (CAPTIONS, the bar's Chat button); the panel fades in/out with a 1/3-width slide
  *    (spring 400); the picture glides by the player's own spring (player_set_chat_area via chat_panel_rect).
  *  - Redraw: new lines at most every 250 ms; the line animation (fade / slide / slow) draws vsync frames only while it
@@ -23,22 +31,26 @@
 #define CHATPANEL_DECLS
 
 #include "chatcfg.h"
+#include "chatlines.h"
 #include "chatpanel.h"
 
 /* For chatadjust.c and chatsend.c */
 ChatAppearance *cp_appearance(void);
 void cp_appearance_changed(void);         /* live preview of a step (rect, text size) */
 void cp_adjust_closed(void);              /* Back from Adjust: restart when the emote/text sizes changed */
-void cp_add_system_line(int sys, const char *text);
+void cp_add_system_line(int sys, const char *text);    /* shown at once, without the chat delay */
 const Item *cp_item(void);
 int  cp_is_live(void);
 /* the Windows app's chat field (chatsend.c): none, live and signed in, greyed (signed out) */
 enum { CF_NONE, CF_ACTIVE, CF_SIGNED_OUT };
 int  cp_field_mode(void);
+/* the message an answer goes to; id "" = none */
+typedef struct { char id[40]; char name[64]; char text[160]; } ChatReply;
+const ChatLines *cp_lines(void);          /* NULL = no chat */
+unsigned cp_providers(void);              /* EMOTES_MASK bits the chat shows */
 
-/* Requested as chatpanel.h appends (docs/arch/cr_P28.md 1, 2); defined here meanwhile */
+/* Requested as chatpanel.h appends (docs/arch/archive/cr_P28.md 1, 2); defined here meanwhile */
 void chat_panel_text(const char *utf8);
-int  chat_panel_lines(ChatMsg *out, int max, unsigned *version);
 
 #endif
 
@@ -55,6 +67,8 @@ int  chat_panel_lines(ChatMsg *out, int max, unsigned *version);
 #include "emotes.h"
 #include "events.h"
 #include "gfx.h"
+#include "icons.h"
+#include "icons_ids.h"
 #include "img.h"
 #include "keys.h"
 #include "log.h"
@@ -63,10 +77,12 @@ int  chat_panel_lines(ChatMsg *out, int max, unsigned *version);
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "scale.h"
 #include "strings_ids.h"
 #include "text.h"
 #include "theme.h"
 #include "tr.h"
+#include "utf.h"
 
 #define CHATDELAY_DECLS_ONLY
 #include "chatdelay.c"
@@ -90,12 +106,15 @@ int  ca_key(const KeyEv *k);
 int  ca_tick(Uint32 now);
 void ca_draw(void);
 int  cs_is_open(void);
-void cs_open(const char *channel_name, const char *broadcaster_id, int live);
+void cs_open(const char *channel_name, const char *broadcaster_id, int live, const ChatReply *re);
 void cs_close(void);
 int  cs_key(const KeyEv *k);
 int  cs_tick(Uint32 now);
 void cs_draw(void);
 void cs_text(const char *utf8);
+void cs_own_line(const ChatMsg *m);
+int  cs_text_len(void);
+int  cs_slow_left(void);
 int  cf_focused(void);
 void cf_blur(void);
 int  cf_focus(int eat_ch);
@@ -106,6 +125,11 @@ int  cf_mouse(const SDL_Event *e);
 float cf_height(void);
 void cf_draw(Rectf area, int mode, const char *channel);
 int  cf_text_len(void);
+int  cf_tick(void);
+void cf_set_reply(const ChatReply *re);
+int  cf_covers(float x, float y);
+int  cs_suggestions(void);
+int  cs_reply(void);
 
 #define PAD_H 8.0f
 #define PAD_V 24.0f
@@ -113,7 +137,11 @@ int  cf_text_len(void);
 #define REDRAW_MS 250
 #define TRANSPARENT_MAX 8
 #define TRANSPARENT_AGE_MS 30000
+#define BACKGROUND_MS 120000
 #define IMG_GROUP_BASE 0xC2810000u
+#define HOLD_H 68.0f              /* the strip of the pill under the held lines */
+#define READ_HINT_H 36.0f         /* and the reading mode's line of keys under it */
+#define WHEEL_PX 120.0f           /* one notch */
 
 enum { K_NONE_ITEM, K_LIVE, K_VOD, K_CLIP };
 
@@ -128,9 +156,6 @@ static struct {
     Item it;
     int visible;
     int joined;             /* live chat running */
-    int anon;               /* signed out at the start: history only, then "Sign in to see the chat" */
-    int signin_shown;
-    AppTimer signin_timer;
     int vod_started;
     ChatCfg cfg;
     ChatFilter filter;
@@ -142,6 +167,7 @@ static struct {
     Held *held;
     int nheld, cap_held;
     ChatViewCtx vc;
+    char my_id[24];             /* the signed-in user, "" = signed out */
     unsigned gen;
     /* redraw */
     unsigned drawn_version;
@@ -163,9 +189,26 @@ static struct {
     int ntransp;
     /* drift */
     int drift_x, drift_y;
-    int listen_chat, listen_emotes, listen_account, listen_prefs;
+    int listen_chat, listen_emotes, listen_account, listen_prefs, listen_theme;
     unsigned mirror_version;
     int reloading;
+    /* in the background */
+    int listen_fg;
+    AppTimer bg_timer;          /* until the live chat ends */
+    int away;                   /* it ended: none is started before the app is back in front */
+    /* held */
+    int hold, read;             /* the lines stand still; the reading mode has the keys */
+    long long anchor;           /* the line at the list's lower edge ... */
+    float off;                  /* ... and how many px of it lie below that edge, 0 <= off < its height */
+    long long hold_from;        /* lines with this id or a later one are "new" */
+    long long sel;              /* the reading mode's line */
+    float list_h;               /* the list's height without the strip of the pill, from the last frame */
+    Rectf list_r, pill;         /* frame px of the last frame, w = 0: not drawn */
+    float mx, my;
+    int pill_hover, swallow_up;
+    long long hover_id;         /* the line under the pointer that a click answers, -1 = none */
+    struct { long long id; float y, h; } drawn[64];
+    int ndrawn;
 } P;
 
 /* ---- helpers ---- */
@@ -175,6 +218,17 @@ static long long now_ll(void) { return (long long)app_now(); }
 static int join_wanted(void) { return P.cfg.join_chat; }
 
 static int layout(void) { return P.look.layout; }
+
+/* The Windows app keeps an input field under the live chat beside the picture (cp_field_mode), shown or not */
+static int field_layout(void)
+{
+#ifdef SHRUG_DESKTOP
+    return keys_profile() == KP_KEYBOARD && P.open && P.kind == K_LIVE && join_wanted() &&
+           layout() == CHAT_LAYOUT_SIDE_BY_SIDE;
+#else
+    return 0;
+#endif
+}
 
 static float chat_text_px(void) { return chat_appearance_text_sp(&P.look) * CHAT_DENSITY; }
 
@@ -224,8 +278,17 @@ static void start_sizes(void)
 
 static void held_clear(void) { P.nheld = 0; }
 
+/* back to 200 lines; the caller sees to the picture */
+static void hold_drop(void)
+{
+    if (P.hold && P.lines_ok) chatlines_set_max(&P.lines, CHATLINES_MAX);
+    P.hold = 0;
+    P.sel = P.hover_id = -1;
+}
+
 static void lines_reset(void)
 {
+    hold_drop();
     if (P.lines_ok) chatlines_clear(&P.lines);
     held_clear();
     P.committed_max_id = -1;
@@ -239,9 +302,6 @@ static void lines_reset(void)
 static void stop_all(void)
 {
     sw_stop();
-    if (P.signin_timer) app_timer_cancel(P.signin_timer);
-    P.signin_timer = 0;
-    P.anon = 0;
     if (P.joined) chat_leave();
     P.joined = 0;
     if (P.vod_started) vodchat_stop();
@@ -265,28 +325,14 @@ static void add_line_now(const ChatMsg *m)
 /* PlayerChatController.start */
 static void pull_events(void);
 
-/* Signed out, LiveChatClient.connect posts only "Sign in to see the chat", after the history (loadRecentMessages runs
- * first and blocks). The C chat core reads IRC anonymously; the panel keeps Android's behaviour and shows the history
- * lines alone, then this line (reading the live chat signed out is a proposal in #439, not built). */
-static void show_sign_in(void)
+static void read_account(void)
 {
-    if (P.signin_timer) app_timer_cancel(P.signin_timer);
-    P.signin_timer = 0;
-    if (!P.anon || P.signin_shown) return;
-    P.signin_shown = 1;
-    ChatMsg m;
-    memset(&m, 0, sizeof m);
-    m.flags = CHAT_SYSTEM;
-    m.sys = CV_SYS_SIGN_IN;
-    add_line_now(&m);
-    app_dirty();
-}
-
-static void signin_cb(void *ud)
-{
-    (void)ud;
-    P.signin_timer = 0;
-    if (P.open) show_sign_in();   /* no history came (empty or failed): the line alone */
+    const Account *a = acc_get();
+    int in = a && a->signed_in;
+    snprintf(P.my_id, sizeof P.my_id, "%s", in ? a->user_id : "");
+    snprintf(P.vc.my_login, sizeof P.vc.my_login, "%s", in ? a->login : "");
+    snprintf(P.vc.my_display, sizeof P.vc.my_display, "%s", in ? a->display_name : "");
+    P.vc.profile_loaded = acc_profile_loaded();
 }
 
 static void start_chat(void)
@@ -295,27 +341,21 @@ static void start_chat(void)
     P.gen++;
     start_sizes();
     refresh_ctx();
-    const Account *a = acc_get();
-    snprintf(P.vc.my_login, sizeof P.vc.my_login, "%s", a && a->signed_in ? a->login : "");
-    snprintf(P.vc.my_display, sizeof P.vc.my_display, "%s", a && a->signed_in ? a->display_name : "");
-    P.vc.profile_loaded = acc_profile_loaded();
+    read_account();
     P.vc.surface = TV.c.surface & 0xFFFFFFu;
     P.vc.accent = TV.c.accent & 0xFFFFFFu;
     P.vc.name_mode = P.cfg.name_colors;
     if (P.kind == K_LIVE) {
-        if (!join_wanted() || !P.it.login[0]) return;
+        if (!join_wanted() || !P.it.login[0] || P.away) return;
         chatdelay_init(&P.delay, P.cfg.delay_auto, P.cfg.delay_ms);
         chat_join(P.it.login);
         emotes_enter(P.it.user_id, P.it.login, P.cfg.recent_messages);
         P.joined = 1;
-        P.anon = !(a && a->signed_in);
         /* live emote updates and 7TV cosmetics (P36) while the live chat is read */
-        if (!P.anon) sw_start(P.it.user_id, P.cfg.paints_7tv, P.cfg.badges_7tv, P.cfg.personal_7tv);
-        P.signin_shown = 0;
-        if (P.anon) {
-            if (P.cfg.recent_messages) P.signin_timer = app_timer(4000, signin_cb, NULL);
-            else show_sign_in();
-        }
+        sw_start(P.it.user_id, P.cfg.paints_7tv, P.cfg.badges_7tv, P.cfg.personal_7tv);
+        /* Reading needs no sign-in (the core and 7TV know no account), writing does: one line above the live ones says
+         * so, except where the input field does already */
+        if (!acc_signed_in() && !field_layout()) cp_add_system_line(CV_SYS_SIGN_IN, NULL);
         pull_events();      /* the core keeps an event queue from the first chat_events call on */
     } else if (P.kind == K_VOD) {
         if (!join_wanted() || !P.cfg.vod_chat) return;   /* an empty panel, like Android (chat-v5) */
@@ -372,6 +412,14 @@ static void release_held(long long now)
     P.nheld -= k;
 }
 
+/* A message the user wrote (from any device). The user id is known from the sign-in on, the login a moment later. */
+static int own_message(const ChatEvent *e)
+{
+    if (e->kind != CHAT_LINE_MSG || (e->msg.flags & (CHAT_NOTICE | CHAT_SYSTEM))) return 0;
+    return (P.my_id[0] && !strcmp(e->msg.user_id, P.my_id)) ||
+           (P.vc.my_login[0] && !strcmp(e->msg.user, P.vc.my_login));
+}
+
 static void pull_events(void)
 {
     static ChatEvent buf[32];
@@ -384,12 +432,14 @@ static void pull_events(void)
             int history = e->kind == CHAT_LINE_MSG && (e->msg.flags & CHAT_HISTORY);
             if (history) {
                 if (P.lines_ok) chatlines_apply(&P.lines, e, P.filter_loaded ? &P.filter : NULL, now);
-                if (P.anon && (e->msg.flags & CHAT_SYSTEM) && e->msg.sys == CHAT_SYS_HISTORY_END) show_sign_in();
                 continue;
             }
-            if (P.anon) continue;   /* signed out: no live lines (show_sign_in) */
             long long due = chatdelay_due(&P.delay, now, media_live_offset_ms());
-            if (due <= now && P.nheld == 0) {
+            /* the user's own line answers the send, so it shows at once: held back for the picture it came about 4 s
+             * later on the TV and looked lost */
+            int own = own_message(e);
+            if (own) cs_own_line(&e->msg);
+            if (own || (due <= now && P.nheld == 0)) {
                 if (P.lines_ok) chatlines_apply(&P.lines, e, P.filter_loaded ? &P.filter : NULL, now);
             } else {
                 push_held(e, due);
@@ -414,7 +464,7 @@ static void reload_prefs(void)
     P.anim_move_ms = move;
     if (!ca_is_open() && chat_appearance_sizes_differ(&P.look, &P.look_start)) start_chat();
     else refresh_ctx();
-    if (P.joined && P.kind == K_LIVE && !P.anon)     /* 7TV switches changed: P36 restarts its sockets */
+    if (P.joined && P.kind == K_LIVE)       /* 7TV switches changed: P36 restarts its sockets */
         sw_start(P.it.user_id, P.cfg.paints_7tv, P.cfg.badges_7tv, P.cfg.personal_7tv);
     P.reloading = 0;
 }
@@ -436,20 +486,47 @@ static void on_event(int ev, int a, void *data, void *ud)
         if (key && (strstr(key, "chat") || !strncmp(key, "pref_show_", 10) || !strncmp(key, "pref_filter_", 12) ||
                     !strcmp(key, "*")))
             reload_prefs();
+    } else if (ev == EV_THEME) {        /* "Animations: Off" stops the running chat too */
+        if (P.cfg.still != anim_still()) reload_prefs();
     } else if (ev == EV_ACCOUNT) {
-        P.vc.profile_loaded = acc_profile_loaded();
-        const Account *ac = acc_get();
-        snprintf(P.vc.my_login, sizeof P.vc.my_login, "%s", ac && ac->signed_in ? ac->login : "");
-        snprintf(P.vc.my_display, sizeof P.vc.my_display, "%s", ac && ac->signed_in ? ac->display_name : "");
+        read_account();
+    }
+}
+
+static void background_over(void *ud)
+{
+    (void)ud;
+    P.bg_timer = 0;
+    P.away = 1;
+    if (!P.joined) return;
+    LOGI("chat", "background for 120 s: the live chat ends");
+    stop_all();
+}
+
+static void on_foreground(int ev, int a, void *data, void *ud)
+{
+    (void)ev; (void)data; (void)ud;
+    if (P.bg_timer) app_timer_cancel(P.bg_timer);
+    P.bg_timer = 0;
+    if (!a) {
+        if (!P.away) P.bg_timer = app_timer(BACKGROUND_MS, background_over, NULL);
+    } else if (P.away) {
+        P.away = 0;
+        if (P.open && P.kind == K_LIVE) start_chat();
     }
 }
 
 static void ensure_listeners(void)
 {
+    if (!P.listen_fg) {
+        P.listen_fg = app_listen(EV_FOREGROUND, on_foreground, NULL);
+        if (!app_foreground()) on_foreground(EV_FOREGROUND, 0, NULL, NULL);
+    }
     if (!P.listen_chat) P.listen_chat = app_listen(EV_CHAT, on_event, NULL);
     if (!P.listen_emotes) P.listen_emotes = app_listen(EV_EMOTES, on_event, NULL);
     if (!P.listen_account) P.listen_account = app_listen(EV_ACCOUNT, on_event, NULL);
     if (!P.listen_prefs) P.listen_prefs = app_listen(EV_PREFS, on_event, NULL);
+    if (!P.listen_theme) P.listen_theme = app_listen(EV_THEME, on_event, NULL);
 }
 
 /* ---- chatpanel.h ---- */
@@ -480,7 +557,7 @@ static void learn_user_id(const Item *it)
     snprintf(P.it.user_id, sizeof P.it.user_id, "%s", it->user_id);
     if (!P.joined && !P.vod_started) return;
     emotes_enter(P.it.user_id, P.it.login, P.joined && P.cfg.recent_messages);
-    if (P.joined && !P.anon) sw_start(P.it.user_id, P.cfg.paints_7tv, P.cfg.badges_7tv, P.cfg.personal_7tv);
+    if (P.joined) sw_start(P.it.user_id, P.cfg.paints_7tv, P.cfg.badges_7tv, P.cfg.personal_7tv);
 }
 
 void chat_panel_open(const Item *it)
@@ -517,6 +594,7 @@ void chat_panel_close(void)
     if (ca_is_open()) ca_close();
     if (cs_is_open()) cs_close();
     cf_reset();
+    P.read = 0;
     stop_all();
     P.open = 0;
     P.kind = K_NONE_ITEM;
@@ -529,7 +607,11 @@ void chat_panel_set_visible(int on)
     on = on != 0;
     if (on == P.visible) return;
     P.visible = on;
-    if (!on) cf_blur();
+    if (!on) {
+        cf_blur();
+        P.read = 0;
+        hold_drop();
+    }
     spring_to(&P.shown, on ? 1.0f : 0.0f, 400);
     if (on) {
         /* rows laid out while hidden stay; the newest are shown without an add animation */
@@ -572,7 +654,9 @@ void chat_panel_open_send(void)
     if (!P.open) return;
     if (ca_is_open()) ca_close();
     cf_blur();
-    cs_open(P.it.name[0] ? P.it.name : P.it.login, P.it.user_id, P.kind == K_LIVE);
+    P.read = 0;
+    hold_drop();
+    cs_open(P.it.name[0] ? P.it.name : P.it.login, P.it.user_id, P.kind == K_LIVE, NULL);
     app_dirty();
 }
 
@@ -589,12 +673,243 @@ float chat_panel_delay_s(void)
     return (float)chatdelay_current_ms(&P.delay) / 1000.0f;
 }
 
+/* ---- holding and reading ---- */
+
+static int line_index(long long id)
+{
+    for (int i = P.lines.n - 1; i >= 0; i--)
+        if (P.lines.v[i].id == id) return i;
+    return -1;
+}
+
+static float row_h(int i) { return cv_row_height(cv_row(&P.lines.v[i], &P.vc)); }
+
+static float strip_h(void) { return !P.hold && !P.read ? 0 : HOLD_H + (P.read ? READ_HINT_H : 0); }
+
+static float held_h(void) { return P.list_h - strip_h(); }
+
+/* The anchor in its bounds again after a scroll, after the oldest lines went or a row changed its height:
+ * 1 = the newest line's end is reached. */
+static int hold_norm(void)
+{
+    int n = P.lines.n, i = line_index(P.anchor), end;
+    float h;
+    if (!n) return 1;
+    if (i < 0) { i = 0; P.off = 0; }              /* it was among the lines that went */
+    while (P.off < 0 && i + 1 < n) P.off += row_h(++i);
+    end = P.off <= 0 && i == n - 1;
+    if (P.off < 0) P.off = 0;
+    while (i > 0 && P.off >= (h = row_h(i))) { P.off -= h; i--; }
+    float sum = -P.off, want = held_h();
+    for (int k = i; k >= 0 && sum < want; k--) sum += row_h(k);
+    if (sum < want) {                             /* above the oldest line there is nothing */
+        P.off -= want - sum;
+        while (P.off < 0 && i + 1 < n) P.off += row_h(++i);
+        if (P.off < 0) P.off = 0;
+    }
+    P.anchor = P.lines.v[i].id;
+    return end;
+}
+
+static int hold_start(void)
+{
+    if (P.hold) return 1;
+    if (!P.lines_ok || !P.lines.n || !P.visible || P.list_h <= 0) return 0;
+    int i = P.lines.n - 1;
+    while (i > 0 && P.lines.v[i].id > P.committed_max_id) i--;
+    float before = strip_h();
+    P.hold = 1;
+    chatlines_set_max(&P.lines, CHATLINES_HELD);  /* no memory: it stays at 200 */
+    P.anchor = P.lines.v[i].id;
+    P.hold_from = P.anchor + 1;
+    P.off = strip_h() - before;                   /* the strip covers the newest lines, nothing jumps */
+    P.anim_first_id = -1;
+    hold_norm();
+    app_dirty();
+    return 1;
+}
+
+/* the chat runs on: the newest lines come in from below */
+static void hold_release(void)
+{
+    if (!P.hold) { P.read = 0; app_dirty(); return; }
+    int i = line_index(P.anchor);
+    float h = strip_h();
+    int far_ = i < P.lines.n - 1 || P.off > h;
+    P.read = 0;
+    hold_drop();
+    P.committed_max_id = P.lines.n ? P.lines.v[P.lines.n - 1].id : -1;
+    P.drawn_version = P.lines.version;
+    P.anim_first_id = -1;
+    tween_set(&P.slide, far_ ? P.list_h * 0.25f : -h);
+    tween_to(&P.slide, 0, ANIM_NORMAL, EASE_COME);
+    app_dirty();
+}
+
+/* d px towards the older lines (d < 0: the newer ones); past the newest one the chat runs on, except while reading */
+static void scroll_by(float d)
+{
+    int fresh = !P.hold;
+    if (fresh && (d <= 0 || !hold_start())) return;
+    int a = line_index(P.anchor);
+    float off = P.off, moved;
+    P.off += d;
+    int end = hold_norm(), b = line_index(P.anchor);
+    if (d < 0 && end && !P.read) { hold_release(); return; }
+    moved = P.off - off;
+    for (int i = b + 1; i <= a; i++) moved += row_h(i);
+    for (int i = a + 1; a >= 0 && i <= b; i++) moved -= row_h(i);
+    if (fresh && moved <= 0) { hold_release(); return; }      /* all lines fit: nothing to scroll */
+    tween_set(&P.slide, tween_value(&P.slide) - moved);
+    tween_to(&P.slide, 0, ANIM_FAST, EASE_COME);
+    app_dirty();
+}
+
+static int may_reply(const ChatLine *l)
+{
+    return P.kind == K_LIVE && P.my_id[0] && !l->deleted && !(l->msg.flags & (CHAT_NOTICE | CHAT_SYSTEM)) &&
+           l->msg.id[0] && l->msg.name[0];
+}
+
+static void reply_to(const ChatLine *l, ChatReply *re)
+{
+    snprintf(re->id, sizeof re->id, "%s", l->msg.id);
+    snprintf(re->name, sizeof re->name, "%s", l->msg.name);
+    snprintf(re->text, sizeof re->text, "%s", l->msg.text);
+    size_t n = strlen(re->text);
+    if (n == sizeof re->text - 1) {               /* cut: not within a character */
+        while (n > 0 && ((unsigned char)re->text[n - 1] & 0xC0) == 0x80) n--;
+        re->text[n ? n - 1 : 0] = 0;
+    }
+}
+
+void chat_panel_open_read(void)
+{
+    if (!P.open) return;
+    if (ca_is_open()) ca_close();
+    if (cs_is_open()) cs_close();
+    cf_blur();
+    hold_start();
+    P.read = 1;
+    P.sel = P.hold ? P.anchor : -1;
+    if (P.hold) { P.off = 0; hold_norm(); }
+    app_dirty();
+}
+
+static void read_move(int by)
+{
+    if (!P.hold && !hold_start()) return;
+    int i = line_index(P.sel), a = line_index(P.anchor), n = P.lines.n;
+    if (a < 0) { hold_norm(); a = line_index(P.anchor); }
+    int j = i < 0 ? a : i + by;
+    j = j < 0 ? 0 : j > n - 1 ? n - 1 : j;
+    P.sel = P.lines.v[j].id;
+    if (j >= a) {
+        float d = P.off;
+        for (int k = a + 1; k <= j; k++) d += row_h(k);
+        if (d > 0) scroll_by(-d);
+    } else {
+        float top = -P.off;
+        for (int k = a; k >= j; k--) top += row_h(k);
+        if (top > held_h()) scroll_by(top - held_h());
+    }
+    app_dirty();
+}
+
+static int read_key(const KeyEv *k)
+{
+    int move = k->act == KA_DOWN || k->act == KA_REPEAT;
+    switch (k->code) {
+    case K_BACK:
+        if (k->act != KA_DOWN) return 1;
+        hold_release();
+        return 0;                                 /* the player goes back to the control bar */
+    case K_UP: if (move) read_move(-1); return 1;
+    case K_DOWN: if (move) read_move(1); return 1;
+    case K_CH_UP: if (move) read_move(-8); return 1;
+    case K_CH_DOWN: if (move) read_move(8); return 1;
+    case K_OK: case K_ENTER: {
+        int i = k->act == KA_DOWN && P.hold ? line_index(P.sel) : -1;
+        if (i < 0 || !may_reply(&P.lines.v[i])) return 1;
+        ChatReply re;
+        reply_to(&P.lines.v[i], &re);
+        hold_release();
+        cs_open(P.it.name[0] ? P.it.name : P.it.login, P.it.user_id, 1, &re);
+        return 1;
+    }
+    default: return 1;
+    }
+}
+
 int chat_panel_key(const KeyEv *k)
 {
     if (ca_is_open()) return ca_key(k);
     if (cs_is_open()) return cs_key(k);
+    if (P.read) return read_key(k);
     return 0;
 }
+
+#ifdef SHRUG_DESKTOP
+static int in_rect(Rectf r, float x, float y) { return r.w > 0 && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
+
+/* the line under the pointer that a click answers: only with the input field beside it, -1 = none */
+static long long line_at(float x, float y)
+{
+    if (cp_field_mode() != CF_ACTIVE || P.read || !in_rect(P.list_r, x, y) || cf_covers(x, y)) return -1;
+    for (int i = 0; i < P.ndrawn; i++)
+        if (y >= P.drawn[i].y && y < P.drawn[i].y + P.drawn[i].h) {
+            int k = line_index(P.drawn[i].id);
+            return k >= 0 && may_reply(&P.lines.v[k]) ? P.drawn[i].id : -1;
+        }
+    return -1;
+}
+
+/* the Windows app's pointer over the chat; 1 = taken */
+static int hold_mouse(const SDL_Event *e)
+{
+    if (!P.open || !P.visible || unavailable() || ca_is_open() || cs_is_open()) return 0;
+    if (e->type == SDL_MOUSEMOTION) {
+        P.mx = (float)e->motion.x;
+        P.my = (float)e->motion.y;
+        int h = in_rect(P.pill, P.mx, P.my);
+        long long id = h ? -1 : line_at(P.mx, P.my);
+        if (h != P.pill_hover || id != P.hover_id) app_dirty();
+        P.pill_hover = h;
+        P.hover_id = id;
+        return 0;
+    }
+    if (e->type == SDL_MOUSEWHEEL) {
+        Rectf r;
+        panel_rect(&r);
+        if (!in_rect(r, P.mx, P.my) || (layout() == CHAT_LAYOUT_TRANSPARENT && !P.hold)) return 0;
+        int y = e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e->wheel.y : e->wheel.y;
+        if (!y) return 0;
+        if (y > 5) y = 5;
+        if (y < -5) y = -5;
+        scroll_by((float)y * WHEEL_PX);
+        return 1;
+    }
+    if (e->type == SDL_MOUSEBUTTONUP && e->button.button == SDL_BUTTON_LEFT && P.swallow_up) {
+        P.swallow_up = 0;
+        return 1;
+    }
+    if (e->type != SDL_MOUSEBUTTONDOWN || e->button.button != SDL_BUTTON_LEFT) return 0;
+    float x = (float)e->button.x, y = (float)e->button.y;
+    if (P.hold && !P.read && in_rect(P.pill, x, y) && !cf_covers(x, y)) {
+        hold_release();
+        P.pill_hover = 0;
+        P.swallow_up = 1;
+        return 1;
+    }
+    int i = line_index(line_at(x, y));
+    if (i < 0) return 0;
+    ChatReply re;
+    reply_to(&P.lines.v[i], &re);
+    cf_set_reply(&re);
+    P.swallow_up = 1;
+    return 1;
+}
+#endif
 
 void chat_panel_text(const char *utf8)
 {
@@ -606,34 +921,21 @@ void chat_panel_text(const char *utf8)
 
 int cp_field_mode(void)
 {
-#ifdef SHRUG_DESKTOP
-    if (keys_profile() != KP_KEYBOARD || !P.open || P.kind != K_LIVE || !P.visible || !join_wanted() ||
-        layout() != CHAT_LAYOUT_SIDE_BY_SIDE)
-        return CF_NONE;
+    if (!P.visible || !field_layout()) return CF_NONE;
     const Account *a = acc_get();
     return a && a->signed_in && a->user_id[0] ? CF_ACTIVE : CF_SIGNED_OUT;
-#else
-    return CF_NONE;
-#endif
 }
 
 int  chat_panel_field_key(const KeyEv *k) { return cf_key(k); }
 int  chat_panel_field_focus(int eat_ch) { return cf_focus(eat_ch); }
 int  chat_panel_field_focused(void) { return cf_focused(); }
 void chat_panel_field_blur(void) { cf_blur(); }
-int  chat_panel_mouse(const SDL_Event *e) { return cf_mouse(e); }
-
-int chat_panel_lines(ChatMsg *out, int max, unsigned *version)
+int  chat_panel_mouse(const SDL_Event *e)
 {
-    if (version) *version = P.lines_ok ? P.lines.version : 0;
-    if (!P.open || !P.lines_ok || !out) return 0;
-    int first = P.lines.n > max ? P.lines.n - max : 0, k = 0;
-    for (int i = first; i < P.lines.n; i++) {
-        out[k] = P.lines.v[i].msg;
-        if (P.lines.v[i].deleted) out[k].flags |= CHAT_DELETED;
-        k++;
-    }
-    return k;
+#ifdef SHRUG_DESKTOP
+    if (hold_mouse(e)) return 1;
+#endif
+    return cf_mouse(e);
 }
 
 /* ---- for chatadjust.c / chatsend.c ---- */
@@ -661,24 +963,14 @@ void cp_add_system_line(int sys, const char *text)
     m.flags = CHAT_SYSTEM;
     m.sys = sys;
     snprintf(m.text, sizeof m.text, "%s", text ? text : "");
-    if (P.joined) {
-        /* client lines go through the live delay like every live event (chat.md 1.4) */
-        ChatEvent e;
-        memset(&e, 0, sizeof e);
-        e.kind = CHAT_LINE_MSG;
-        e.gen = chat_gen();
-        e.wall_ms = wall_ms();
-        e.msg = m;
-        long long now = now_ll();
-        push_held(&e, chatdelay_due(&P.delay, now, media_live_offset_ms()));
-    } else {
-        add_line_now(&m);
-    }
+    add_line_now(&m);       /* the answer to something the user did: not held back for the picture */
     app_dirty();
 }
 
 const Item *cp_item(void) { return P.open ? &P.it : NULL; }
 int cp_is_live(void) { return P.open && P.kind == K_LIVE; }
+const ChatLines *cp_lines(void) { return P.open && P.lines_ok ? &P.lines : NULL; }
+unsigned cp_providers(void) { return P.cfg.providers; }
 
 /* ---- tick ---- */
 
@@ -726,7 +1018,7 @@ static int animating(Uint32 now)
 static void commit(Uint32 now)
 {
     long long newest = P.lines.n ? P.lines.v[P.lines.n - 1].id : -1;
-    if (P.cfg.animation != CHAT_ANIM_OFF && P.visible && P.committed_max_id >= 0 && newest > P.committed_max_id &&
+    if (!P.hold && P.cfg.animation != CHAT_ANIM_OFF && P.visible && P.committed_max_id >= 0 && newest > P.committed_max_id &&
         layout() != CHAT_LAYOUT_TRANSPARENT) {
         float h = 0;
         for (int i = P.lines.n - 1; i >= 0 && P.lines.v[i].id > P.committed_max_id; i--) {
@@ -766,7 +1058,7 @@ int chat_panel_tick(Uint32 now)
              * plays (VodChatController reads player.currentPosition itself) */
             long pos = P.vod_pos >= 0 ? P.vod_pos : media_position_ms();
             VodStep s = vodchat_tick(pos, due, 64);
-            if (s.reset && P.lines_ok) { chatlines_clear(&P.lines); P.committed_max_id = -1; redraw = 1; }
+            if (s.reset && P.lines_ok) { hold_drop(); chatlines_clear(&P.lines); P.committed_max_id = -1; redraw = 1; }
             for (int i = 0; i < s.ndue; i++) add_line_now(&due[i].m);
         }
         app_dirty_at(P.vod_tick_at + 1000);
@@ -813,6 +1105,7 @@ int chat_panel_tick(Uint32 now)
     }
     if (ca_is_open() && ca_tick(now)) redraw = 1;
     if (cs_is_open() && cs_tick(now)) redraw = 1;
+    if (cf_tick()) redraw = 1;
     if (cf_focused() && cp_field_mode() != CF_ACTIVE) cf_blur();   /* signed out, layout changed */
     return redraw;
 }
@@ -855,6 +1148,41 @@ static float row_anim_alpha(long long id, Uint32 now)
     return (float)t / (float)P.anim_add_ms;
 }
 
+/* the pill under the held lines: how many came since, and in the reading mode what the keys do */
+static void draw_strip(Rectf r)
+{
+    char buf[120], hint[200];
+    int fresh = 0;
+    for (int i = P.lines_ok && P.hold ? P.lines.n - 1 : -1; i >= 0; i--) {
+        if (P.lines.v[i].id < P.hold_from) break;
+        fresh++;
+    }
+    if (fresh) TRF(buf, sizeof buf, S_webos_chat_paused_new, TA_D(fresh));
+    else snprintf(buf, sizeof buf, "%s", tr(S_webos_chat_paused));
+    TextStyle ts = text_style(FS_TEXT, FW_SEMIBOLD), hs = text_style(FS_NOTE, FW_REGULAR);
+    float ic = P.read ? 0 : dp(14), gap = P.read ? 0 : dp(6), h = 48;
+    TextBox b = { r.w - dp(28) - ic - gap, 1, TXT_LEFT };
+    float tw = text_measure(buf, &ts, &b).w, w = tw + gap + ic + dp(28);
+    P.pill = rectf(roundf(r.x + (r.w - w) / 2), r.y + (HOLD_H - h) / 2, w, h);
+    gfx_rrect(P.pill, h / 2, 0xE6202028u);
+    if (P.pill_hover && !P.read) gfx_rrect(P.pill, h / 2, 0x26FFFFFFu);
+    gfx_rrect_stroke(P.pill, h / 2, 2, glass_tv(0.2f));
+    text_draw(buf, &ts, &b, P.pill.x + dp(14), P.pill.y + (h - text_line_height(&ts)) / 2, 0xFFFFFFFFu);
+    if (ic > 0) icon_draw(IC_chevron_down, P.pill.x + w - dp(14) - ic, P.pill.y + (h - ic) / 2, ic, 0xFFFFFFFFu);
+    if (!P.read) return;
+    int pc = keys_profile() == KP_KEYBOARD, i = P.hold ? line_index(P.sel) : -1;
+    size_t o = 0;
+    hint[0] = 0;
+    if (i >= 0 && may_reply(&P.lines.v[i])) {
+        TRF(hint, sizeof hint - 8, S_webos_chat_key_reply, TA_S(pc ? "Enter" : "OK"));
+        o = strlen(hint);
+        o += (size_t)snprintf(hint + o, sizeof hint - o, " \xC2\xB7 ");
+    }
+    TRF(hint + o, sizeof hint - o, S_webos_chat_key_live, TA_S(pc ? "Esc" : tr(S_webos_chat_key_back)));
+    TextBox hb = { r.w, 1, TXT_CENTER };
+    text_draw(hint, &hs, &hb, r.x, r.y + HOLD_H, glass_tv(0.75f));
+}
+
 void chat_panel_draw(void)
 {
     if (!P.open || unavailable()) {
@@ -876,6 +1204,7 @@ void chat_panel_draw(void)
         gfx_tag("chat_panel");
         int lay = layout();
         if (lay == CHAT_LAYOUT_SIDE_BY_SIDE) gfx_fill(pr, ARGB(0xFF, TV.c.chatSide));
+        else if (lay == CHAT_LAYOUT_TRANSPARENT && (P.hold || P.read)) gfx_fill(pr, 0xB3000000u);   /* all lines show then */
         else if (lay == CHAT_LAYOUT_OVERLAY) gfx_fill(pr, ARGB((int)lroundf((float)P.look.opacity_index * 25.5f), 0));
         float top = pr.y + PAD_V;
         char status[200];
@@ -884,24 +1213,43 @@ void chat_panel_draw(void)
         if (status[0]) {
             TextStyle ts = text_style(12, FW_REGULAR);
             TextBox b = { pr.w - 2 * PAD_H - 40, 0, TXT_LEFT };
-            TextMetrics tm = text_draw(status, &ts, &b, pr.x + PAD_H + 20, top, glass(0.7f));
+            TextMetrics tm = text_draw(status, &ts, &b, pr.x + PAD_H + 20, top, glass_tv(0.7f));
             top += tm.h + 12;
         }
         int fm = cp_field_mode();
         float foot = fm != CF_NONE ? cf_height() : PAD_BOTTOM;
         Rectf list = rectf(pr.x + PAD_H, top, pr.w - 2 * PAD_H, pr.y + pr.h - foot - top);
+        Rectf fr = rectf(list.x, list.y + list.h, list.w, foot);
+        P.list_h = list.h;
+        list.h -= strip_h();
+        P.list_r = list;
+        P.ndrawn = 0;
         if (P.lines_ok && P.lines.n && list.h > 0) {
             Uint32 now = app_now();
             gfx_push_clip(list);
-            float y = list.y + list.h + tween_value(&P.slide);
-            for (int i = P.lines.n - 1; i >= 0 && y > list.y; i--) {
+            float bottom = list.y + list.h, y = bottom + tween_value(&P.slide);
+            int from = P.lines.n - 1;
+            if (P.hold) {
+                hold_norm();
+                from = line_index(P.anchor);
+                y += P.off;
+                while (y < bottom && from + 1 < P.lines.n) y += row_h(++from);     /* gliding towards older lines */
+            }
+            for (int i = from; i >= 0 && y > list.y; i--) {
                 const ChatLine *l = &P.lines.v[i];
-                if (l->id > P.committed_max_id) continue;      /* not committed yet (redraw rate) */
-                if (lay == CHAT_LAYOUT_TRANSPARENT && (l->deleted || !transparent_has(l->id))) continue;
+                if (l->id > P.committed_max_id && !P.hold) continue;      /* not committed yet (redraw rate) */
+                if (lay == CHAT_LAYOUT_TRANSPARENT && !P.hold && (l->deleted || !transparent_has(l->id))) continue;
                 ChatRow *row = cv_row(l, &P.vc);
                 float h = cv_row_height(row);
                 y -= h;
-                cv_row_draw(row, &P.vc, list.x, y, row_anim_alpha(l->id, now));
+                if (y >= bottom) continue;
+                int look = P.read && l->id == P.sel ? CV_ROW_SELECTED : l->id == P.hover_id ? CV_ROW_HOVER : CV_ROW_PLAIN;
+                cv_row_draw(row, &P.vc, list.x, y, row_anim_alpha(l->id, now), look);
+                if (P.ndrawn < 64) {
+                    P.drawn[P.ndrawn].id = l->id;
+                    P.drawn[P.ndrawn].y = y;
+                    P.drawn[P.ndrawn++].h = h;
+                }
                 if (P.cfg.separators) {
                     gfx_fill(rectf(list.x, y + h, list.w, 1), 0x24FFFFFFu);
                     gfx_fill(rectf(list.x, y + h + 1, list.w, 1), 0x12FFFFFFu);
@@ -909,8 +1257,10 @@ void chat_panel_draw(void)
             }
             gfx_pop_clip();
         }
+        P.pill = rectf(0, 0, 0, 0);
+        if (P.hold || P.read) draw_strip(rectf(list.x, list.y + list.h, list.w, strip_h()));
         gfx_tag(NULL);
-        cf_draw(rectf(list.x, list.y + list.h, list.w, foot), fm, P.it.name[0] ? P.it.name : P.it.login);
+        cf_draw(fr, fm, P.it.name[0] ? P.it.name : P.it.login);
         gfx_pop_alpha();
     }
     if (ca_is_open()) ca_draw();
@@ -937,10 +1287,14 @@ static void flood_cb(void *ud)
     flood_left--;
 }
 
-/* "chat_panel adjust | send | field | type <text> | sys <text> | vod <ms> | flood <n> <ms> | report"
+/* "chat_panel adjust | send | read | field | type <text> | sys <text> | vod <ms> | flood <n> <ms> | away | report"
  * field: focuses the Windows app's chat field
+ * away: the 120 s in the background are over now (after "p31_fg 0")
  * report: metrics chat_lines, chat_visible, chat_rect_w, chat_rect_x, chat_delay_ms, chat_layout, chat_measure_drift,
- *         chat_field_mode (0 none, 1 live, 2 greyed), chat_field_focused, chat_field_len */
+ *         chat_field_mode (0 none, 1 live, 2 greyed), chat_field_focused, chat_field_len, chat_send_len (the pill's
+ *         text), chat_slow_left (seconds of slow mode the user still waits), chat_joined (the live chat runs), chat_hold,
+ *         chat_read, chat_new (lines since the hold), chat_anchor and chat_sel (index from the newest line, 0 = it),
+ *         chat_suggestions (how many show), chat_reply (1 = the field or pill answers a message), chat_off (px of the anchor below the edge) */
 REGISTER_TD("chat_panel", td_chat_panel);
 int td_chat_panel(const char *td_args_)
 {
@@ -949,10 +1303,17 @@ int td_chat_panel(const char *td_args_)
     if (n < 1) return 1;
     if (!strcmp(argv[0], "adjust")) { chat_panel_open_adjust(); return 0; }
     if (!strcmp(argv[0], "send")) { chat_panel_open_send(); return 0; }
+    if (!strcmp(argv[0], "read")) { chat_panel_open_read(); return 0; }
     if (!strcmp(argv[0], "field")) { cf_focus(0); return 0; }
     if (!strcmp(argv[0], "type") && n > 1) { chat_panel_text(argv[1]); return 0; }
     if (!strcmp(argv[0], "sys") && n > 1) { cp_add_system_line(CV_SYS_SEND_FAILED, argv[1]); return 0; }
     if (!strcmp(argv[0], "vod") && n > 1) { chat_panel_vod_position(atol(argv[1])); return 0; }
+    if (!strcmp(argv[0], "away")) {
+        if (!P.bg_timer) { td_fail("chat_panel away: the app is not in the background"); return 1; }
+        app_timer_cancel(P.bg_timer);
+        background_over(NULL);
+        return 0;
+    }
     if (!strcmp(argv[0], "flood") && n > 2) {
         flood_left = atoi(argv[1]);
         if (flood_timer) app_timer_cancel(flood_timer);
@@ -974,7 +1335,20 @@ int td_chat_panel(const char *td_args_)
         td_metric("chat_field_mode", cp_field_mode());
         td_metric("chat_field_focused", cf_focused());
         td_metric("chat_field_len", cf_text_len());
+        td_metric("chat_send_len", cs_text_len());
+        td_metric("chat_slow_left", cs_slow_left());
         td_metric("chat_measure_drift", cv_measure_drift());
+        td_metric("chat_joined", P.joined);
+        int fresh = 0, a = P.hold ? line_index(P.anchor) : -1, s = P.read ? line_index(P.sel) : -1;
+        for (int i = P.hold ? P.lines.n - 1 : -1; i >= 0 && P.lines.v[i].id >= P.hold_from; i--) fresh++;
+        td_metric("chat_hold", P.hold);
+        td_metric("chat_suggestions", cs_suggestions());
+        td_metric("chat_reply", cs_reply());
+        td_metric("chat_read", P.read);
+        td_metric("chat_new", fresh);
+        td_metric("chat_anchor", a < 0 ? -1 : P.lines.n - 1 - a);
+        td_metric("chat_sel", s < 0 ? -1 : P.lines.n - 1 - s);
+        td_metric("chat_off", P.off);
         return 0;
     }
     return 1;

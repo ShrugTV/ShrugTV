@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">Origem do destaque</string>
     <string name="design_from_stream">Do stream</string>
-    <string name="design_accent_source_summary">Do stream: o botão principal, a moldura de foco dos botões no início e no canal e a barra de progresso usam uma cor da imagem do stream.</string>
+    <string name="design_accent_source_summary">Do stream: a barra de progresso das gravações e ao retroceder usa uma cor da imagem do stream.</string>
     <string name="design_tint">Cinzas tingidos</string>
     <string name="design_tint_summary">O fundo, as superfícies e o texto secundário puxam um pouco para a cor de destaque.</string>
     <string name="design_placeholder_art">Marcadores coloridos</string>

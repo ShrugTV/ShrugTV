@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the PC keyboard and mouse, shown with the keyboard profile (the
+     Windows app) only. The English file explains them. -->
+<resources>
+    <string name="webos_number_hint_pc">Введите число или меняйте его клавишами «Влево» / «Вправо» с шагом %1$d. Enter сохраняет.</string>
+    <string name="webos_follow_title_pc">Отслеживать на Twitch</string>
+    <string name="webos_follow_hint_pc">Откройте страницу в браузере или отсканируйте код в приложении Twitch, чтобы начать или прекратить отслеживать. Затем закройте клавишей Esc.</string>
+    <string name="webos_tour_key_chat_keys_pc">F5 или C: чат вкл./выкл.</string>
+    <string name="webos_tour_key_volume_keys_pc">+ и −, Ctrl+стрелки или колесо мыши: громкость; 0 или M: без звука</string>
+    <string name="webos_tour_key_pause_pc">Пробел или K: пауза и продолжение</string>
+    <string name="webos_tour_key_full_pc">F или F11: полный экран вкл./выкл.</string>
+</resources>

@@ -6,12 +6,19 @@
 #define SHRUG_STATS_DRAW_H
 
 #include "gfx.h"
+#include "scale.h"
 #include "stats_calc.h"
 #include "text.h"
 #include "theme.h"
 
 /* STYLE_HEIGHT of StatsStyles.kt: 392 dp, the page area below the period buttons on a 1080p TV */
 #define STATS_STYLE_H dp(392)
+/* The big figures of the page are pictures, no text steps (scale.h): one size per figure. */
+#define FIG_TOTAL 34              /* the hours: the overview, the week grid */
+#define FIG_HOURS 38              /* the magazine: the hours */
+#define FIG_HOUR 40               /* the magazine: the hour of the day */
+#define FIG_CLIPS 46              /* the magazine: the number of clips */
+#define FIG_NAME 28               /* the magazine: the category */
 #define CLIP_BLUE 0xFF4CC9F0u
 
 /* What a look draws: the figures, the settings read when the page opened, and a content generation that changes with

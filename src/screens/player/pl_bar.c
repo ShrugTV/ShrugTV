@@ -3,6 +3,9 @@
  * gradient, the clock, the info corner, the round buttons (compact / with names / "On focus"), the overflow into
  * "More" and its panel.
  *
+ * The bar opens on the button used last, live and recording apart (open_index); a long OK or a right
+ * click on the chat button opens "Adjust chat" on its Width.
+ *
  * Layout: one edge BAR_MARGIN (96 px, title-safe) left and right for the info corner, the clock,
  * the extension's timeline row, the buttons and the volume control. Clock and info stand without plates on a soft
  * dark shade at the top (baked like the bottom gradient), their texts with a dark copy 1 dp below (the same cached
@@ -55,7 +58,7 @@
 
 enum {
     A_EXT, A_LIVE, A_QUALITY, A_CHAT, A_CHAT_LAYOUT, A_CHANNEL, A_FOLLOW, A_SEARCH, A_SEND, A_ADJUST, A_EMOTES,
-    A_STATS, A_PHONE, A_MORE, A_VOLUME, A_PAUSE
+    A_STATS, A_PHONE, A_MORE, A_VOLUME, A_PAUSE, A_READ
 };
 
 typedef struct {
@@ -81,7 +84,6 @@ static int focus_mode(void) { return !strcmp(pref_str(PREF_pref_player_bar_label
 
 /* "On focus" */
 #define FOCUS_SLOTS 6             /* places in the row, "More" included */
-#define FOCUS_GROW_MS 120
 #define FOCUS_TEXT_MAX dp(150)    /* a longer name ends in an ellipsis */
 static Tween grow;                /* 0 -> 1: the pill of grow_idx grows, the one of grow_prev shrinks */
 static int grow_idx = -1, grow_prev = -1;
@@ -233,6 +235,7 @@ static void build(void)
     add(A_EMOTES, 18, IC_ic_emotes_reload, tr(S_player_more_reload_emotes), 0);
     add(A_STATS, 20, IC_ic_stats_24px, tr(S_player_more_stats), 0);
     if (pref_bool(PREF_pref_companion_enabled)) add(A_PHONE, 21, IC_ic_remote, tr(S_player_more_phone), 0);
+    add(A_READ, 22, IC_read_chat, tr(S_webos_chat_read), 0);     /* last: first to go under "More" */
     merge_ext();
     /* overflow into "More" (3.6) */
     Rectf va = pl_video_area();
@@ -252,6 +255,58 @@ static void build(void)
         n_visible = k > 0 ? k : 1;
         has_more = 1;
     }
+}
+
+/* Which button has the highlight, by what it does: the row changes while it is open and between
+ * two openings (Pause comes once a recording is found, "Back to live" after a while), so a place in it is no memory. */
+typedef struct { int act; void (*run)(void); } BtnKey;
+static BtnKey last_used[2] = { { -1, NULL }, { -1, NULL } };   /* this session: [0] recording or clip, [1] live */
+static BtnKey at_key = { -1, NULL };                           /* the button at pl.bar_idx when last looked */
+static int at_idx = -1;
+
+static const Btn *row_btn(int i, Btn *more);
+static int row_count(void);
+
+static int row_find(BtnKey k)
+{
+    Btn more;
+    int n = row_count();
+    for (int i = 0; i < n && k.act >= 0; i++) {
+        const Btn *b = row_btn(i, &more);
+        if (b->act == k.act && b->run == k.run) return i;
+    }
+    return -1;
+}
+
+static void focus_note(void)
+{
+    Btn more;
+    at_idx = pl.bar_idx;
+    at_key = (BtnKey){ -1, NULL };
+    if (at_idx < 0 || at_idx >= row_count()) return;
+    const Btn *b = row_btn(at_idx, &more);
+    at_key = (BtnKey){ b->act, b->run };
+}
+
+/* after build(): a button that came or went before the highlighted one does not move the highlight to another */
+static void focus_keep(void)
+{
+    if (pl.ov == OV_CONTROLS && pl.bar_idx == at_idx) {
+        int i = row_find(at_key);
+        if (i >= 0) pl.bar_idx = i;
+    }
+    focus_note();
+}
+
+/* where the bar opens: on the button used last. Before the first use on Play while paused, else on the first one that
+ * is always there: Pause and "Back to live" come and go, and OK, OK did now this, now that. */
+static int open_index(void)
+{
+    int live = pl_is_live(), i = row_find(last_used[live]);
+    if (live && media_state() == MEDIA_PAUSED) { int p = row_find((BtnKey){ A_PAUSE, NULL }); if (p >= 0) return p; }
+    if (i >= 0) return i;
+    for (i = 0; live && i < n_visible; i++) if (btns[i].act != A_PAUSE && btns[i].act != A_LIVE) return i;
+    return 0;
 }
 
 /* the bar's Pause button: 0 = none, 1 = Pause, 2 = Play (dev_player.c player_bar_pause) */
@@ -302,9 +357,18 @@ static void bar_dwell(void)
     channel_prefetch(b && b->act == A_CHANNEL && !b->disabled ? &pl.cur : NULL);
 }
 
-static void run(const Btn *b)
+static void more_toggle(int open)
+{
+    pl.more_open = open;
+    pl.more_idx = 0;
+    memset(&pl.moremenu.scroll, 0, sizeof pl.moremenu.scroll);   /* comes in anew, at its first entry */
+}
+
+/* from_row: a button of the row (not one of "More", which opens on "More" then) */
+static void run(const Btn *b, int from_row)
 {
     if (b->disabled) return;
+    if (b->act != A_LIVE) last_used[pl_is_live()] = from_row ? (BtnKey){ b->act, b->run } : (BtnKey){ A_MORE, NULL };
     Item it = pl.cur;
     NavArg a;
     memset(&a, 0, sizeof a);
@@ -325,17 +389,19 @@ static void run(const Btn *b)
     case A_ADJUST:
         if (!pl_chat_interim()) { chat_panel_open_adjust(); pl_show_overlay(OV_CHAT); }
         break;
+    case A_READ:                              /* */
+        if (pl_chat_interim()) break;
+        if (!pl.chat_on) pl_toggle_chat();
+        chat_panel_open_read();
+        pl_show_overlay(OV_CHAT);
+        break;
     case A_EMOTES:
         if (pl_chat_interim()) emotes_reload(EMOTES_ALL);
         else chat_panel_reload_emotes();
         break;
     case A_STATS: pl_set_overlay(OV_STATS); break;
     case A_PHONE: pl_dismiss_overlay(); nav_go(NAV_PAIR, NULL); break;
-    case A_MORE:
-        pl.more_open = 1;
-        pl.more_idx = 0;
-        pl.moremenu_h = 0;
-        break;
+    case A_MORE: more_toggle(1); break;
     case A_VOLUME: vol_toggle_mute(); pl_volume_sign(); break;
     default: break;
     }
@@ -364,14 +430,13 @@ void pl_bar_volume_focus(void)
 void pl_bar_open(int from_picture, int with_more)
 {
     build();
-    if (from_picture) { pl.bar_idx = 0; pl.more_open = 0; }
+    if (from_picture) { pl.bar_idx = open_index(); pl.more_open = 0; }
     if (with_more) {
         int was = pl.ov == OV_CONTROLS && pl.more_open;
         pl.bar_idx = more_index();
-        pl.more_open = has_more && !was;
-        pl.more_idx = 0;
-        pl.moremenu_h = 0;
+        more_toggle(has_more && !was);
     }
+    focus_note();
     pl_show_overlay(OV_CONTROLS);
 }
 
@@ -394,7 +459,7 @@ static int more_key(const KeyEv *k)
         if (k->act == KA_UP && pl.ok_seen) {
             pl.ok_seen = 0;
             pl.more_open = 0;
-            if (pl.more_idx >= 0 && pl.more_idx < hidden) run(&btns[n_visible + pl.more_idx]);
+            if (pl.more_idx >= 0 && pl.more_idx < hidden) run(&btns[n_visible + pl.more_idx], 0);
         }
         return 1;
     }
@@ -404,9 +469,32 @@ static int more_key(const KeyEv *k)
     return k->code == K_UP || k->code == K_DOWN || k->code == K_LEFT || k->code == K_RIGHT;
 }
 
+/* A long OK or a right click on the chat button: "Adjust chat" at once, its highlight on Width */
+static int chat_adjust_direct(void)
+{
+    Btn more;
+    const Btn *b = row_btn(pl.bar_idx, &more);
+    if (b->act != A_CHAT || pl_chat_interim()) return 0;
+    pl.ok_seen = 0;
+    last_used[pl_is_live()] = (BtnKey){ A_CHAT, NULL };
+    chat_panel_open_adjust();
+    ca_focus_width();
+    pl_show_overlay(OV_CHAT);
+    return 1;
+}
+
+static int bar_key(const KeyEv *k);
 int pl_bar_key(const KeyEv *k)
 {
     build();
+    focus_keep();
+    int r = bar_key(k);
+    if (pl.ov == OV_CONTROLS) focus_note();
+    return r;
+}
+
+static int bar_key(const KeyEv *k)
+{
     int n = row_count();
     if (pl.bar_idx >= n) pl.bar_idx = n - 1;
     if (pl.more_open) return more_key(k);
@@ -439,19 +527,21 @@ int pl_bar_key(const KeyEv *k)
             if (pl.ok_seen) {
                 Btn more;
                 pl.ok_seen = 0;
-                run(row_btn(pl.bar_idx, &more));
+                run(row_btn(pl.bar_idx, &more), 1);
             }
             return 1;
         }
+        if (k->act == KA_LONG && pl.ok_seen) chat_adjust_direct();
         return 1;
     case K_MENU:
+        if (keys_from_pointer(NULL, NULL)) {
+            int chat = pl.bar_idx < n_visible && btns[pl.bar_idx].act == A_CHAT && !pl_chat_interim();
+            if (chat) { if (k->act == KA_CLICK) chat_adjust_direct(); return 1; }
+        }
         if (k->act == KA_DOWN) {
             if (has_more) {
-                int open = !pl.more_open;
                 pl.bar_idx = more_index();
-                pl.more_open = open;
-                pl.more_idx = 0;
-                pl.moremenu_h = 0;
+                more_toggle(!pl.more_open);
             } else {
                 pl.bar_idx = more_index();
             }
@@ -482,15 +572,7 @@ static void clock_text(char *t, size_t n, char *d, size_t dn)
 {
     struct tm tm;
     local_time(wall_ms(), &tm);
-    const char *f = pref_str(PREF_pref_clock_time_format);
-    if (!strcmp(f, "h:mm a")) {
-        int h = tm.tm_hour % 12;
-        snprintf(t, n, "%d:%02d %s", h ? h : 12, tm.tm_min, tm.tm_hour < 12 ? "AM" : "PM");
-    } else if (!strcmp(f, "HH:mm")) {
-        snprintf(t, n, "%02d:%02d", tm.tm_hour, tm.tm_min);
-    } else {
-        snprintf(t, n, "%d:%02d", tm.tm_hour, tm.tm_min);
-    }
+    fmt_time_of_day(tm.tm_hour, tm.tm_min, pref_str(PREF_pref_clock_time_format), t, n);
     d[0] = 0;
     if (pref_bool(PREF_pref_clock_show_date_v2)) {
         const char *df = pref_str(PREF_pref_clock_date_format);
@@ -518,7 +600,7 @@ static TextMetrics stext_m(const char *t, const TextStyle *st, const TextBox *b,
 
 static void clock_draw(Rectf va, float a, float slide)
 {
-    if (!pref_bool(PREF_pref_clock_showclock) || !pref_bool(PREF_pref_clock_showlocal)) return;
+    if (!strcmp(pref_str(PREF_pref_clock_time_format), "off")) return;
     char t[32], d[32];
     clock_text(t, sizeof t, d, sizeof d);
     TextStyle ts = text_style(22, FW_SEMIBOLD), ds = text_style(12, FW_REGULAR);
@@ -641,7 +723,8 @@ void pl_info_corner_draw(Rectf va, float a, float slide)
     float colmax = dp(640), room = va.w - 2 * BAR_MARGIN - avw;
     if (room < colmax) colmax = room;
     float lh1 = text_line_height(&ns), lh3 = text_line_height(&ts);
-    float pill_w = text_measure("LIVE", &ps, NULL).w + dp(12), pill_h = text_line_height(&ps) + dp(2);
+    const char *live_t = tr(S_home_live_badge);                 /* the word of the cards */
+    float pill_w = text_measure(live_t, &ps, NULL).w + dp(12), pill_h = text_line_height(&ps) + dp(2);
     float w1 = text_measure(name, &ns, NULL).w + (pl.followed == 1 ? dp(8) + dp(16) : 0) + (fav ? dp(8) + dp(16) : 0);
     float w2 = (live ? pill_w + (l2[0] ? dp(8) : 0) : 0) + (l2[0] ? text_measure(l2, &ts, NULL).w : 0);
     float l3max = colmax - (box ? dp(18) + dp(8) : 0);
@@ -677,7 +760,7 @@ void pl_info_corner_draw(Rectf va, float a, float slide)
     float y2 = cy + lh1 + dp(3), tx = cx;
     if (live) {
         gfx_rrect(rectf(cx, y2 + (l2h - pill_h) / 2, pill_w, pill_h), rad(4), far ? 0xFF5C5C66 : TV.c.live);
-        text_draw("LIVE", &ps, NULL, cx + dp(6), y2 + (l2h - pill_h) / 2 + dp(1), 0xFFFFFFFF);
+        text_draw(live_t, &ps, NULL, cx + dp(6), y2 + (l2h - pill_h) / 2 + dp(1), far ? 0xFFFFFFFF : TV.on_live);
         tx += pill_w + dp(8);
     }
     if (l2[0]) {
@@ -705,24 +788,20 @@ static float more_x = -1;                 /* the More button's left edge as last
 static void more_draw(Rectf va, float row_top)
 {
     Menu *m = &pl.moremenu;
+    PickState scroll = m->scroll;         /* the entries are built anew every frame, the scroll position stays */
     menu_init(m, tr(S_player_more), -1);
+    m->scroll = scroll;
     m->glass = 1;
     for (int i = n_visible; i < n_btns; i++) {
         int k = menu_add(m, btns[i].label, btns[i].icon);
         if (k >= 0) m->disabled[k] = (unsigned char)btns[i].disabled;
     }
     m->focus = pl.more_idx;
-    m->nav.idx = pl.more_idx;
-    float w = dp(280), right = va.x + va.w - BAR_MARGIN, bottom = row_top - dp(12), top = dp(116);
+    float w = menu_width(m), right = va.x + va.w - BAR_MARGIN, bottom = row_top - dp(12), max_h = bottom - dp(116);
     float x = more_x >= 0 ? more_x : right - w;
     if (x > right - w) x = right - w;
     if (x < va.x + BAR_MARGIN) x = va.x + BAR_MARGIN;
-    if (pl.moremenu_h <= 0) {
-        gfx_push_clip(rectf(0, 0, 0, 0));
-        pl.moremenu_h = menu_draw(m, 0, 0, bottom - top);
-        gfx_pop_clip();
-    }
-    menu_draw(m, x, bottom - pl.moremenu_h, bottom - top);
+    menu_draw(m, x, bottom - menu_height(m, max_h), max_h);
 }
 
 /* After a zap: the info corner alone over a short dark fade at the top. Gone as soon as an
@@ -793,12 +872,12 @@ static void vol_draw(float row_top, float d, int f, const TextStyle *labb, float
     float cy = row_top + d / 2, th = hot ? dp(6) : dp(4), rx = x + d + dp(14);
     vol_rail = rectf(rx, cy - th / 2, VOL_RAIL_W, th);
     vol_drawn = a > 0.5f;
-    gfx_rrect(vol_rail, th / 2, glass(0.25f));
+    gfx_rrect(vol_rail, th / 2, 0x40FFFFFFu);                /* as the sign's (pl_volume.c), white in every skin */
     float fw = VOL_RAIL_W * (float)lvl / 100.0f;
-    Argb fill = silent ? glass(0.45f) : hot ? TV.c.focus : 0xFFFFFFFF;
+    Argb fill = silent ? 0x73FFFFFFu : hot ? TV.c.focus : 0xFFFFFFFF;
     if (fw > 0) gfx_rrect(rectf(rx, vol_rail.y, fw, th), th / 2, fill);
     float kr = hot ? dp(8) : dp(6);
-    gfx_circle(rx + fw, cy, kr, silent ? glass(0.6f) : 0xFFFFFFFF);
+    gfx_circle(rx + fw, cy, kr, silent ? 0x99FFFFFFu : 0xFFFFFFFF);
     if (hot && !silent) gfx_circle_stroke(rx + fw, cy, kr, dp(2), TV.c.focus);
     char v[8];
     snprintf(v, sizeof v, "%d", lvl);
@@ -822,7 +901,7 @@ static float grow_follow(int want, float a)
             tween_set(&grow, 1.0f);
         } else {
             tween_set(&grow, 0.0f);
-            tween_to(&grow, 1.0f, FOCUS_GROW_MS, EASE_FAST_OUT_SLOW_IN);
+            tween_to(&grow, 1.0f, ANIM_FAST, EASE_COME);
         }
     }
     return tween_value(&grow);
@@ -836,11 +915,11 @@ static void pill_draw(FocusId id, const Btn *b, float x, float y, float d, float
     float r = d / 2, ip = d / 2;
     gfx_tag("bar_pill");
     if (b->disabled) gfx_push_alpha(0.35f);
-    /* the app's focus look (#647): white, a little larger, a soft shadow, no ring; at rest dark glass */
+    /* the app's focus look (#647): the skin's ink (white, green in Retro) like every other button, a little larger, a soft shadow, no ring; at rest dark glass */
     if (lit) {
         gfx_push_scale(x + w / 2, y + r, 1.08f);
         gfx_glow(rectf(x, y + dp(2), w, d), r, dp(8), 0x8C000000);
-        gfx_rrect(rectf(x, y, w, d), r, 0xFFFFFFFF);
+        gfx_rrect(rectf(x, y, w, d), r, ARGB(0xFF, TV.c.ink));
     } else {
         gfx_rrect(rectf(x, y, w, d), r, 0x73000000);
         gfx_rrect_stroke(rectf(x, y, w, d), r, dp(1.5f), 0x2EFFFFFF);
@@ -885,7 +964,7 @@ static void chip_draw(FocusId id, const Btn *b, float x, float y, float d, float
     if (lit) {
         gfx_push_scale(x + w / 2, y + r, 1.08f);
         gfx_glow(rectf(x, y + dp(2), w, d), r, dp(8), 0x8C000000);
-        gfx_rrect(rectf(x, y, w, d), r, 0xFFFFFFFF);
+        gfx_rrect(rectf(x, y, w, d), r, ARGB(0xFF, TV.c.ink));
     } else {
         gfx_rrect(rectf(x, y, w, d), r, 0x73000000);
         gfx_rrect_stroke(rectf(x, y, w, d), r, dp(1.5f), 0x2EFFFFFF);
@@ -934,6 +1013,7 @@ void pl_bar_draw(void)
     vol_drawn = 0;
     if (a <= 0.001f) return;
     build();
+    focus_keep();
     Rectf va = pl_video_area();
     float slide_top = -(1.0f - a) * dp(24), slide_bot = (1.0f - a) * dp(24);
     /* gradient over the whole video area (3.1) */
@@ -950,7 +1030,7 @@ void pl_bar_draw(void)
     gfx_push_alpha(a);
     gfx_shade(va, &sh);
     /* a soft shade at the top for clock and info, which have no plates (#647); baked and cached like the gradient */
-    if (pref_bool(PREF_pref_player_info_corner) || pref_bool(PREF_pref_clock_showclock)) {
+    if (pref_bool(PREF_pref_player_info_corner) || strcmp(pref_str(PREF_pref_clock_time_format), "off")) {
         Shade top;
         memset(&top, 0, sizeof top);
         top.from = 0;
@@ -964,6 +1044,7 @@ void pl_bar_draw(void)
     gfx_pop_alpha();
     pl_info_corner_draw(va, a, slide_top);
     clock_draw(va, a, slide_top);
+    pl_captions_draw();
     /* the bar column at the bottom */
     int all = labels_all();
     float d = circle_d(), g = gap_w();

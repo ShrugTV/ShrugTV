@@ -5,6 +5,10 @@
  * passes the local hour (tests/test_quiet.c ports QuietHoursTest).
  */
 #include "livecard.h"
+#include "utf.h"
+
+#include <stdio.h>
+#include <string.h>
 
 static int clamp_hour(long long h) { return h < 0 ? 0 : h > 23 ? 23 : (int)h; }
 
@@ -23,4 +27,28 @@ int livecard_gate(long long now_ms, long long last_ms, long long channel_id, lon
 {
     return !other_card_up && channel_id > 0 && channel_id != current_id &&
            (last_ms <= 0 || now_ms - last_ms >= LIVECARD_GAP_MS);
+}
+
+int category_wanted(const char *list, const char *name)
+{
+    int entries = 0;
+    for (const char *p = list ? list : ""; *p;) {
+        size_t n = strcspn(p, ",;");
+        const char *a = p, *e = p + n;
+        p = *e ? e + 1 : e;
+        while (a < e && *a == ' ') a++;
+        while (e > a && e[-1] == ' ') e--;
+        char want[200];
+        if (a == e || (size_t)(e - a) >= sizeof want) continue;
+        memcpy(want, a, (size_t)(e - a));
+        want[e - a] = 0;
+        entries++;
+        int before = ' ';
+        for (const char *s = name; s && *s;) {
+            if ((!uni_is_alnum((uint32_t)before) || uni_is_cjk((uint32_t)before)) &&
+                utf8_literal_fold(name, (int)(s - name), want) >= 0) return 1;
+            before = utf8_next(&s);
+        }
+    }
+    return !entries;
 }

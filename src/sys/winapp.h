@@ -6,8 +6,20 @@
 
 /* Before anything is opened: 1 = ShrugTV runs already and took over the launch parameters, this process ends. */
 int  winapp_handed_over(const char *params);
+/* Next: one thread starts the graphics driver, another shows a plain window in the page's colour
+ * where the app's will come. winapp_window waits for the driver, winapp_drawn (after the first present) takes the plain
+ * window away. */
+void winapp_start(void);
+void winapp_drawn(void);
 SDL_Window *winapp_window(void);            /* the window where it was left: maximised and full screen included */
 void winapp_toggle_fullscreen(SDL_Window *w);
+void winapp_raise(SDL_Window *w);           /* shown, restored and in front */
+/* A second drawing surface for a GL context used in another thread (media_windows.c): Windows wants
+ * a device context of its own per drawing thread. Main thread; a hidden window with w's pixel format, NULL = failed.
+ * winapp_gl_use, in that thread: makes the SDL_GLContext current on it (NULL ends it), 1 = done. */
+void *winapp_gl_surface(SDL_Window *w);
+int  winapp_gl_use(void *surface, void *context);
+int  winapp_unseen(SDL_Window *w);          /* 1 = minimised or hidden: nobody sees a picture drawn now */
 void winapp_event(SDL_Window *w, const SDL_Event *e);   /* every event: pointer, window place */
 /* playing: a video plays on a visible player screen (not a page's preview): hides the pointer when it rests, keeps
  * the display on */
@@ -24,6 +36,9 @@ int  winapp_mouse(SDL_Window *w, const SDL_Event *e);   /* 1 = a mouse event of 
  * lists, clip pools), ends with '\\'. %LOCALAPPDATA%\ShrugTV\cache\, not the roaming data folder; with
  * SHRUG_DATA_DIR (tests) that folder; portable: <exe folder>\data\cache\. */
 const char *winapp_cache_dir(void);
+/* The second copy of the data (datamirror.c): %LOCALAPPDATA%\ShrugTV\backup\, portable
+ * <exe folder>\data\copy\; NULL with SHRUG_DATA_DIR (tests) or without a local profile. Main thread. */
+const char *winapp_backup_dir(void);
 /* Portable mode: with portable.txt beside shrugtv.exe (and no SHRUG_DATA_DIR) the data folder
  * <exe folder>\data\ (made, and checked writable: otherwise a message and the process ends), else NULL. Decided at
  * the first call (winapp_handed_over), the same answer from any thread afterwards. With it the cache is

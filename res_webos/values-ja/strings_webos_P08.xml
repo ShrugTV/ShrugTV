@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">アクセントの元</string>
     <string name="design_from_stream">配信から</string>
-    <string name="design_accent_source_summary">配信から: メインボタン、ホームとチャンネルのボタンのフォーカス枠、進行バーが配信の画像の色になります。</string>
+    <string name="design_accent_source_summary">配信から: アーカイブと巻き戻しの進行バーが配信の画像の色になります。</string>
     <string name="design_tint">色付きのグレー</string>
     <string name="design_tint_summary">背景、面、補助テキストがアクセントカラーに少し寄ります。</string>
     <string name="design_placeholder_art">カラフルな仮表示</string>

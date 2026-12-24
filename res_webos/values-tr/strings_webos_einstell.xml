@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <string name="webos_ctx_hidden">“%1$s” artık gizli. Geri almak için: Ayarlar → %2$s → %3$s</string>
+    <string name="webos_stats_under_minute">&lt; 1 dk</string>
+    <string name="webos_stats_minutes">%1$d dk</string>
+    <string name="webos_stats_hours_minutes">%1$d sa %2$02d dk</string>
+    <string name="webos_stats_colon">%1$d:%2$02d sa</string>
+    <string name="webos_stats_decimal">%1$.1f sa</string>
+    <string name="webos_stats_seconds">%1$d sn</string>
+    <string name="webos_set_search_hint">Ayarlarda ara</string>
+    <string name="webos_set_search_tip">Tek kelime yeter, örneğin “yazı tipi”, “saat” veya “sohbet”.</string>
+    <string name="webos_on">Açık</string>
+    <string name="webos_off">Kapalı</string>
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|yazı boyutu büyük küçük</item>
+        <item>prefs_chat_font_size|yazı boyutu büyük</item>
+        <item>pref_show_chat|altyazı</item>
+        <item>pref_app_language|türkçe çeviri</item>
+        <item>pref_skin|tema tasarım koyu açık</item>
+        <item>pref_theme_accent|renk mor</item>
+        <item>pref_theme_animations|hareket hızlı efekt</item>
+        <item>prefs_video_quality_v3|çözünürlük 1080p 720p veri</item>
+        <item>prefs_VOD_video_quality_v3|çözünürlük 1080p 720p</item>
+        <item>pref_low_latency|gecikme arabellek</item>
+        <item>pref_clock_time_format|zaman 24 saat</item>
+        <item>pref_notification_on|bildirim uyarı</item>
+        <item>pref_notification_quiet|rahatsız etme gece sessiz</item>
+        <item>pref_mqtt_enabled|akıllı ev</item>
+        <item>pref_companion_enabled|cep telefonu kumanda</item>
+        <item>pref_companion_pair|qr kod eşleştir</item>
+        <item>pref_player_burn_in|oled yanma</item>
+        <item>pref_player_rest_after|ekran koruyucu</item>
+        <item>pref_clear_caches|depolama alan sil</item>
+        <item>pref_update_check|sürüm yeni</item>
+        <item>pref_show_advanced|uzman hepsi</item>
+        <item>pref_start_last_channel|otomatik başlat</item>
+        <item>pref_mainscreen_row_visibility|sıra sırala</item>
+        <item>prefs_video_card_size|küçük resim büyük</item>
+        <item>pref_live_rewind|duraklat geri sar</item>
+        <item>pref_player_vod_next|otomatik oynat</item>
+        <item>pref_clips_autoplay|otomatik oynat</item>
+        <item>pref_player_end_of_stream|otomatik oynat raid</item>
+        <item>pref_chat_emotes_7tv|emoji</item>
+        <item>pref_filter_users|engelle sustur</item>
+        <item>pref_filter_words|engelle sustur</item>
+        <item>pref_filtering_channels|engelle gizle</item>
+        <item>pref_verbose_log|hata ayıklama rapor</item>
+        <item>pref_watch_stats|izleme süresi</item>
+        <item>pref_player_self_heal|dondu takıldı</item>
+        <item>pref_player_controls_timeout|düğme gizle</item>
+        <item>pref_theme_font|harf</item>
+        <item>pref_theme_reset|sıfırla varsayılan</item>
+        <item>pref_clear_vod_history|izlemeye devam</item>
+        <item>pref_win_ui_scale|yakınlaştırma ölçek</item>
+        <item>pref_splash_style|logo</item>
+    </string-array>
+    <string name="webos_set_page_home">Başlangıç ve ana ekran</string>
+    <string name="webos_set_page_playback">Oynatma</string>
+    <string name="webos_set_page_controls">Kontroller</string>
+    <string name="webos_set_page_clips_stats">Klipler ve istatistikler</string>
+    <string name="webos_set_page_phone">Telefon ve Home Assistant</string>
+    <string name="webos_set_page_hide">Kanalları ve kategorileri gizle</string>
+    <string name="webos_set_cat_keys">Tuşlar</string>
+    <string name="webos_set_cat_bar">Kontrol çubuğu</string>
+    <string name="webos_set_cat_messages">Mesajlar</string>
+    <string name="webos_set_cat_updates">Güncellemeler</string>
+    <string name="webos_set_cat_data">Veri silme</string>
+    <string name="webos_set_cat_info">Bilgi</string>
+    <string name="webos_set_row_move">%1$d. yer · ◀ ▶ satırı taşır</string>
+    <string name="webos_theme_animations_windows">Temadan: Windows ayarına uyar.</string>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kino_layout">Aufbau der Startseite</string>
+    <string name="kino_layout_classic">Klassisch</string>
+    <string name="kino_layout_cinema">Kino</string>
+    <string name="kino_layout_summary">Kino: Der gewählte Stream füllt den ganzen Bildschirm, darunter liegt eine Reihe großer Karten.</string>
+    <string name="kino_rest_summary">Gilt auch auf der Startseite: Dann wird sie dunkel, und Bilder der Kanäle erscheinen, denen du folgst und die live sind. OK startet den gezeigten Kanal.</string>
+    <string-array name="display_home_layout">
+        <item>@string/kino_layout_classic</item>
+        <item>@string/kino_layout_cinema</item>
+    </string-array>
+</resources>

@@ -3,6 +3,8 @@
 #ifndef SHRUG_TOUR_INT_H
 #define SHRUG_TOUR_INT_H
 
+#include "types.h"
+
 #include <stddef.h>
 
 /* the private marker file priv/tour.json: {"tour":"<version the tour was shown in>","seen":"<last version started>"} */
@@ -31,7 +33,15 @@ void tour_first_sentence(const char *in, char *out, size_t n);
 
 /* tour.c */
 const char *tour_version(void);       /* the running version (app_version; a drive script may set another) */
-void tour_open(void);                 /* the tour, card 1 (Settings -> About -> "Show the tour again") */
+void tour_open(void);                 /* the tour, card 1 (Settings -> App -> About -> "Tour") */
 void tour_start_check(void);          /* the start rule: marker, decision, the tour or the card once home is on top */
+
+/* tour_size.c: the card "text size", three steps for the app's text and the chat's together */
+enum { TOUR_SIZES = 3 };
+int  tour_size_now(void);             /* the step both settings stand at, -1 = own values */
+void tour_size_set(int step);         /* writes both settings */
+const char *tour_size_name(int step);
+void tour_size_preview(int step, Rectf a);     /* cards and chat at the step's real size; -1 = as they are now */
+unsigned tour_size_key(int step);     /* what the preview's look depends on besides theme and language */
 
 #endif

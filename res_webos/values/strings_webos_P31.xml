@@ -3,7 +3,7 @@
      (src/services/crashwatch.c). -->
 <resources>
     <!-- system toast at the next start after a crash -->
-    <string name="webos_crash_notice">ShrugTV quit unexpectedly last time. The report is in the companion\'s Log tab.</string>
+    <string name="webos_crash_notice">ShrugTV quit unexpectedly last time. The report is in “Phone &amp; browser”, tab “Log”.</string>
     <!-- system toast at the next start after a freeze the app never came back from -->
-    <string name="webos_freeze_notice">ShrugTV stopped responding last time. The report is in the companion\'s Log tab.</string>
+    <string name="webos_freeze_notice">ShrugTV stopped responding last time. The report is in “Phone &amp; browser”, tab “Log”.</string>
 </resources>

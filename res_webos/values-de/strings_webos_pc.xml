@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the PC keyboard and mouse, shown with the keyboard profile (the
+     Windows app) only. The English file explains them. -->
+<resources>
+    <string name="webos_number_hint_pc">Zahl eintippen oder mit Links / Rechts in Schritten von %1$d ändern. Enter speichert.</string>
+    <string name="webos_follow_title_pc">Auf Twitch folgen</string>
+    <string name="webos_follow_hint_pc">Öffne die Seite im Browser oder scanne den Code mit der Twitch-App, um zu folgen oder nicht mehr zu folgen. Danach mit Esc schließen.</string>
+    <string name="webos_tour_key_chat_keys_pc">F5 oder C: Chat ein oder aus</string>
+    <string name="webos_tour_key_volume_keys_pc">+ und −, Strg+Pfeiltasten oder das Mausrad: Lautstärke; 0 oder M: stumm</string>
+    <string name="webos_tour_key_pause_pc">Leertaste oder K: pausieren und weiterspielen</string>
+    <string name="webos_tour_key_full_pc">F oder F11: Vollbild ein oder aus</string>
+</resources>

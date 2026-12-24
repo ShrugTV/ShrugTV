@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of multiview's two arrangements (docs/arch/P26.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_multi_large_small">Grande e piccola</string>
+    <string name="webos_multi_same_size">Stessa dimensione</string>
+    <string name="webos_multi_swap_hint">%1$s: scambia le immagini</string>
+</resources>

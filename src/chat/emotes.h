@@ -1,6 +1,6 @@
 /* CONTRACT v1 - owner: P17, implemented by P17. Destination: src/chat/emotes.h.
  * Frozen 2026-12-01 as the first commit of P17 (ARCHITECTURE.md 8.4); read by P28, P30, P36.
- * Append-only from here; requests go to docs/arch/cr_P17.md.
+ * Append-only from here; requests go to docs/arch/archive/cr_P17.md.
  *
  * Third-party chat emotes (7TV, BTTV, FFZ), global and per channel, the Twitch badge sets (Helix global + channel)
  * and the chat history of the channel (recent-messages.robotty.de), loaded on a background thread when the player
@@ -45,7 +45,8 @@ enum { EMOTES_7TV, EMOTES_BTTV, EMOTES_FFZ, EMOTES_PROVIDERS, EMOTES_TWITCH = EM
 
 /* Enters a channel (UI thread): user_id loads that channel's emotes and badges, the global ones are loaded once and
  * kept; history != 0 also puts the channel's last 50 messages into the chat (chat_add_history, login). The same user
- * id again: nothing happens. NULL or "": forget the channel's emotes (the global ones stay). Never blocks.
+ * id again: the lists stay, only the history is loaded. NULL or "": forget the channel's emotes (the global ones stay).
+ * Never blocks.
  * Uses the settings of emotes_configure (default: emote 32 px, badge 32 px, static, all providers). */
 void emotes_enter(const char *user_id, const char *login, int history);
 
@@ -111,6 +112,11 @@ char *emote_twitch_url(const char *id, int animated, char *out, size_t n);
 int emotes_badge_url(const char *set, const char *version, char *out, size_t n);
 /* Helix chat/badges answer -> the global (channel 0) or channel (1) badge map; returns how many versions. */
 int emotes_parse_badges(const char *json, int channel);
+
+/* v1 append: the global and channel emotes whose name fits the word q, best first (rank(name, q):
+ * 0 is best, above worst or below 0 = no; the same rank: the shorter name, then the alphabet). Returns how many. */
+int emotes_suggest(const char *q, int (*rank)(const char *name, const char *q), int worst, unsigned providers,
+                   Emote *out, int max);
 
 /* Changes of the emote and badge maps (loads, live updates): the view re-lays its rows when it moved. */
 unsigned emotes_changes(void);

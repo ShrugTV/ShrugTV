@@ -235,6 +235,11 @@ void filter_add_category(const char *name) { modify("pref_filtering_categories",
 void filter_remove_channel(const char *login) { modify("pref_filtering_channels", login, 0); }
 void filter_remove_category(const char *name) { modify("pref_filtering_categories", name, 0); }
 
+int filter_pref(const char *key)
+{
+    return key && (!strncmp(key, "pref_filtering_", 15) || !strcmp(key, "*"));
+}
+
 unsigned filter_version(void)
 {
     lock();

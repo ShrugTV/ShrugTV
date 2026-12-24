@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sign-in: expired, signed out, open sign-out. Translations other than English and German: review. -->
+<resources>
+    <!-- Twitch ended the sign-in (account.h acc_login_dead): home hero, dialog, settings -->
+    <string name="webos_signin_expired_title">Сеанс Twitch истёк</string>
+    <string name="webos_signin_expired_text">Twitch завершил сеанс. Войдите снова, настройки и избранное сохранились.</string>
+    <string name="webos_signin_again">Войти снова</string>
+    <!-- under the sign-in button of the home page, above the rows everybody sees -->
+    <string name="webos_signin_browse">Или посмотрите без аккаунта</string>
+    <!-- clips page while signed out: heading, then the second sentence below it -->
+    <string name="webos_signin_clips">Войдите, чтобы смотреть клипы. Здесь показаны клипы каналов, на которые вы подписаны.</string>
+    <!-- the same with an expired sign-in -->
+    <string name="webos_signin_clips_expired">Сеанс Twitch истёк. Войдите снова, чтобы смотреть клипы.</string>
+    <!-- one line in the side chat of a running stream -->
+    <string name="webos_signin_chat_expired">Twitch завершил ваш сеанс. Войдите снова, чтобы писать.</string>
+    <!-- after a sign-out Twitch could not be told about; sent again later -->
+    <string name="webos_signin_revoke_open">Twitch был недоступен. Выход на его стороне произойдёт позже.\nОтключить приложение можно и в настройках Twitch.</string>
+</resources>

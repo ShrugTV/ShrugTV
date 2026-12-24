@@ -4,7 +4,5 @@
     <!-- the volume button of the player bar and the volume sign over the video -->
     <string name="webos_volume">Ses</string>
     <string name="webos_volume_muted">Sessiz</string>
-    <!-- the tour's player card with the keyboard profile (tour.c) -->
-    <string name="webos_tour_key_volume_pc">+ ve −, Ctrl+oklar ya da fare tekerleği: ses; 0: sessiz</string>
-    <string name="settings_player_bar_labels_focus">Seçilince adıyla birlikte hap biçimine genişler (daha az düğme, daha sakin)</string>
+    <string name="settings_player_bar_labels_focus">Seçilince hap biçimi (daha az düğme, daha sakin)</string>
 </resources>

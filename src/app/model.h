@@ -23,6 +23,8 @@ typedef enum {
     ROW_CLIPS_SURPRISE, ROW_FOLLOWED_CATEGORIES, ROW_PAST_BROADCASTS, ROW_TOP_CATEGORIES, ROW_TOP_STREAMS,
     ROW_LANGUAGE_STREAMS, ROW_CATEGORY, ROW_CATEGORY_LANG, ROW_CHANNEL_VIDEOS, ROW_CHANNEL_CLIPS, ROW_SEARCH,
     ROW_CLIPS_PAGE, ROW_SWITCHER, ROW_HIGHLIGHTS, ROW_DEEPLINK,
+    ROW_UPCOMING,       /* home "Live soon": channels, started_ms = the planned start, game and
+                           title = what is planned */
     ROW__N
 } RowType;
 

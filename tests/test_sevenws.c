@@ -30,7 +30,7 @@ const char *app_data_dir(void) { return "unused/"; }
 char *fs_join(char *out, size_t n, const char *dir, const char *name) { snprintf(out, n, "%s%s", dir, name); return out; }
 int fs_mkdirs(const char *dir) { (void)dir; return 0; }
 char *fs_read_all(const char *path, size_t *n) { (void)path; if (n) *n = 0; return NULL; }
-int fs_write_atomic(const char *path, const void *data, size_t n) { (void)path; (void)data; (void)n; return -1; }
+int fs_write_cache(const char *path, const void *data, size_t n) { (void)path; (void)data; (void)n; return -1; }
 
 
 static int checks, failures;

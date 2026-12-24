@@ -56,7 +56,8 @@ int  sapi_read_body(const HttpReq *r, int *status, const char **err, Sj **body);
 int  sapi_handle(const HttpReq *r, JsonW *out);
 int  sapi_tree(const char *lang, JsonW *w);
 void sapi_apply(const Sj *values, int backup, JsonW *w);
-void sapi_action(const char *key, JsonW *w);
+void sapi_action(const char *lang, const char *key, JsonW *w);
+Lang sapi_lang(const char *code);
 
 #define MAX_TEXT 500
 #define MAX_VALUES 400
@@ -620,10 +621,10 @@ static int blank(const char *s)
 
 static int is_row_move(const char *k) { return starts(k, MOVE_PREFIX); }
 
-/* MqttBridge.status, set by P33 (api_mqtt.c) at start-up; NULL (no bridge, the unit tests) answers "off" */
-const char *(*sapi_mqtt_status)(char *buf, size_t n);
+/* the connection to Home Assistant (settings_model.c); NULL (no bridge, the unit tests) answers "off" */
+extern const char *(*sm_mqtt_status)(Lang l, char *buf, size_t n);
 
-static const char *info_of(const char *k, char *buf, size_t n)
+static const char *info_of(Lang l, const char *k, char *buf, size_t n)
 {
     if (!strcmp(k, "pref_version_name")) return app_version();
 #ifdef SHRUG_VERSION_CODE
@@ -635,7 +636,7 @@ static const char *info_of(const char *k, char *buf, size_t n)
 #else
     if (!strcmp(k, "pref_buildType")) return app_is_tv() ? "release" : "debug";
 #endif
-    if (!strcmp(k, "pref_mqtt_status")) return sapi_mqtt_status ? sapi_mqtt_status(buf, n) : "off";   /* MqttBridge.status */
+    if (!strcmp(k, "pref_mqtt_status")) return sm_mqtt_status ? sm_mqtt_status(l, buf, n) : "off";
     return NULL;
 }
 
@@ -668,10 +669,10 @@ static void node(JsonW *w, int i, const TreeCtx *c)
 {
     const SetNode *e = sm_node(i);
     const SetX *x = &gen_set_x[i];
-    const char *k = *e->key ? e->key : NULL;
+    const char *k = e->key;                            /* "" for a row without one */
     jw_obj(w);
-    if (k) jw_kstr(w, "key", k);
-    if (k && guarded(k) && !paired()) jw_kbool(w, "tv_only", 1);
+    if (*k) jw_kstr(w, "key", k);
+    if (*k && guarded(k) && !paired()) jw_kbool(w, "tv_only", 1);
     jw_kstr(w, "title", e->title >= 0 ? tr_in(c->l, e->title) : "");
     if (e->kind != SN_CATEGORY && x->xml != SX_PREVIEW) {
         const char *t = x->summary_pct ? "%s" : e->summary >= 0 ? tr_in(c->l, e->summary) : NULL;
@@ -788,11 +789,11 @@ static void node(JsonW *w, int i, const TreeCtx *c)
         jw_kstr(w, "type", "preview");
         break;
     case SX_ACTION: case SX_GUIDE: {
-        char buf[200];                                 /* pref_mqtt_status: "cannot connect: <cause>" */
-        jw_kstr(w, "type", !k && !x->selectable ? "tip" : "action");
-        if (k && x->browser) jw_kbool(w, "run", 1);
-        if (k && is_row_move(k)) jw_kint(w, "place", sm_row_place(c->rows, k + strlen(MOVE_PREFIX)));
-        const char *info = k ? info_of(k, buf, sizeof buf) : NULL;
+        char buf[300];                                 /* pref_mqtt_status with the broker's address */
+        jw_kstr(w, "type", !*k && !x->selectable ? "tip" : "action");
+        if (*k && x->browser) jw_kbool(w, "run", 1);
+        if (*k && is_row_move(k)) jw_kint(w, "place", sm_row_place(c->rows, k + strlen(MOVE_PREFIX)));
+        const char *info = *k ? info_of(c->l, k, buf, sizeof buf) : NULL;
         if (info) jw_kstr(w, "info", info);
         break;
     }
@@ -801,7 +802,7 @@ static void node(JsonW *w, int i, const TreeCtx *c)
 }
 
 /* the language of ?lang= when the app has texts for it (SettingsApi.LANGUAGES), else the app language */
-static Lang lang_of(const char *code)
+Lang sapi_lang(const char *code)
 {
     for (int l = 0; code && l < LANG__N; l++)
         if (!strcmp(code, tr_lang_code((Lang)l))) return (Lang)l;
@@ -815,11 +816,12 @@ int sapi_tree(const char *lang, JsonW *w)
     unsigned char *vis = calloc((size_t)(n > 0 ? n : 1), 1);
     if (!vis) return -1;
     sm_vis_compute(1, pref_bool(PREF_pref_developer_mode), vis);
-    TreeCtx c = { lang_of(lang), vis, pref_str(PREF_pref_row_order) };
+    TreeCtx c = { sapi_lang(lang), vis, pref_str(PREF_pref_row_order) };
     jw_obj(w);
     jw_kstr(w, "version", app_version());
     jw_key(w, "pages");
     jw_arr(w);
+    for (int i = 0; i < n; i++) if (sm_node(i)->kind == SN_LINK) vis[i] = 0;    /* the info pages are the TV's */
     int pages[64], np = sm_children_in(sm_root(), vis, c.rows, pages, 64);
     for (int j = 0; j < np; j++)
         if (sm_node(pages[j])->kind == SN_SCREEN) node(w, pages[j], &c);
@@ -919,7 +921,7 @@ static void post_action(const char *key, int hint)
     app_post(run_action, a);
 }
 
-void sapi_action(const char *key, JsonW *w)
+void sapi_action(const char *lang, const char *key, JsonW *w)
 {
     int browser = 0, i = sm_find(key);
     if (i >= 0 && gen_set_x[i].browser) browser = 1;
@@ -943,8 +945,9 @@ void sapi_action(const char *key, JsonW *w)
         jw_kbool(w, "ok", 1);
     } else if (!strcmp(key, "pref_mqtt_status")) {
         jw_kbool(w, "ok", 1);
-        char st[200];
-        jw_kstr(w, "message", sapi_mqtt_status ? sapi_mqtt_status(st, sizeof st) : "off");   /* MqttBridge.status */
+        char st[300];
+        jw_kstr(w, "message", info_of(sapi_lang(lang), key, st, sizeof st));
+        post_action(key, 0);                              /* tries again at once while the connection is down */
     } else if (!strcmp(key, "pref_theme_reset")) {
         theme_reset_overrides();
         jw_kbool(w, "ok", 1);
@@ -1054,7 +1057,7 @@ static void on_main(void *ud)
     Call *c = ud;
     if (c->kind == 0) sapi_tree(c->lang[0] ? c->lang : NULL, c->out);
     else if (c->kind == 1) sapi_apply(c->values, c->backup, c->out);
-    else sapi_action(c->key, c->out);
+    else sapi_action(c->lang, c->key, c->out);
 }
 
 static int err_json(JsonW *w, int status, const char *e)
@@ -1074,9 +1077,9 @@ int sapi_handle(const HttpReq *r, JsonW *out)
     c.out = out;
     int settings = !strcmp(r->path, "/api/settings");
     if (!sapi_allowed()) return err_json(out, 403, "disabled");
+    char lang[16];
+    if (http_query(r, "lang", lang, sizeof lang)) snprintf(c.lang, sizeof c.lang, "%s", lang);
     if (!strcmp(r->method, "GET") && settings) {
-        char lang[16];
-        if (http_query(r, "lang", lang, sizeof lang)) snprintf(c.lang, sizeof c.lang, "%s", lang);
         c.kind = 0;
     } else {
         if (strcmp(r->method, "POST")) return err_json(out, 405, "method");

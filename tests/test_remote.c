@@ -2,11 +2,13 @@
 /* Tests for src/services/remote.c (P16, companion-9): the WebSocket messages "key", "text" and "cmd" of the phone page
  * as CompanionServer.Session.handle and KeyInjector.kt treat them: the 14 key names (del is not Back, play_pause is
  * the page's name), Gson's asString for "k"/"s"/"name"/"payload", the 200-unit text cut, nothing while the app is in
- * the background, the command list and the chat switch.
+ * the background, the command list; a chat message only from a paired phone and never without an answer.
  * python tools/build.py test --pkg P16 --only test_remote */
 #define SDL_MAIN_HANDLED
 #include "app.h"
+#include "chatpanel.h"
 #include "events.h"
+#include "httpd.h"
 #include "keys.h"
 #include "scr.h"
 #include "prefs.h"
@@ -34,6 +36,10 @@ static char fk_text[2048];
 static int fk_n_texts;
 static char fk_cmd[64], fk_payload[2048];
 static int fk_n_cmds;
+static const char *fk_device = "";
+static char fk_answer[256], fk_chat_text[2048];
+static int fk_n_answers, fk_n_chats, fk_chat_no;
+static unsigned fk_chat_ws;
 
 void app_post(void (*fn)(void *ud), void *ud) { fn(ud); }   /* the main thread runs it at once */
 int app_foreground(void) { return fk_fg; }
@@ -58,6 +64,22 @@ void hub_dispatch(const char *name, const char *payload)
     fk_n_cmds++;
 }
 int pref_bool(PrefId id) { return id == PREF_pref_companion_chat ? fk_chat : 0; }
+const char *ws_device(const WsConn *c) { (void)c; return fk_device; }
+unsigned ws_id(const WsConn *c) { (void)c; return 77; }
+int ws_send(WsConn *c, const char *type, const char *json)
+{
+    (void)c;
+    snprintf(fk_answer, sizeof fk_answer, "%s %s", type, json);
+    fk_n_answers++;
+    return 0;
+}
+void chat_panel_send(const char *text, unsigned ws, int no)
+{
+    snprintf(fk_chat_text, sizeof fk_chat_text, "%s", text);
+    fk_chat_ws = ws;
+    fk_chat_no = no;
+    fk_n_chats++;
+}
 void log_write(int level, const char *tag, const char *fmt, ...) { (void)level; (void)tag; (void)fmt; }
 void td_metric(const char *name, double v) { (void)name; (void)v; }
 int td_args(const char *a, char *argv[], int max, char *buf, size_t n) { (void)a; (void)argv; (void)max; (void)buf; (void)n; return 0; }
@@ -158,13 +180,30 @@ static void cmds(void)
     msg(remote_ws_cmd, "{\"t\":\"cmd\",\"name\":\"watchVod\",\"payload\":\"1\"}");
     msg(remote_ws_cmd, "{\"t\":\"cmd\",\"payload\":\"1\"}");
     CHECK(fk_n_cmds == 5);
-    msg(remote_ws_cmd, "{\"t\":\"cmd\",\"name\":\"chat_message\",\"payload\":\"hi\"}");
-    CHECK(fk_n_cmds == 6 && !strcmp(fk_cmd, "chat_message"));
+}
+
+/*: in the user's name, so only from a paired phone; every message has an answer */
+static void chat(void)
+{
+    static const char HI[] = "{\"t\":\"cmd\",\"name\":\"chat_message\",\"payload\":\"hi\",\"n\":4}";
+    fk_n_cmds = 0;
+    fk_device = "";                                                      /* the page is open without a pairing */
+    msg(remote_ws_cmd, HI);
+    CHECK(fk_n_chats == 0 && fk_n_answers == 1);
+    CHECK(!strcmp(fk_answer, "chat_sent {\"n\":4,\"ok\":false,\"code\":\"pair\"}"));
+    fk_device = "0123456789ab";                                          /* a remembered phone */
+    msg(remote_ws_cmd, HI);
+    CHECK(fk_n_chats == 1 && !strcmp(fk_chat_text, "hi") && fk_chat_ws == 77 && fk_chat_no == 4 && fk_n_answers == 1);
+    fk_device = "session";                                               /* paired just now, not remembered */
+    msg(remote_ws_cmd, "{\"t\":\"cmd\",\"name\":\"chat_message\",\"payload\":\"no number\"}");
+    CHECK(fk_n_chats == 2 && fk_chat_no == 0);
     fk_chat = 0;                                                         /* pref_companion_chat off */
-    msg(remote_ws_cmd, "{\"t\":\"cmd\",\"name\":\"chat_message\",\"payload\":\"hi\"}");
-    CHECK(fk_n_cmds == 6);
+    msg(remote_ws_cmd, HI);
+    CHECK(fk_n_chats == 2 && fk_n_answers == 2);
+    CHECK(!strcmp(fk_answer, "chat_sent {\"n\":4,\"ok\":false,\"code\":\"off\"}"));
+    CHECK(fk_n_cmds == 0);                                               /* never through the hub, which cannot answer */
     msg(remote_ws_cmd, "{\"t\":\"cmd\",\"name\":\"chat\",\"payload\":\"OFF\"}");     /* other commands still pass */
-    CHECK(fk_n_cmds == 7);
+    CHECK(fk_n_cmds == 1);
     fk_chat = 1;
 }
 
@@ -173,6 +212,7 @@ int main(void)
     keys();
     text();
     cmds();
+    chat();
     printf("test_remote: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

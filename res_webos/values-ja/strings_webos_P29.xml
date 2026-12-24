@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 または M: 選択中のカードのメニュー（チャンネルページ、履歴、非表示）</string>
     <string name="webos_tour_key_back_pc">Esc、Backspace または何もない所で右クリック: 1つ戻る</string>
     <string name="webos_tour_key_bar_pc">下または Enter: コントロールバー</string>
-    <string name="webos_tour_key_chat_pc">F5: チャットのオン/オフ</string>
     <string name="webos_tour_colours_title_pc">ショートカットキー</string>
     <string name="webos_tour_colours_intro_pc">F2〜F5 はテレビのリモコンのカラーボタンと同じ働きをします。</string>
-    <string name="webos_tour_key_space_pc">一時停止と再生</string>
     <string name="webos_tour_key_mini_back_pc">ライブ中に Esc を押すと、隅で視聴を続けるか尋ねます。Enter で「はい」</string>
     <string name="webos_tour_key_mini_play_pc">スペース、F3 またはチャンネルのカード: 全画面に戻る</string>
     <string name="webos_tour_key_mini_close_pc">F2、またはホームで Esc: ウィンドウを閉じる</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">赤、またはホームで戻る: ウィンドウを閉じる</string>
     <string name="webos_tour_phone_title">スマホをリモコンに</string>
     <string name="webos_tour_phone_intro">アプリ不要: スマホで、テレビが同じ Wi-Fi で提供するページを開きます。</string>
-    <string name="webos_tour_phone_step1">設定 → 接続 → %1$s: 「%2$s」をオン</string>
+    <string name="webos_tour_phone_step1">設定 → スマホとHome Assistant → %1$s: 「%2$s」をオン</string>
     <string name="webos_tour_phone_step1b">次に「%1$s」</string>
     <string name="webos_tour_phone_step2">スマホのカメラで QR コードを読み取る</string>
     <string name="webos_tour_phone_step3">スマホに再生中の内容が表示され、テレビを操作し、検索語やチャットを入力できます</string>
     <string name="webos_tour_done_title">準備完了</string>
     <string name="webos_tour_done_intro">視聴をお楽しみください。</string>
     <string name="webos_tour_done_sign_in">まだサインインしていませんか？ホームの上部にある「%1$s」で Twitch アカウントを接続できます。</string>
-    <string name="webos_tour_done_again">このツアーをもう一度: 設定 → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">このツアーをもう一度: 設定 → アプリ → %1$s → %2$s</string>
     <string name="webos_tour_again_title">ツアー</string>
     <string name="webos_tour_again_text">OK で短いツアーをもう一度表示します: リモコン、プレーヤー、ミニプレーヤー、スマホ、そしてリモコンにあればカラーボタン。</string>
     <string name="webos_whatsnew_title">バージョン %1$s の新機能</string>

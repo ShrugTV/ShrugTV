@@ -17,6 +17,8 @@ int bridge_resolve(const char *master_url, char *out, int n, int ahead, int slot
 
 void bridge_halt(int slot) { (void)slot; }
 size_t bridge_mem_bytes(void) { return 0; }
+size_t bridge_release_halted(void) { return 0; }
+int bridge_pieces(int slot, double *secs) { (void)slot; if (secs) *secs = 0; return 0; }
 int bridge_held_ms(void) { return -1; }
 void bridge_set_quality(int max_height) { (void)max_height; }
 void bridge_stop(int slot) { (void)slot; }
@@ -32,6 +34,7 @@ int bridge_resolve_vod(const char *master_url, char *out, int n, long start_ms, 
 
 int bridge_prepare_vod(const char *key, const char *master_url) { (void)key; (void)master_url; return -1; }
 int bridge_refresh_prepared_vod(const char *key) { (void)key; return -1; }
+int bridge_prepare_live(const char *master_url, int cap) { (void)master_url; (void)cap; return -1; }
 int bridge_halts(int slot) { (void)slot; return 0; }
 void bridge_expect_halts(int n) { (void)n; }
 int bridge_prepare_vod_cap(const char *key, const char *master_url, int cap) { (void)cap; return bridge_prepare_vod(key, master_url); }

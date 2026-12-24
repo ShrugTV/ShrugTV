@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the chat (package chat). -->
+<resources>
+    <!-- the chat falls back to a connection without encryption (chatnet.c) -->
+    <string name="webos_chat_unencrypted">Czat działa bez szyfrowania: szyfrowane połączenie nie jest tu możliwe</string>
+    <!-- why a chat message was not sent, after "Message not sent: " (chatsend.c) -->
+    <string name="webos_chat_err_sign_in">zaloguj się ponownie do Twitcha</string>
+    <string name="webos_chat_err_forbidden">nie możesz pisać na tym czacie</string>
+    <string name="webos_chat_err_banned">masz bana na tym czacie</string>
+    <string name="webos_chat_err_timeout">masz tymczasową blokadę na tym czacie</string>
+    <string name="webos_chat_err_too_fast">za dużo wiadomości, poczekaj chwilę</string>
+    <string name="webos_chat_err_too_long">wiadomość jest za długa</string>
+    <string name="webos_chat_err_duplicate">ta sama wiadomość została przed chwilą wysłana</string>
+    <string name="webos_chat_err_held">moderatorzy najpierw ją sprawdzą</string>
+    <string name="webos_chat_err_blocked">zablokowana przez zasady kanału</string>
+    <string name="webos_chat_err_verify">kanał wymaga potwierdzonego numeru telefonu lub e-maila</string>
+    <!-- why a chat message from the phone page or Home Assistant was not sent (chatsend.c) -->
+    <string name="webos_chat_err_no_chat">żaden czat na żywo nie jest otwarty</string>
+    <string name="webos_chat_err_signed_out">ShrugTV nie jest zalogowany do Twitcha</string>
+    <!-- the head line of an announcement in the chat; %1$s = who made it (chatview.c) -->
+    <string name="webos_chat_announcement">Ogłoszenie od %1$s</string>
+</resources>

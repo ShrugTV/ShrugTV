@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 ou M: mais sobre o cartão selecionado: página do canal, histórico, ocultá-lo</string>
     <string name="webos_tour_key_back_pc">Esc, Retrocesso ou clique direito num espaço vazio: um passo atrás</string>
     <string name="webos_tour_key_bar_pc">Baixo ou Enter: a barra de controlo</string>
-    <string name="webos_tour_key_chat_pc">F5: ligar ou desligar o chat</string>
     <string name="webos_tour_colours_title_pc">Teclas de atalho</string>
     <string name="webos_tour_colours_intro_pc">F2 a F5 fazem o que fazem as teclas coloridas do comando da TV.</string>
-    <string name="webos_tour_key_space_pc">Pausar e continuar</string>
     <string name="webos_tour_key_mini_back_pc">Esc numa transmissão em direto pergunta se continua no canto; Enter diz que sim</string>
     <string name="webos_tour_key_mini_play_pc">Espaço, F3 ou o cartão do canal: voltar ao ecrã inteiro</string>
     <string name="webos_tour_key_mini_close_pc">F2, ou Esc no Início: fechar a janela</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">Vermelho, ou Voltar no Início: fechar a janela</string>
     <string name="webos_tour_phone_title">Seu celular como controle remoto</string>
     <string name="webos_tour_phone_intro">Sem app: o celular abre uma página que a TV oferece na mesma rede Wi-Fi.</string>
-    <string name="webos_tour_phone_step1">Configurações → Conexões → %1$s: ative “%2$s”</string>
+    <string name="webos_tour_phone_step1">Configurações → Celular e Home Assistant → %1$s: ative “%2$s”</string>
     <string name="webos_tour_phone_step1b">Depois “%1$s”</string>
     <string name="webos_tour_phone_step2">Escaneie o código QR com a câmera do celular</string>
     <string name="webos_tour_phone_step3">Agora o celular mostra o que está passando, controla a TV e digita buscas e mensagens de chat</string>
     <string name="webos_tour_done_title">Tudo pronto</string>
     <string name="webos_tour_done_intro">Divirta-se assistindo.</string>
     <string name="webos_tour_done_sign_in">Ainda não entrou? “%1$s” no topo do Início conecta sua conta da Twitch.</string>
-    <string name="webos_tour_done_again">Este tour de novo: Configurações → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">Este tour de novo: Configurações → App → %1$s → %2$s</string>
     <string name="webos_tour_again_title">Tour</string>
     <string name="webos_tour_again_text">OK mostra o tour curto de novo: o controle remoto, o player, o miniplayer, o celular e, onde o controle as tiver, as teclas coloridas.</string>
     <string name="webos_whatsnew_title">Novidades da versão %1$s</string>

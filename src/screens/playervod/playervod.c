@@ -81,7 +81,7 @@ void pv_hud(const char *text, int ms)
     pv.resume_offer = 0;                         /* another note (a seek) ends the resume note's offer */
     pv.preview_on = 0;                           /* only a seek step shows the preview (pv_seek_step) */
     pv.hud_until = app_now() + (Uint32)ms;
-    tween_to(&pv.hud_fade, 1.0f, 300, EASE_OUT_CUBIC);
+    tween_to(&pv.hud_fade, 1.0f, ANIM_FAST, EASE_COME);
     app_dirty_at(pv.hud_until);
     app_dirty();
 }
@@ -367,7 +367,7 @@ static void end_resume_note(void)
     if (!pv.resume_offer) return;
     pv.resume_offer = 0;
     pv.hud_until = 0;
-    tween_to(&pv.hud_fade, 0.0f, 300, EASE_OUT_CUBIC);
+    tween_to(&pv.hud_fade, 0.0f, ANIM_FAST, EASE_GO);
     app_dirty();
 }
 
@@ -597,6 +597,11 @@ void pv_seek_relative(long delta_ms)
     pv_hud(delta_ms > 0 ? "+10 s" : "-10 s", PV_HUD_SEEK_MS);
 }
 
+void pv_skip_to(long ms)
+{
+    if (!hooked(PV_SEEK_RELATIVE, pv_position(), ms)) seek_to(ms);
+}
+
 void pv_jump_chapter(int dir)
 {
     if (!pv.nch) return;
@@ -616,16 +621,13 @@ void pv_speed_open(void)
     for (int i = 0; i < 6; i++) if (PV_SPEEDS[i] == pv.rate) sel = i;
     menu_init(&pv.speed, tr(S_player_panel_speed), sel);
     pv.speed.glass = 1;
-    pv.speed.w_dp = 240;
     for (int i = 0; i < 6; i++) menu_add(&pv.speed, PV_SPEED_LABELS[i], IC_NONE);
     pv.speed.selected = sel;
     pv.speed.focus = sel >= 0 ? sel : 2;
-    pv.speed.nav.idx = pv.speed.focus;
-    pv.speed_h = 0;
     pv.ok_seen = 0;
     player_bar_show(0);
     pv.ov = pv.ov_drawn = PVO_SPEED;
-    tween_to(&pv.ov_fade, 1.0f, 300, EASE_OUT_CUBIC);
+    tween_set(&pv.ov_fade, 1);           /* comes in and goes like the live player's menus (menu.c) */
     app_dirty();
 }
 
@@ -655,7 +657,7 @@ static void chapters_open_at(long pos)
     player_bar_show(0);
     pv.ov = pv.ov_drawn = PVO_CHAPTERS;
     tween_set(&pv.ov_fade, 0);
-    tween_to(&pv.ov_fade, 1.0f, 300, EASE_OUT_CUBIC);
+    tween_to(&pv.ov_fade, 1.0f, ANIM_LARGE, EASE_COME);
     app_dirty();
 }
 
@@ -700,8 +702,8 @@ int pv_chapters_shown(void) { return !pv.open && pv.xch && pv.ov == PVO_CHAPTERS
 void pv_overlay_close(int back_to_bar)
 {
     if (pv.ov == PVO_NONE) return;
+    tween_to(&pv.ov_fade, 0.0f, pv.ov == PVO_SPEED ? 0 : ANIM_NORMAL, EASE_GO);
     pv.ov = PVO_NONE;
-    tween_to(&pv.ov_fade, 0.0f, 300, EASE_OUT_CUBIC);
     if (back_to_bar) player_bar_show(1);
     app_dirty();
 }
@@ -1083,7 +1085,6 @@ static int vod_key(const KeyEv *k)
         if (down || rep) {
             if (k->code == K_UP && m->focus > 0) m->focus--;
             if (k->code == K_DOWN && m->focus < m->n - 1) m->focus++;
-            m->nav.idx = m->focus;
         }
         return 1;
     }
@@ -1114,6 +1115,7 @@ static int vod_key(const KeyEv *k)
     case K_OK: case K_ENTER:
         if (!down) return 0;
         if (pv_card_shown()) { pv_card_fire(); return 1; }
+        if (pv_muted_ok()) { pv.ok_swallow = 1; return 1; }
         return 0;                                  /* the core opens the bar */
     case K_BACK:
         if (!down || pv.sugg_state != 2 || pv.status != PVS_ENDED) return 0;
@@ -1176,6 +1178,7 @@ static int vod_tick(Uint32 now)
         }
     }
     if (pv.covered) return 0;                      /* nothing visible: no timers, no frames */
+    if (pv_muted_tick(now)) redraw = 1;
     if (pv_preview_tick() && pv.preview_on) redraw = 1;   /* one band of a decoded storyboard sheet */
     if (was_covered && pv.sugg_state == 2) pv.sugg_at = now;   /* the countdown starts again at 15 */
     if (!player_bar_open()) pv.row_focused = 0;
@@ -1207,7 +1210,7 @@ static int vod_tick(Uint32 now)
     if (pv.hud_until && (Sint32)(now - pv.hud_until) >= 0) {
         pv.hud_until = 0;
         pv.resume_offer = 0;
-        tween_to(&pv.hud_fade, 0.0f, 300, EASE_OUT_CUBIC);
+        tween_to(&pv.hud_fade, 0.0f, ANIM_FAST, EASE_GO);
         redraw = 1;
     }
     /* the next-recording countdown: 15, 14, ... 1, then it plays */
@@ -1230,7 +1233,8 @@ static int vod_tick(Uint32 now)
     /* the clip title shows while the bar is closed */
     int title_on = pv.clip && pv.set_title && pv.cur.title[0] && !player_bar_open();
     float want = title_on ? 1.0f : 0.0f;
-    if (want != pv.title_fade.to) tween_to(&pv.title_fade, want, 220, EASE_FAST_OUT_SLOW_IN);
+    if (want != pv.title_fade.to)
+        tween_to(&pv.title_fade, want, title_on ? ANIM_NORMAL : ANIM_FAST, title_on ? EASE_COME : EASE_GO);
     if (!tween_done(&pv.hud_fade) || !tween_done(&pv.ov_fade) || !tween_done(&pv.title_fade)) redraw = 1;
     if (pv.ov == PVO_NONE && pv.ov_drawn != PVO_NONE && tween_done(&pv.ov_fade)) { pv.ov_drawn = PVO_NONE; redraw = 1; }
     return redraw;
@@ -1238,7 +1242,9 @@ static int vod_tick(Uint32 now)
 
 static void vod_draw(void)
 {
-    if (pv.open) pv_draw_overlays();
+    if (!pv.open) return;
+    pv_draw_overlays();
+    pv_muted_draw();
 }
 
 static void vod_close(void)
@@ -1256,6 +1262,7 @@ static void vod_close(void)
     pv.row_focused = 0;
     pv.preview_on = 0;
     pv_preview_reset();                         /* the storyboard sheets are freed with the player */
+    pv_muted_reset();
     pv.perr_cap = 0;
 }
 
@@ -1304,6 +1311,7 @@ static int bar_buttons(PlayerBarButton *out, int max, int *slot)
         0, b_play);
     put(&out[n++], IC_exo_icon_rewind, S_player_btn_back10, 0, b_back10);
     put(&out[n++], IC_exo_icon_fastforward, S_player_btn_forward10, 0, b_fwd10);
+    if (pv_muted_button()) put(&out[n++], IC_volume_off, S_webos_vod_muted_skip, 0, pv_muted_skip);   /* while in one */
     if (media_can_rate()) put(&out[n++], IC_exo_ic_speed, S_player_panel_speed, 0, pv_speed_open);
     if (pv.clip) {
         int at, size;

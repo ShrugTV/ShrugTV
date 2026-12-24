@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the chat (package chat). -->
+<resources>
+    <!-- the chat falls back to a connection without encryption (chatnet.c) -->
+    <string name="webos_chat_unencrypted">聊天未加密：此处无法建立加密连接</string>
+    <!-- why a chat message was not sent, after "Message not sent: " (chatsend.c) -->
+    <string name="webos_chat_err_sign_in">请重新登录 Twitch</string>
+    <string name="webos_chat_err_forbidden">你不能在此聊天中发言</string>
+    <string name="webos_chat_err_banned">你已被此聊天封禁</string>
+    <string name="webos_chat_err_timeout">你在此聊天中被暂时禁言</string>
+    <string name="webos_chat_err_too_fast">消息过多，请稍等</string>
+    <string name="webos_chat_err_too_long">消息太长</string>
+    <string name="webos_chat_err_duplicate">你刚刚发送过相同的消息</string>
+    <string name="webos_chat_err_held">管理员会先审核</string>
+    <string name="webos_chat_err_blocked">被频道规则拦截</string>
+    <string name="webos_chat_err_verify">该频道要求已验证的手机号或邮箱</string>
+    <!-- why a chat message from the phone page or Home Assistant was not sent (chatsend.c) -->
+    <string name="webos_chat_err_no_chat">当前没有打开直播聊天</string>
+    <string name="webos_chat_err_signed_out">ShrugTV 尚未登录 Twitch</string>
+    <!-- the head line of an announcement in the chat; %1$s = who made it (chatview.c) -->
+    <string name="webos_chat_announcement">%1$s 的公告</string>
+</resources>

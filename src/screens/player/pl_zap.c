@@ -7,10 +7,10 @@
  * other rows (clips, recordings) do nothing. Android fetches the row again from Helix on every press and only then
  * starts the neighbour, one network round trip per press. Here the row is fetched again in the background whenever
  * an item starts, and a press plays the neighbour of that fresh copy at once: same neighbours, same order (followed:
- * by viewers, favourites first while pref_favorites_in_front_of_followed is on), no wait - and the right neighbour's playback URL is prepared after 3 s of playing
- * (ps_prefetch_neighbour), so a zap to the right usually starts without a token request.
- * Windows (pref_win_zap_warm): the neighbour in the direction of the last zap is the prepared one
- * (playstart.c buffers it in the second player), the other side gets its token; the TVs keep the right one.
+ * by viewers, favourites first while pref_favorites_in_front_of_followed is on), no wait - and the neighbour in the
+ * direction of the last zap (ahead(); the right one in a new row) is prepared: 3 s after the picture of a first start,
+ * 0.3 s after that of a zap (ps_prefetch_neighbour). The other side gets its token and, on the
+ * LG, its playlists. Windows buffers the prepared one in the second player (pref_win_zap_warm).
  * The category page and the browse grid hand their loaded list over like home. Signed out the
  * row is never fetched again (Helix: 401) and a list in its own sort order is kept (NAVF_ROW_FIXED): the zaps go
  * through the handed-over list, its neighbours are prepared the same way.
@@ -41,7 +41,7 @@ static int zappable(RowType r)
     }
 }
 
-static int same_channel(const Item *a, const Item *b)
+int pl_same_channel(const Item *a, const Item *b)
 {
     if (a->user_id[0] && b->user_id[0]) return !strcmp(a->user_id, b->user_id);
     return a->login[0] && !SDL_strcasecmp(a->login, b->login);
@@ -86,47 +86,58 @@ static int zaps_here(void)
 
 static int zap_dir = 1;              /* the direction of the last zap in this row, 1 again for a new row */
 
-void pl_zap_new_row(void) { zap_dir = 1; }
-
-/* The side whose neighbour is prepared: the right one, on Windows the one the last zap went to. At the row's end
- * that side has nobody: then the other one, the only zap left there, so a neighbour is always prepared. */
-static int ahead(void)
+void pl_zap_new_row(void)
 {
-#ifdef SHRUG_WINDOWS
-    if (pref_bool(PREF_pref_win_zap_warm)) {
-        int j = pl.qi + zap_dir;
-        return j >= 0 && j < pl.queue.n ? zap_dir : -zap_dir;
-    }
-#endif
-    return 1;
+    pl_last_keep_row();
+    pl.row_fixed = 0;
+    zap_dir = 1;
 }
 
-/* After the picture: stage 1 (the playback token only) for the left and the second right
- * neighbour. The right one gets token and stream 3 s after the picture (playstart.c); a zap to the left or a double zap
- * to the right then starts without a token request (229-318 ms on the C3). playstart runs them one after the other on
- * the ui lane and keeps six tokens. Called when PLAYING comes and when the fresh row arrives while playing. */
+/* The side whose neighbour is prepared: the one the last zap went to (on the TVs too since: they kept
+ * the right one, so every zap to the left started cold). At the row's end that side has nobody: then the other one, the
+ * only zap left there, so a neighbour is always prepared. */
+static int ahead(void)
+{
+    int j = pl.qi + zap_dir;
+    return j >= 0 && j < pl.queue.n ? zap_dir : -zap_dir;
+}
+
+/* After the picture: stage 1 (the playback token only) for the neighbour behind and the second one
+ * ahead. The one ahead gets token and stream (playstart.c, above); a zap back or a double zap ahead then starts without
+ * a token request (229-318 ms on the C3), a zap back also without the master playlist (ps_prepare_lists). playstart runs
+ * them one after the other on the ui lane and keeps six tokens. Called when PLAYING comes and when the fresh row arrives
+ * while playing. The channel before (pl_last.c) is prepared like the one behind; after a jump to it and back it has the
+ * neighbour's place (pl_zap_prefetch), then the one ahead is prepared like the one behind. */
 void pl_zap_tokens(void)
 {
-    if (!pl_is_live() || pl.queue.n < 2 || !zaps_here()) return;
-    int d = ahead(), back = pl.qi - d, far = pl.qi + 2 * d;
-    if (back >= 0 && back < pl.queue.n) ps_prepare_token(pl.queue.v[back].login);
-    if (far >= 0 && far < pl.queue.n) ps_prepare_token(pl.queue.v[far].login);
+    ps_prepare_lists(NULL);
+    if (!pl_is_live()) return;
+    const Item *last = pl_last_item();
+    int hop = last && pl_last_jumped();
+    if (pl.queue.n >= 2 && zaps_here()) {
+        int d = ahead(), back = pl.qi - d, far = pl.qi + (hop ? d : 2 * d);
+        if (back >= 0 && back < pl.queue.n) ps_prepare_token(pl.queue.v[back].login);
+        if (far >= 0 && far < pl.queue.n) ps_prepare_token(pl.queue.v[far].login);
+        if (hop) back = far;
+        if (back >= 0 && back < pl.queue.n) ps_prepare_lists(pl.queue.v[back].login);
+    }
+    if (last && !hop) ps_prepare_lists(last->login);
 }
 
 static void row_done(void *ud, int dropped)
 {
     RowJob *j = ud;
-    if (!dropped && j->ok && pl.open && pl.has_item && same_channel(&pl.cur, &j->playing)) {
+    if (!dropped && j->ok && pl.open && pl.has_item && pl_same_channel(&pl.cur, &j->playing)) {
         if (j->c.row == ROW_FOLLOWED_LIVE) favorites_front(&j->out);
         int at = -1;
         for (int i = 0; i < j->out.n; i++)
-            if (same_channel(&j->out.v[i], &pl.cur)) { at = i; break; }
+            if (pl_same_channel(&j->out.v[i], &pl.cur)) { at = i; break; }
         if (at >= 0) {
             items_free(&pl.queue);
             pl.queue = j->out;
             memset(&j->out, 0, sizeof j->out);
             pl.qi = at;
-            pl_zap_prefetch();   /* the fresh row's right neighbour */
+            pl_zap_prefetch();   /* the fresh row's neighbour */
             if (pl.status == PS_PLAYING) pl_zap_tokens();
         }
     }
@@ -150,7 +161,17 @@ void pl_zap_prefetch(void)
 {
     if (pl_switcher_prepares()) return;   /* the switcher's card holds the slot until it closes */
     int j = pl.qi + ahead();
-    ps_prefetch_neighbour(pl.queue.n > 1 && j >= 0 && j < pl.queue.n ? &pl.queue.v[j] : NULL);
+    const Item *next = pl.queue.n > 1 && j >= 0 && j < pl.queue.n ? &pl.queue.v[j] : NULL, *last = pl_last_item();
+    ps_prefetch_neighbour(last && (!next || pl_last_jumped()) ? last : next);
+}
+
+/* Android shows nothing here; on the TV nobody saw which channel came: the info corner of the
+ * bar alone, without the bar's focus, so the next Left/Right zaps on */
+void pl_zap_info(void)
+{
+    pl.zap_info_until = app_now() + PL_ZAP_INFO_MS;
+    tween_to(&pl.zap_fade, 1.0f, ANIM_FAST, EASE_COME);
+    app_dirty_at(pl.zap_info_until);
 }
 
 void pl_zap(int dir)
@@ -172,11 +193,7 @@ void pl_zap(int dir)
     Item it = pl.queue.v[j];
     if (it.row == ROW_NONE) it.row = pl.row;
     pl_play_item(&it, NULL, 0);
-    /* Android shows nothing here; on the TV nobody saw which channel came: the info corner
-     * of the bar alone, without the bar's focus, so the next Left/Right zaps on */
-    pl.zap_info_until = app_now() + PL_ZAP_INFO_MS;
-    tween_to(&pl.zap_fade, 1.0f, 150, EASE_FAST_OUT_SLOW_IN);
-    app_dirty_at(pl.zap_info_until);
+    pl_zap_info();
 }
 
 /* ---- lookups of a new item: avatar and login (PlayerViewModel.kt:245-257), follow state (FollowStatusChecker) ---- */
@@ -229,7 +246,7 @@ static void look_run(void *ud)
 static void look_done(void *ud, int dropped)
 {
     LookJob *j = ud;
-    if (!dropped && pl.open && pl.has_item && same_channel(&pl.cur, &j->it)) {
+    if (!dropped && pl.open && pl.has_item && pl_same_channel(&pl.cur, &j->it)) {
         int ch = 0;
         if (j->user_ok) {
             if (!pl.cur.avatar[0]) snprintf(pl.cur.avatar, sizeof pl.cur.avatar, "%s", j->it.avatar);
@@ -276,7 +293,7 @@ static void info_run(void *ud)
 static void info_done(void *ud, int dropped)
 {
     InfoJob *j = ud;
-    if (!dropped && j->ok && pl.open && pl.has_item && same_channel(&pl.cur, &j->it) && same_channel(&pl.cur, &j->got)
+    if (!dropped && j->ok && pl.open && pl.has_item && pl_same_channel(&pl.cur, &j->it) && pl_same_channel(&pl.cur, &j->got)
         && pl_merge_info(&pl.cur, &j->got)) {
         pl_publish();
         pl_announce_info();

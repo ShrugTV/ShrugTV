@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">无法保存：存储空间已满或被锁定。ShrugTV 会继续重试。</string>
+    <string name="webos_backup_title">保存和恢复数据</string>
+    <string name="webos_backup_summary">以文件形式保存在手机上：连接手机后，在手机上打开“设置”。文件包含设置、收藏、历史、统计和自定义主题，不含登录信息。</string>
+    <string name="webos_privacy_h_copy">第二份副本</string>
+    <string name="webos_privacy_copy">应用会保留这些数据的第二份副本（包括登录信息），在文件丢失或损坏时使用：Windows 上位于 %LOCALAPPDATA%\\ShrugTV\\backup 文件夹（便携版：data\\copy），Android TV 上位于应用自己的存储空间，其他应用无法读取。Windows 卸载程序会将它与你的数据一起删除，Android 则随应用一起删除。</string>
+    <string name="webos_privacy_h_file">包含你数据的文件</string>
+    <string name="webos_privacy_file">手机页面上的“保存数据”会把设置、收藏、观看进度、历史、统计和自定义主题写入你点按的那台手机或电脑上的文件。其中不含登录信息。ShrugTV 不会把该文件发送到任何地方。</string>
+    <string name="webos_live_history_auto">记住看过的频道</string>
+    <string name="webos_live_history_auto_summary">观看满一分钟的直播会排在这里和频道切换器的最前面。单个可在卡片菜单中移除，全部可用“清除历史”删除。</string>
+    <string name="webos_past_broadcasts_week">仅最近七天</string>
+    <string name="webos_vods_seen_summary">已看到 90 % 或以上，或至少一半是看直播时看过的；适用于频道页面和主页的各行</string>
+</resources>

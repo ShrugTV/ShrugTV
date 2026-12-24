@@ -54,7 +54,6 @@ typedef struct {
 
 void vp_init(VodPacer *p);
 void vp_free(VodPacer *p);
-void vp_clear(VodPacer *p);                                   /* VodChatPacer.clear */
 void vp_on_message(VodPacer *p, const VodMsg *m);              /* onMessage */
 /* tick(position): due messages go to due[0..max) in offset order (more than max: the oldest are dropped) */
 VodStep vp_tick(VodPacer *p, double position, long long now_ms, VodMsg *due, int max);
@@ -77,8 +76,6 @@ int  vodchat_state(void);
 /* Once a second while shown: position ms of the player -> due messages; returns VodStep (reset/ndue) */
 VodStep vodchat_tick(long position_ms, VodMsg *due, int max);
 /* For VodChatController.runsFor: the same recording and zero point already running */
-int  vodchat_runs_for(long long video_id, double base);
-long long vodchat_video_id(void);
 
 #endif
 
@@ -114,13 +111,6 @@ static void clear_state(VodPacer *p)
     if (p->seen) memset(p->seen, 0, sizeof *p->seen * (size_t)p->seen_cap);
     p->seen_n = 0;
     p->fetched_until = -1;
-}
-
-void vp_clear(VodPacer *p)
-{
-    clear_state(p);
-    p->last_pos = -1;
-    p->last_req = -1;
 }
 
 static unsigned long long id_hash(const char *s)
@@ -497,12 +487,6 @@ void vodchat_stop(void)
 }
 
 int vodchat_state(void) { return V.state; }
-long long vodchat_video_id(void) { return V.video_id; }
-
-int vodchat_runs_for(long long video_id, double base)
-{
-    return V.state == VODCHAT_RUNNING && V.video_id == video_id && V.base == base;
-}
 
 VodStep vodchat_tick(long position_ms, VodMsg *due, int max)
 {

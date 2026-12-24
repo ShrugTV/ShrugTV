@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the PC keyboard and mouse, shown with the keyboard profile (the
+     Windows app) only. -->
+<resources>
+    <!-- number dialog of the settings, keyboard profile: under the value -->
+    <string name="webos_number_hint_pc">Type the number, or change it with Left / Right in steps of %1$d. Enter saves.</string>
+    <!-- follow dialog, keyboard profile -->
+    <string name="webos_follow_title_pc">Follow on Twitch</string>
+    <string name="webos_follow_hint_pc">Open the page in the browser or scan the code with the Twitch app to follow or unfollow. Then close with Esc.</string>
+    <!-- tour, "In the player" and "Shortcut keys": the PC keyboard -->
+    <string name="webos_tour_key_chat_keys_pc">F5 or C: chat on or off</string>
+    <string name="webos_tour_key_volume_keys_pc">+ and −, Ctrl+arrows or the mouse wheel: volume; 0 or M: mute</string>
+    <string name="webos_tour_key_pause_pc">Space or K: pause and play on</string>
+    <string name="webos_tour_key_full_pc">F or F11: full screen on or off</string>
+</resources>

@@ -7,7 +7,6 @@
 
 void media_windows_bind(SDL_Window *w, SDL_Renderer *r);   /* once, after the renderer exists */
 void media_compose(void);      /* after the UI is drawn, before the present: the video where the UI left alpha 0 */
-void media_presented(void);    /* after the present */
 
 /* The neighbour buffered ahead, Windows only, main thread, used by playstart.c:
  * media_warm(url)        the second player plays url muted and unseen at the live edge (NULL stops it); 0 = not now:
@@ -26,12 +25,23 @@ int bridge__win_lead(int slot);   /* the start lead in segments of the slot's la
  * mpvw_bridge_status the local server's status line for Twitch's answer: 401/403/404/410 pass through, no answer at
  *                    all is 504, the rest 502
  * mpvw_cause_line    1 if an mpv log line names a cause (HTTP error, failed to open, codec, timed out ...)
+ * mpvw_cert_line     1 if it says that the server's certificate was refused
+ * mpvw_pic_plan      what the picture thread does when mpv woke it: PIC_DRAW a picture, PIC_TAKE
+ *                    mpv's frame without drawing it, PIC_NONE. fresh: mpv has a new frame; redraw: the current one is
+ *                    wanted again (another size, back in sight); seen: somebody sees it and a texture is free;
+ *                    ui_first: the last picture was slow and the UI wants to draw, so this one is left out; since_ms:
+ *                    the time since the last picture, every_ms: at most one in that time (0 = each frame)
+ * mpvw_pic_slow_ms   from when on a picture is slow, at that screen refresh: 30 ms, at least two and a half refreshes
  * mpvw_error_text    "mpv: <what> (<cause>)" for playerr.c: URLs cut out (they carry the token), FFmpeg's
  *                    "HTTP error 403" as "HTTP 403", a 504 also as "timed out" */
 int         mpvw_lead_index(int lead);
 double      mpvw_start_pdt(const char *text, int lead);
 const char *mpvw_bridge_status(long status, int answered);
 int         mpvw_cause_line(const char *line);
+int         mpvw_cert_line(const char *line);
+typedef enum { PIC_NONE, PIC_TAKE, PIC_DRAW } PicPlan;
+PicPlan     mpvw_pic_plan(int fresh, int redraw, int seen, int ui_first, unsigned since_ms, unsigned every_ms);
+unsigned    mpvw_pic_slow_ms(int hz);
 void        mpvw_error_text(const char *what, const char *cause, char *out, size_t n);
 
 #endif

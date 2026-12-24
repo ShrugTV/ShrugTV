@@ -7,6 +7,8 @@
  *   2  layout: wrap, ellipsis, alignment, tracking off/on, line height, underline/strike/italic, with box outlines
  *   3  calibration: texts of reference shot 59 (settings) in their Android styles, one per row, for the ink-box
  *      width comparison (positions differ from the shot)
+ *   4  symbols without U+FE0F that only the emoji atlas has: drawn as emoji without a look at the device's fonts
+ *   5  Arabic and Hebrew: joined, right to left, with numbers, Latin words, emoji, marks, wrapped and cut
  * The strings are test data, not UI texts (they never reach a user).
  */
 #include "app.h"
@@ -95,6 +97,8 @@ static void page_scripts(void)
               &st, NULL, 60, y, 0xFFF2F2F5);
     TextStyle chat = text_style(14, FW_REGULAR);
     text_draw("alpha 0.4 \xF0\x9F\x98\x82", &chat, NULL, 1300, y, 0x66F2F2F5);
+    /* emoji newer than the atlas (U+1FAFF is not assigned yet): an empty field, also with a skin tone, no box */
+    text_draw("new [\xF0\x9F\xAB\xBF] [\xF0\x9F\xAB\xBF\xF0\x9F\x8F\xBD]", &chat, NULL, 1600, y, 0xFFF2F2F5);
     y += 60;
     static const char *fam[] = { "Inter", "Sans (Roboto)", "Serif (Noto Serif)", "Mono (Droid Sans Mono)" };
     static const int ws[] = { 300, 400, 500, 600, 700, 800, 900 };
@@ -118,6 +122,14 @@ static void page_scripts(void)
     text_draw("\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82 \xCE\x93\xCE\xB5\xCE\xB9\xCE\xB1 \xC5\x81\xC3\xB3"
               "d\xC5\xBA \xC4\x9F\xC3\xBC\xC5\x9F \xE0\xA4\xA8\xE0\xA4\xAE\xE0\xA4\xB8\xE0\xA5\x8D\xE0\xA4\xA4\xE0\xA5"
               "\x87 \xE1\x8F\xA3", &st, NULL, 60, y, 0xFFF2F2F5);
+}
+
+static void page_symbols(void)
+{
+    TextStyle st = text_style(14, FW_REGULAR);
+    label("Symbols without U+FE0F: smiley, check mark, skull, cloud, snowman, female sign", 60, 40);
+    text_draw("hi \xE2\x98\xBA \xE2\x9C\x94 \xE2\x98\xA0 \xE2\x98\x81 \xE2\x98\x83 \xE2\x99\x80 end", &st, NULL, 60,
+              64, 0xFFF2F2F5);
 }
 
 static void boxed(const char *s, const TextStyle *st, TextBox box, float x, float y, const char *what)
@@ -170,6 +182,29 @@ static void page_layout(void)
     }
 }
 
+static void page_rtl(void)
+{
+    static const char *const t[] = {
+        "مرحبا بالجميع، كيف حالكم اليوم؟",
+        "שלום לכולם, מה שלומכם היום?",
+        "البث يبدأ الساعة 20:30 مع World of Warcraft (الموسم 3)!",
+        "hello مرحبا 😀 لا بأس 123 שלום (test)",
+        "السَّلَامُ عَلَيْكُمْ سلام دنیا، گپ و چای  اردو میں ہے",
+        "שָׁלוֹם עֲלֵיכֶם" };
+    static const float sp[] = { 10, 14, 24 };
+    float y = 30;
+    for (int k = 0; k < COUNT_OF(sp); k++) {
+        TextStyle st = text_style(sp[k], k == 1 ? FW_BOLD : FW_REGULAR);
+        for (int i = 0; i < COUNT_OF(t); i++, y += text_line_height(&st) + 6) text_draw(t[i], &st, NULL, 60, y, 0xFFF2F2F5);
+        y += 16;
+    }
+    TextStyle st = text_style(12, FW_REGULAR);
+    boxed(t[2], &st, (TextBox){ 300, 0, TXT_LEFT }, 1100, 60, "wrap, 300 px");
+    boxed(t[2], &st, (TextBox){ 300, 1, TXT_LEFT }, 1100, 240, "1 line + ellipsis");
+    boxed(t[1], &st, (TextBox){ 300, 0, TXT_RIGHT }, 1480, 60, "right");
+    boxed(t[3], &st, (TextBox){ 300, 1, TXT_CENTER }, 1480, 240, "centre, ellipsis");
+}
+
 static void enter(Screen *s, const void *arg) { ((St *)s->st)->page = arg ? *(const int *)arg : 0; }
 static int key(Screen *s, const KeyEv *k) { (void)s; (void)k; return 0; }
 static void draw(Screen *s)
@@ -179,6 +214,8 @@ static void draw(Screen *s)
     case 1: page_scripts(); break;
     case 2: page_layout(); break;
     case 3: page_settings(); break;
+    case 4: page_symbols(); break;
+    case 5: page_rtl(); break;
     default: page_calibration(); break;
     }
 }
@@ -188,7 +225,7 @@ static const ScreenDef gallery_text_def = { "gallery_text", sizeof(St), SCR_OPAQ
 
 void gallery_text(int page)
 {
-    page = page < 0 ? 0 : page % 4;
+    page = page < 0 ? 0 : page % 6;
     Screen *top = nav_top();
     if (top && top->def == &gallery_text_def) ((St *)top->st)->page = page;
     else nav_push(&gallery_text_def, &page);

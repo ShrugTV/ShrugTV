@@ -64,8 +64,11 @@ typedef struct {
     int hour;
 } WatchSession;
 void stats_upsert(const WatchSession *w);
+void stats_checkpoint(const WatchSession *w);          /* the running session: in memory like stats_upsert, on disk only
+                                                          the small watch_session.json until stats_upsert */
 int  stats_range(const char *from_day, const char *to_day, WatchSession **out);   /* caller frees *out */
 int  stats_oldest_day(char out[11]);                    /* 0 = no data */
+int  stats_saw_live(const Item *vod);                   /* a past broadcast of which at least half was watched live */
 void stats_clear(void);
 void stats_prune(void);                                 /* pref_stats_keep_months */
 
@@ -78,8 +81,10 @@ void  homecache_clear(void);
 int  priv_read(const char *name, char **json);          /* 0 = read; caller frees *json */
 int  priv_write(const char *name, const char *json);    /* atomic */
 
-/* Full backup (data.md 7.3, data-12): format 2, both apps. DECISION GATE: stays "unsupported" (-2) until the author
- * decided; the signature is reserved so the companion and settings packages can link against it. */
+/* Full backup (data.md 7.3, format 2,; src/companion/api_backup.c): what = a mask of 1u << StoreKind
+ * (favourites, live history, progress, clips seen, statistics), 0 = all of them. The export writes the members into the
+ * object that is open in w (0 = ok, -1 = no memory); the import merges what root has of them and returns how many
+ * entries were new or newer, with the counts per kind in report. */
 int  store_export_json(struct JsonW *w, unsigned what);
 int  store_import_json(const struct Sj *root, unsigned what, char *report, size_t n);
 

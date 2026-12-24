@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the tour's text size card (docs/arch/P29.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_tour_size_intro">应用和聊天一起调整。图片按实际大小显示所选档位。</string>
+    <string name="webos_tour_size_normal">标准</string>
+    <string name="webos_tour_size_large">大</string>
+    <string name="webos_tour_size_xlarge">特大</string>
+    <string name="webos_tour_size_later">以后更改：设置 → %1$s → %2$s</string>
+</resources>

@@ -478,6 +478,7 @@ static int fetch_all(Fetch *f)
     }
     fetch_loop(f, 1);
     for (int k = 0; k < nt; k++) SDL_WaitThread(th[k], NULL);
+    f->ctl = NULL;
     return SDL_AtomicGet(&ctl[2]) ? -1 : SDL_AtomicGet(&ctl[1]);
 }
 
@@ -499,7 +500,8 @@ int clips_pool_cached(const ClipsSettings *s, ItemList *out, int *fresh)
 
 /* ---- the pools on disk ----
  * Every pool a network load built goes to HOME/clips/pool_<hash of its key>.bin (clips_pool_pack, written on the io
- * thread); the page shows it at once when the app run has none in memory and loads it again behind it. */
+ * thread, without waiting for the disk: clips_pool_unpack refuses a file that was cut short); the page shows it at once
+ * when the app run has none in memory and loads it again behind it. */
 static char *disk_path(char *out, size_t n, const char *key)
 {
     char dir[600], name[40];
@@ -517,7 +519,7 @@ typedef struct { char path[700]; char *data; size_t n; } DiskWrite;
 static void disk_write_io(void *ud)
 {
     DiskWrite *w = ud;
-    if (fs_write_atomic(w->path, w->data, w->n) != 0) LOGW(TAG, "pool: could not write %s", w->path);
+    if (fs_write_cache(w->path, w->data, w->n) != 0) LOGW(TAG, "pool: could not write %s", w->path);
     free(w->data);
     free(w);
 }
@@ -812,15 +814,6 @@ int clips_pool_more(const ClipsSettings *s, ItemList *out)
 
 /* ---- clipsfeed.h (home rows, companion, other screens) ---- */
 
-static int period_of_days(int days)
-{
-    if (days <= 0) return CP_ALL;
-    if (days <= 1) return CP_DAY;
-    if (days <= 7) return CP_WEEK;
-    if (days <= 30) return CP_MONTH;
-    return CP_YEAR;
-}
-
 static void take(ItemList *out, const ItemList *pool, int max, RowType row)
 {
     for (int i = 0; i < pool->n && (max <= 0 || i < max); i++) {
@@ -829,59 +822,6 @@ static void take(ItemList *out, const ItemList *pool, int max, RowType row)
         *it = pool->v[i];
         it->row = row;
     }
-}
-
-/* helix/clips of one category or channel (clip rows of the category and channel pages) */
-static int fetch_by(const ClipsQuery *q, const ClipsSettings *s, ItemList *out)
-{
-    char from[32] = "", path[400];
-    if (q->period_days > 0) {
-        int64_t t = wall_ms() - (int64_t)q->period_days * 86400000LL;
-        t -= ((t % 1000) + 1000) % 1000;
-        fmt_rfc3339_ms(t, 0, from);
-    }
-    int first = q->max > 0 && q->max < 100 ? q->max : 100;
-    snprintf(path, sizeof path, "clips?%s=%s&first=%d%s%s", q->source == CF_CATEGORY ? "game_id" : "broadcaster_id", q->id,
-             first, from[0] ? "&started_at=" : "", from);
-    TapiOpts o = { NETP_BACKGROUND, 0, 0 };
-    Sj *root = NULL;
-    int st = tapi_helix(&o, path, &root);
-    if (st != 200 || !root) { sj_free(root); out->failed = 1; return -1; }
-    ItemList got = { 0 };
-    tapi_items(&got, sj_get(root, "data"), tapi_item_clip, q->source == CF_CATEGORY ? ROW_CATEGORY : ROW_CHANNEL_CLIPS);
-    sj_free(root);
-    tapi_users_fill(&o, &got);
-    games_lookup(&got, s);
-    int mode = q->hide_seen ? CSEEN_HIDE : s->seen;
-    mark_seen(&got, mode);
-    for (int i = 0; i < got.n; i++) {
-        if (mode == CSEEN_HIDE && got.v[i].seen) continue;
-        Item *it = items_add(out);
-        if (it) *it = got.v[i];
-    }
-    items_free(&got);
-    return 0;
-}
-
-int clipsfeed_fetch(const ClipsQuery *q, ItemList *out)
-{
-    if (!q || !out) return -1;
-    ClipsSettings s;
-    clips_settings_get(&s);
-    if (q->source == CF_CATEGORY || q->source == CF_CHANNEL) return fetch_by(q, &s, out);
-    /* CF_TOP = the page's choices (the home row "Top clips"); CF_FOLLOWED / CF_FAVORITES pick the channels and, with
-     * period_days, the period */
-    if (q->source == CF_FOLLOWED) s.source = CSRC_FOLLOWED;
-    if (q->source == CF_FAVORITES) s.source = CSRC_FAVORITES;
-    if (q->source != CF_TOP) s.period = period_of_days(q->period_days);
-    if (q->hide_seen) s.seen = CSEEN_HIDE;
-    ItemList pool = { 0 };
-    int failed = 0;
-    int rc = clips_pool_load(&s, 0, &pool, &failed);
-    take(out, &pool, q->max, q->source == CF_TOP ? ROW_CLIPS : ROW_CLIPS_PAGE);
-    out->failed = failed || rc != 0;
-    items_free(&pool);
-    return rc;
 }
 
 typedef struct { int top_on, surprise_on; } RowsOn;

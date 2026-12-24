@@ -4,9 +4,9 @@ r"""Builds the companion page table: build/<out>/gen/companion_assets.h + compan
   python tools/gen_companion.py --tree <tree> --out <gen dir>
   python tools/gen_companion.py --tree <tree> --list        prints every served file with its ETag and ?v= value
 
-Input: <tree>/assets/companion/**, a byte copy of the Android app's app/src/main/assets/companion/ at the commit pinned
-in tools/android_ref.txt (docs/arch/ARCHITECTURE.md 5). The page itself is never edited; this generator does at build
-time what CompanionServer.builtAsset does at run time on Android (docs/parity/companion.md 3.3-3.4):
+Input: <tree>/assets/companion/**, first a copy of the Android app's page, developed here since (docs/arch/P15.md).
+This generator does at build time what CompanionServer.builtAsset does at run time on Android (docs/parity/companion.md
+3.3-3.4):
   - index.html per language: "<!--i18n-->" -> the en.js tag (+ the language's tag), joined with "\n";
     "/app.js" and "/theme.js" get ?v=<crc of the raw file>, "/app.css" gets ?v=<crc of the rewritten css>
   - app.css: "/fonts/inter-NNN.woff2)" -> "/fonts/inter-NNN.woff2?v=<crc>)"

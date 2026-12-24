@@ -1,7 +1,7 @@
 /*
  * Clips layout CLIP TV (P24; browse-14; Android ui/tv/clips/ClipTvScreen.kt; browse.md 4.7).
  * Black page, the hero clip over the whole screen (its muted video, pref_clips_live_preview: at the end the next clip comes on, or it repeats while the strip has the focus) under
- * two shades. Top: "CLIP TV", "%d clips · %d min", the menus with labels (period, channels, sort). Left: the stations
+ * two shades. Top: the common header (cu_head_draw) with the station's length, "%d clips · %d min". Left: the stations
  * (all clips, up to 6 categories with 2 or more clips, short ones), focusing one selects it. Bottom: the hero's
  * channel line, title and hint, "UP NEXT" and the station's first 40 clips.
  */
@@ -19,16 +19,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define X0 160.0f                     /* Android 40 dp; 160 px make room for home's icon rail */
-#define RIGHT (SCREEN_W - 80.0f)      /* 1840 on the TV */
-#define TOP 44.0f
-#define SIDE_Y 148.0f
 #define SIDE_W 380.0f
 #define SIDE_LIST_H 336.0f
 #define ST_H 80.0f
-#define ST_GAP 6.0f
+#define ST_GAP SPACE(1)
+#define ST_GROW 6.0f                  /* a focused station grows by 1.1 */
 #define STRIP_W 248.0f
-#define STRIP_GAP 20.0f
+#define STRIP_GAP SPACE(3)
 #define STRIP_MAX 40
 
 static float strip_h(void) { return floorf(STRIP_W * 9.0f / 16.0f + 0.5f); }
@@ -42,25 +39,6 @@ static const Station *station(const ClipsPage *P)
 }
 
 static int st_item(const ClipsPage *P, const Station *s, int i) { return P->tv.st_idx[s->off + i]; }
-
-static int head_items(const ClipsPage *P, HItem *h)
-{
-    static const int kinds[3] = { MK_PERIOD, MK_SOURCE, MK_SORT };
-    float w[3], total = 0;
-    for (int i = 0; i < 3; i++) { w[i] = cu_menu_width(P, kinds[i], 1, 0); total += w[i] + (i ? dp(8) : 0); }
-    float x = RIGHT - total;
-    for (int i = 0; i < 3; i++) {
-        h[i].type = H_MENU;
-        h[i].idx = kinds[i];
-        h[i].labelled = 1;
-        h[i].x = x;
-        h[i].y = TOP;
-        h[i].w = w[i];
-        h[i].h = CU_BTN_H;
-        x += w[i] + dp(8);
-    }
-    return 3;
-}
 
 static int add_station(ClipsPage *P, const char *key, const char *name)
 {
@@ -113,7 +91,7 @@ static void tv_list_changed(ClipsPage *P)
     P->tv.side.viewport = SIDE_LIST_H;
     P->tv.side.content = P->tv.n_st * ST_H + (P->tv.n_st - 1) * ST_GAP;
     P->tv.strip_sc.viewport = SCREEN_W;
-    P->tv.strip_sc.content = X0 + n * STRIP_W + (n > 0 ? (n - 1) * STRIP_GAP : 0) + X0;
+    P->tv.strip_sc.content = CU_X0 + n * STRIP_W + (n > 0 ? (n - 1) * STRIP_GAP : 0) + CU_X0;
     if (P->zone == Z_BODY && n == 0) P->zone = Z_SIDE;
 }
 
@@ -146,10 +124,10 @@ static void focus_strip(ClipsPage *P, int i)
     P->zone = Z_BODY;
     P->tv.strip = i;
     snprintf(P->tv.focus_clip, sizeof P->tv.focus_clip, "%s", cp_shown(P, st_item(P, s, i))->id);
-    scroller_focus(&P->tv.strip_sc, X0 + i * (STRIP_W + STRIP_GAP), STRIP_W, PIVOT_DEFAULT);
+    scroller_focus(&P->tv.strip_sc, CU_X0 + i * (STRIP_W + STRIP_GAP), STRIP_W, PIVOT_DEFAULT);
     if (!strcmp(s->key, "all")) {                                    /* Watch only on station "all" */
         float right = P->tv.strip_sc.s.target + SCREEN_W;
-        int last = (int)((right - X0) / (STRIP_W + STRIP_GAP));
+        int last = (int)((right - CU_X0) / (STRIP_W + STRIP_GAP));
         if (last >= n) last = n - 1;
         cp_watch(P, last > i ? last : i);
     }
@@ -162,8 +140,6 @@ static void tv_focus_first(ClipsPage *P)
 
 static int tv_key(ClipsPage *P, const KeyEv *k)
 {
-    HItem h[HEAD_MAX];
-    int nh = head_items(P, h);
     int moving = k->act == KA_DOWN || k->act == KA_REPEAT;
     int ok = (k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK;
     const Station *s = station(P);
@@ -179,10 +155,10 @@ static int tv_key(ClipsPage *P, const KeyEv *k)
             }
             return 1;
         }
-        return cu_head_key(P, h, nh, k);
+        return cu_head_key(P, k);
     }
     if (P->zone == Z_RETRY) {
-        if (k->code == K_UP && moving && nh > 0) cu_head_focus(P, &h[0]);
+        if (k->code == K_UP && moving) cu_head_enter(P, 0);
         return 1;
     }
     if (P->zone == Z_SIDE) {
@@ -200,7 +176,7 @@ static int tv_key(ClipsPage *P, const KeyEv *k)
         if (!moving) return 0;
         if (k->code == K_UP) {
             if (P->tv.focus_st > 0) focus_station(P, P->tv.focus_st - 1);
-            else if (nh > 0) cu_head_focus(P, &h[0]);
+            else cu_head_enter(P, 0);
         } else if (k->code == K_DOWN) {
             if (P->tv.focus_st + 1 < P->tv.n_st) focus_station(P, P->tv.focus_st + 1);
             else if (n > 0) {                                         /* the strip: its first clip on screen */
@@ -216,7 +192,7 @@ static int tv_key(ClipsPage *P, const KeyEv *k)
         const Item **q = malloc(sizeof *q * (size_t)(m > 0 ? m : 1));
         if (q) {
             for (int i = 0; i < m; i++) q[i] = cp_shown(P, st_item(P, s, from + i));
-            cp_play(P, q[0], q, m);
+            if (m > 0) cp_play(P, q[0], q, m);
             free(q);
         }
         return 1;
@@ -271,33 +247,39 @@ static void draw_station(ClipsPage *P, int i, float y)
     const Station *st = &P->tv.st[i];
     const Station *cur = station(P);
     int chosen = st == cur, focused = P->zone == Z_SIDE && !P->menu_open && P->tv.focus_st == i;
-    Rectf r = rectf(X0, y, SIDE_W, ST_H);
+    Rectf r = rectf(CU_X0, y, SIDE_W, ST_H);
     FocusLook f = focus_fx(fid(P, 't', i), FX_LIB_BUTTON, focused, 0);
     focus_hit_rect(fid(P, 't', i), r, focused);   /* no ring: pointer hits (#476) */
     gfx_push_scale(r.x + r.w / 2, r.y + r.h / 2, f.scale);
     /* chosen but not focused: accent text and a slim accent bar at the start, no light fill (buttons B,
      * H13); focused: the white fill */
-    if (focused) gfx_rrect(r, rad(10), 0xFFFFFFFFu);
-    else if (chosen) gfx_rrect(rectf(r.x, r.y + dp(9), dp(3), r.h - dp(18)), dp(1.5f), T.c.accentLight);
-    Argb fg = focused ? 0xFF000000u : chosen ? T.c.accentLight : 0xFFFFFFFFu;
+    if (focused) gfx_rrect(r, rad(RAD_S), ARGB(0xFF, TV.c.ink));
+    else if (chosen) gfx_rrect(rectf(r.x, r.y + dp(9), dp(3), r.h - dp(18)), dp(1.5f), TV.c.accentLight);
+    Argb fg = focused ? 0xFF000000u : chosen ? TV.c.accentLight : 0xFFFFFFFFu;
     char num[8], cnt[16];
     snprintf(num, sizeof num, "%02d", i + 1);
     snprintf(cnt, sizeof cnt, "%d", st->n);
-    TextStyle ns = cu_btn_style(10, FW_BOLD), ms = cu_btn_style(12, chosen ? FW_BOLD : FW_REGULAR),
-              cs = cu_btn_style(9, FW_REGULAR);
-    float cy = r.y + r.h / 2, x = r.x + dp(10);
+    TextStyle ns = cu_btn_style(FS_LABEL, FW_BOLD), ms = cu_btn_style(FS_TEXT, chosen ? FW_BOLD : FW_REGULAR),
+              cs = cu_btn_style(FS_SUB, FW_REGULAR);
+    float cy = r.y + r.h / 2, x = r.x + SPACE(3);
     text_draw(num, &ns, NULL, x, cy - text_line_height(&ns) / 2, fg);
-    x += dp(18) + dp(8);
+    x += SPACE(6);
     float cw = ceilf(text_measure(cnt, &cs, NULL).w);
-    float nw = r.x + r.w - dp(10) - cw - dp(8) - x;
+    float nw = r.x + r.w - SPACE(3) - cw - SPACE(2) - x;
     TextBox one = { nw > 1 ? nw : 1, 1, TXT_LEFT };
     text_draw(st->name, &ms, &one, x, cy - text_line_height(&ms) / 2, fg);
-    text_draw(cnt, &cs, NULL, r.x + r.w - dp(10) - cw, cy - text_line_height(&cs) / 2, fg);
+    text_draw(cnt, &cs, NULL, r.x + r.w - SPACE(3) - cw, cy - text_line_height(&cs) / 2, fg);
     gfx_pop_scale();
 }
 
 static void tv_draw(ClipsPage *P)
 {
+    if (P->n_shown == 0) {                /* nothing on air: a page like the other layouts', no empty headings */
+        gfx_page_background(rectf(0, 0, SCREEN_W, SCREEN_H));
+        cu_note(P);
+        cu_head_draw(P, "", 0);
+        return;
+    }
     gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xFF000000u);
     const Station *s = station(P);
     const Item *hero = hero_of(P, s);
@@ -334,33 +316,17 @@ static void tv_draw(ClipsPage *P)
     gfx_shade(all, &hs);
     gfx_pop_clip();
 
-    /* top row */
-    HItem h[HEAD_MAX];
-    int nh = head_items(P, h);
-    {   /* the title block of every layout (cu_title_draw, H12): the layout's name and length */
-        char len[96] = "";
-        if (s && s->n > 0) {
-            long secs = 0;
-            for (int i = 0; i < s->n; i++) secs += cp_shown(P, st_item(P, s, i))->duration_s;
-            TRF(len, sizeof len, S_clips_tv_length, TA_D(s->n), TA_D((secs + 59) / 60));
-        }
-        const char *name = tr_arr(A_display_clips_layout, CL_TV);
-        float room = (nh > 0 ? h[0].x : RIGHT) - dp(16) - X0;
-        if (len[0] && cu_title_width(name ? name : "Clip TV", len) > room) len[0] = 0;
-        cu_title_draw(name ? name : "Clip TV", len, X0, TOP, CU_BTN_H, 1);
-    }
-
     /* the stations */
-    TextStyle hs2 = text_style(9, FW_BOLD);
+    TextStyle hs2 = text_style(FS_LABEL, FW_BOLD);
     char up[64];
     cu_upper(tr(S_clips_tv_channels), up, sizeof up);
-    text_draw(up, &hs2, NULL, X0 + dp(10), SIDE_Y, 0xB3FFFFFFu);
-    float y = SIDE_Y + text_line_height(&hs2) + dp(4) + dp(3);
-    float nh2 = cu_note(P, X0 + dp(10), y, SIDE_W - dp(10));
-    if (nh2 > 0) y += nh2 + dp(3);
-    if (P->tv.n_st > 0 && P->n_shown > 0) {
+    float y = cu_body_y();
+    text_draw(up, &hs2, NULL, CU_X0 + SPACE(3), y, 0xB3FFFFFFu);
+    y += text_line_height(&hs2) + SPACE(2);
+    if (P->tv.n_st > 0) {
         float off = scroller_offset(&P->tv.side);
-        gfx_push_clip(rectf(0, y, X0 + SIDE_W + 40, SIDE_LIST_H));
+        /* a little more than the list: the focused first and last station keep the growth of their pill */
+        gfx_push_clip(rectf(0, y - ST_GROW, CU_X0 + SIDE_W + 40, SIDE_LIST_H + 2 * ST_GROW));
         for (int i = 0; i < P->tv.n_st; i++) {
             float sy = y + i * (ST_H + ST_GAP) - off;
             if (sy > y + SIDE_LIST_H || sy + ST_H < y) continue;
@@ -374,24 +340,24 @@ static void tv_draw(ClipsPage *P)
 
     /* bottom block: hero info, "UP NEXT", the strip */
     float sy = strip_y();
-    TextStyle nx = text_style(9, FW_BOLD);
-    float next_y = sy - dp(4) - dp(10) - text_line_height(&nx);
+    TextStyle nx = text_style(FS_LABEL, FW_BOLD);
+    float next_y = sy - SPACE(3) - text_line_height(&nx);
     cu_upper(tr(S_clips_tv_next), up, sizeof up);
-    text_draw(up, &nx, NULL, X0, next_y, 0xCCFFFFFFu);
+    text_draw(up, &nx, NULL, CU_X0, next_y, 0xCCFFFFFFu);
     if (hero) {
-        TextStyle hint = text_style(9, FW_REGULAR);
+        TextStyle hint = text_style(FS_NOTE, FW_REGULAR);
         float hh = text_line_height(&hint);
-        float th = cu_text(hero->title, 24, FW_EXTRABOLD, 28, dp(620), 2, 0, 0, 0, 0);
-        TextStyle ls = text_style(11, FW_REGULAR);
+        float th = cu_text(hero->title, FS_HEADLINE, FW_EXTRABOLD, dp(620), 2, 0, 0, 0, 0);
+        TextStyle ls = text_style(FS_TEXT, FW_REGULAR);
         float lh = text_line_height(&ls) > dp(20) ? text_line_height(&ls) : dp(20);
-        float by = next_y - dp(10) - (lh + dp(6) + th + dp(6) + hh);
+        float by = next_y - SPACE(3) - (lh + dp(6) + th + dp(6) + hh);
         char views[64], ago[64], extra[160];
         cu_views(hero, views, sizeof views);
         cu_ago(hero, ago, sizeof ago);
         clips_join(extra, sizeof extra, views, ago, "");
-        cu_channel_line(P, hero, X0, by, dp(20), 11, extra, RIGHT - X0, T.c.textMuted);
-        cu_text(hero->title, 24, FW_EXTRABOLD, 28, dp(620), 2, X0, by + lh + dp(6), 0xFFFFFFFFu, 1);
-        text_draw(tr(S_clips_tv_hint), &hint, NULL, X0, by + lh + dp(6) + th + dp(6), 0xB3FFFFFFu);
+        cu_channel_line(P, hero, CU_X0, by, dp(20), FS_TEXT, extra, CU_RIGHT - CU_X0, TV.c.textMuted);
+        cu_text(hero->title, FS_HEADLINE, FW_EXTRABOLD, dp(620), 2, CU_X0, by + lh + dp(6), 0xFFFFFFFFu, 1);
+        text_draw(tr(S_clips_tv_hint), &hint, NULL, CU_X0, by + lh + dp(6) + th + dp(6), 0xB3FFFFFFu);
     }
     int n = s ? (s->n < STRIP_MAX ? s->n : STRIP_MAX) : 0;
     float off = scroller_offset(&P->tv.strip_sc);
@@ -399,16 +365,22 @@ static void tv_draw(ClipsPage *P)
     for (int pass = 0; pass < 2; pass++) {
         for (int i = 0; i < n; i++) {
             if ((pass == 0) == (i == f)) continue;                    /* the focused tile last */
-            float tx = X0 + i * (STRIP_W + STRIP_GAP) - off;
+            float tx = CU_X0 + i * (STRIP_W + STRIP_GAP) - off;
             if (tx > SCREEN_W || tx + STRIP_W < 0) continue;
             const Item *it = cp_shown(P, st_item(P, s, i));
             int layered;
             cu_dim_begin(rectf(tx - 24, sy - 24, STRIP_W + 48, strip_h() + 48), it->dimmed, &layered);
-            cu_tile(P, fid(P, 'v', i), it, rectf(tx, sy, STRIP_W, strip_h()), rad(10), 0, 0, 1, i == f);
+            cu_tile(P, fid(P, 'v', i), it, rectf(tx, sy, STRIP_W, strip_h()), 0, i == f);
             cu_dim_end(it->dimmed, layered);
         }
     }
-    cu_head_draw(P, h, nh);
+    char len[96] = "";
+    if (s && s->n > 0) {
+        long secs = 0;
+        for (int i = 0; i < s->n; i++) secs += cp_shown(P, st_item(P, s, i))->duration_s;
+        TRF(len, sizeof len, S_clips_tv_length, TA_D(s->n), TA_D((secs + 59) / 60));
+    }
+    cu_head_draw(P, len, 1);
 }
 
 const ClipsLayoutOps clips_tv_ops = { tv_reset, tv_list_changed, tv_focus_first, tv_key, tv_focused_item, tv_draw };

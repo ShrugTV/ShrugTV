@@ -1,6 +1,6 @@
 {
   "id": "com.shrug.shrugtv.webos",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "vendor": "ShrugTV",
   "type": "native",
   "main": "shrugtv",

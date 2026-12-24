@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of multiview's two arrangements (docs/arch/P26.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_multi_large_small">大きい画面と小さい画面</string>
+    <string name="webos_multi_same_size">同じ大きさ</string>
+    <string name="webos_multi_swap_hint">%1$s: 画面を入れ替える</string>
+</resources>

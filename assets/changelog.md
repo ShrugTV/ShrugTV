@@ -1,5 +1,70 @@
 <!-- Generated from the changelog by tools/gen_changelog.py; do not edit by hand. -->
 
+## 3.9.0 – 2026-12-24
+
+### New
+- **Home screen "Cinema"**: the selected stream fills the whole screen, with a row of large cards below. Settings -> Appearance -> Home screen layout; "Classic" stays the default.
+- **Chat**: pause it and read back, with the wheel over it (Windows) or "Read chat" under "More" (TV). Emotes and names are suggested while you write, and you can reply to a message.
+- **Previous channel**: one key goes back to the channel you watched before, and forth again. 0 on the remote, Tab on Windows; on Fire TV press Up, Left, OK. The channel switcher marks it.
+- **Settings search**: the first entry on the left, the yellow key, or just start typing on a PC. It searches titles, descriptions and common words in all twelve languages and jumps to the row.
+- **Captions**: when a stream carries closed captions, a button in the player's bar turns them on.
+- **Save and restore your data**: on the phone page, as a file with your settings, favorites, history, watch progress, statistics and own skins, also for moving to another device. The sign-in is not in it.
+- **Multiview**: one large and one small picture instead of two halves, with a button in the player's bar. OK swaps the two, and the choice is remembered.
+- **Recordings**: the parts Twitch has muted are grey on the timeline, and OK skips them.
+- **Next streams**: the home row "Live soon" lists your favorites that plan a stream within the next 24 hours, and the page of an offline channel shows when the next one is planned.
+- **Without an account**: the home page shows top streams, top categories and top streams in your language. Search, the clips of a category and the live chat work without signing in too.
+- **Search**: the empty search page offers your last eight searches and the channels you follow. Followed channels that match come first.
+- **Arabic and Hebrew** are readable: letters are joined and run from right to left, in chat, titles and channel names.
+- **LG at rest**: the home screen darkens after five minutes without a key and then shows pictures of the live channels you follow. OK starts the one shown.
+- **Windows and Android TV updates**: "Install now" in the notice about a new version downloads it, checks its signature and installs it. Nothing is installed without your key press; Android asks again itself, and a portable copy on Windows opens the release page. This version you install by hand one last time.
+- **Windows media keys**: they work while another program is in front, and the volume display and the lock screen show channel, title and picture. The task bar preview has buttons for previous, pause and next.
+- **Notifications**: a hint when a favorite switches its category, if you like only for the categories you name. Off by default.
+- **Home Assistant**: encrypted connections (ssl:// or mqtts://, with a certificate from a known authority), a line that says what is wrong with the connection, an event when a followed channel switches its category, and a sensor "Screen not needed" that is on while only the sound plays and nobody presses a key.
+
+### Changed
+- **Settings in a new order**: nine groups instead of fourteen entries. The start page has its own short list, statistics and clips share a page, language, clearing data and the info pages are under App. Every value stays.
+- **Home screen**: the rows start higher, so more of them is visible, and one list in the settings switches and orders them. The menu of a card is shorter, and hiding a channel or category works at once in every row.
+- **Recently watched live** fills itself: a stream you watched for a minute comes first in the row, and the channel switcher follows the same order. Off: Settings -> Start & home screen -> Rows -> Remember watched channels.
+- **Past broadcasts** you watched at least half live count as watched. New for the row: only the last seven days.
+- **Clips**: larger titles, names and numbers with more room between the cards; the four layouts share one header, whose choices stay in the same place and are no longer cut off.
+- **Chat connection**: it is encrypted now. Only when that is impossible in your network does the app fall back to the old way, and then a line in the chat says so.
+- **Sending in chat**: your message appears at once. When Twitch refuses it, the chat says why in your language and the text is back in the field; in slow mode the field counts down until you may write again. On the TV the hint in the empty field is in your language. On Windows the Up key fetches your last message.
+- **Chat messages**: first messages are marked and GIFs show as pictures (both can be switched off), shared chats show which channel a message comes from, and announcements and resubscriptions carry their name, colour and emotes.
+- **Phone page and Home Assistant** can write into the chat. It needs a phone paired by QR code or PIN; when a message is not sent, the page says why and Home Assistant gets the event chat_not_sent.
+- **Phone page**: it works in landscape and follows the phone's light or dark mode.
+- **Player**: "Read chat" has its own icon, an open book. The bar opens on the button you used last. Holding OK (or a right-click) on the chat button adjusts the chat's width, and the picture of a card grows to full screen when you start its stream.
+- **Zapping** prepares the next channel in the direction you are going, left like right, and right after the picture appears.
+- **Menus and dialogs** of the player, the clips and the lists look and work the same, with the check mark on the right, and fade in quickly.
+- **Animations**: a new step "Off" stops all movement; the former "Off" is now "Reduced". On Windows "From the skin" follows the system's animation effects.
+- **Clock**: one setting with Automatic, 24 hours, 12 hours and Off, plus the date. Automatic shows 12 hours in English.
+- **Tour**: a new card asks for the text size of app and chat, with a preview at the real size.
+- **Windows keys**: in the player F switches full screen, K pauses, M mutes and C shows or hides the chat. Text fields take the real keyboard, Enter confirms and Ctrl+V pastes. Following a channel offers "Open in browser" next to the QR code.
+- **Windows start and video**: a window in the app's colour appears right after the start, and the video is drawn on its own, so keys, lists and chat stay fluid while the graphics card is busy.
+- **Memory**: behind another app ShrugTV draws nothing and gives back much of its memory; what was on screen is there again when you return. Devices with less than 1.5 GB get smaller caches.
+- **Loading**: settings, statistics and the tour open without holding the picture, animated emotes are kept on the device after the first time, and while a picture is on its way another one of the same channel stands in.
+- **LG**: ShrugTV brings its own small video library, so streams no longer depend on the one in the TV's software.
+- **Privacy page**: it names the servers the app really talks to, in all twelve languages.
+- **Newer libraries** for video, network and pictures (FFmpeg, curl, OpenSSL, Mbed TLS, libpng), and a current list of certificate authorities.
+- **Emoji** up to Unicode 18 show in chat and titles.
+- **Downloads**: every release carries a signature of its checksum list; the README explains how to check a download.
+
+### Fixed
+- **Sign-in**: when it has expired, ShrugTV says so and offers to sign in again, never over a running stream. Trouble at Twitch's sign-in server no longer looks like a sign-out, and closing the app while the sign-in is renewed no longer loses it.
+- **Trouble at Twitch or in the network**: requests are tried again, home and the channel page show one clear message with a button, home loads once more by itself, and a live channel is no longer called offline.
+- **Your data**: a damaged or missing file is brought back from a second copy at the next start, on Windows and Android TV too. When the storage is full or locked, ShrugTV says so once and keeps trying.
+- **Chat**: earlier messages come back when you open the same channel again or change the text size, and they mark what moderators removed. Two minutes after you switch to another app the live chat ends, and starts again when you return.
+- **Crashes**: an oversized answer for earlier messages, or a broken picture from the network, could crash the app.
+- **LG playback**: a stream the TV cannot play ends with a clear message after a few seconds instead of loading forever, a start that got stuck is tried again sooner, a recording keeps its place, and rewinding into the newest part of a live stream no longer hangs.
+- **Big picture**: it fades into the page colour in every design, gets sharp when no preview plays, and moves on when the selected channel goes offline or is hidden.
+- **Readable in every design**: LIVE badges, delete entries, locked settings, and in the light design the controls over the video.
+- **Translations**: hours, minutes and the LIVE badge are in your language everywhere.
+- **Auto refresh** loads the list anew when you come back to a category after the set minutes, and each stream there shows its title again.
+- **Colour keys** keep what you assigned to them after a restart.
+- **Emoji** the app does not know yet leave a small gap instead of a box.
+- **Pointer and mouse**: a click takes exactly what lies under it, on the keyboard, in the player's menus and in "Adjust chat". OK pressed in the very moment a live or raid card appears no longer switches the channel.
+- **Windows**: the video player checks the servers' certificates; a forged one is refused and the error card says so.
+- **Windows mini player**: the picture sits exactly in its frame and follows when only the window's height changes.
+
 ## 3.8.0 – 2026-12-21
 
 ### New

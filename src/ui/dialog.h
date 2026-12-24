@@ -28,8 +28,6 @@ void dialog_choice(const char *title, const char *const *labels, int n, int sele
                    DialogDone done, void *ud);
 /* Number picker (min..max step), value shown with fmt (e.g. "%d %%"); result = the value. With min <= -1 the value
  * -1 cannot be told from DLG_CANCEL (no Android number range goes below 20). */
-void dialog_number(const char *title, int value, int min, int max, int step, const char *fmt,
-                   DialogDone done, void *ud);
 /* Text entry on the on-screen keyboard (osk.h layout), max_u16 = Android's length limit in UTF-16 units. */
 void dialog_text(const char *title, const char *initial, int osk_layout, int max_u16, DialogDone done, void *ud);
 int  dialog_open(void);           /* a dialog is on top */
@@ -55,7 +53,7 @@ typedef enum { DLG_TS_TITLE, DLG_TS_BODY } DlgTextKind;
 TextStyle dialog_style(DlgTextKind kind);        /* title 20 sp ExtraBold, body 13 sp (both 0.5 sp tracking) */
 /* draws (draw = 1) or measures a wrapped block in that style (body: 19 sp line height); returns its height */
 float dialog_para(const char *s, DlgTextKind kind, float max_w, float x, float y, Argb c, int draw);
-float dialog_radius(void);                       /* rad(16) */
+float dialog_radius(void);                       /* rad(RAD_L) */
 void  dialog_card(Rectf r);                      /* the card: surfaceHigh at dialog_radius() */
 
 #endif

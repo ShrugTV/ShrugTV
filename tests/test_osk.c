@@ -1,12 +1,13 @@
 /*
  * Unit test of src/ui/osk.c (P12): the key walk over the IME layout of ref shot 19 (rows of 10, 10, 10 and 7 keys,
  * span-aware Up/Down), typing, shift (one-shot), symbols, cursor keys, delete, the UTF-16 limit, the remote's digits,
- * leaving the keyboard at the edges, osk_text filtering (control characters; digits only on OSK_NUMBERS) and the
- * panel height (480 px for four rows). Drawing is faked: only geometry and logic are tested here; the look is
- * compared with ref 19 by tests/drive/P12/overlays.td.
+ * leaving the keyboard at the edges, osk_text filtering (control characters; digits only on OSK_NUMBERS), Ctrl+V, the
+ * pointer hits of the keys and the panel height (480 px for four rows). Drawing is faked: only
+ * geometry and logic are tested here; the look is compared with ref 19 by tests/drive/P12/overlays.td.
  */
 #define SDL_MAIN_HANDLED
 #include "types.h"
+#include "focus.h"
 #include "gfx.h"
 #include "icons.h"
 #include "keys.h"
@@ -53,7 +54,30 @@ TextMetrics text_draw(const char *s, const TextStyle *st, const TextBox *b, floa
     return text_measure(s, st, b);
 }
 
+/* the pointer hits, and where the fake pointer is */
+static struct { FocusId id; Rectf r; int focused; } hit[64];
+static int n_hit, from_pointer;
+static float ptr_x, ptr_y;
+FocusId fid(const void *scope, int a, int b) { (void)scope; return (FocusId)(a * 100 + b); }
+void focus_hit_rect(FocusId id, Rectf r, int focused)
+{
+    if (n_hit >= 64) return;
+    hit[n_hit].id = id;
+    hit[n_hit].r = r;
+    hit[n_hit++].focused = focused;
+}
+int focus_lit(FocusId id, int focused) { (void)id; return focused; }
+int keys_from_pointer(float *x, float *y) { if (x) *x = ptr_x; if (y) *y = ptr_y; return from_pointer; }
+
+/* the keyboard's modifiers and the clipboard: the test programs link no SDL, and nothing touches the real one */
+static SDL_Keymod mods;
+SDL_Keymod SDL_GetModState(void) { return mods; }
+SDL_bool SDL_HasClipboardText(void) { return SDL_FALSE; }
+char *SDL_GetClipboardText(void) { return NULL; }
+void SDL_free(void *p) { (void)p; }
+
 const char *osk_focused_name(const Osk *o);
+extern const char *osk_test_clip;
 
 static KeyEv key(KeyCode c, KeyAction a)
 {
@@ -137,6 +161,10 @@ static void test_typing(void)
     CHECK(ok(&o) == OSK_SUBMIT);
     CHECK(click(&o, K_ENTER) == OSK_SUBMIT);
     CHECK(click(&o, K_7) == OSK_CHANGED && !strcmp(o.text, "qz @7"));
+    /* the digit of a PC keyboard arrives as text as well: once, not twice */
+    KeyEv seven = key(K_7, KA_CLICK);
+    seven.src = KS_KEYBOARD;
+    CHECK(osk_key(&o, &seven) == OSK_NONE && !strcmp(o.text, "qz @7"));
     /* UTF-8 delete removes a whole code point */
     osk_init(&o, OSK_LETTERS, "a\xC3\xA4", 0);
     CHECK(osk_key(&o, &del) == OSK_CHANGED && !strcmp(o.text, "a"));
@@ -162,6 +190,76 @@ static void test_limits(void)
     osk_init(&o, OSK_NUMBERS, "", 3);
     CHECK(osk_text(&o, "1a2-34") == OSK_CHANGED && !strcmp(o.text, "123"));
     CHECK(o.cursor == 3);
+}
+
+/* Ctrl+V, with a stand-in for the clipboard */
+static void test_paste(void)
+{
+    Osk o;
+    KeyEv v = key(K_CHAR, KA_DOWN), up = key(K_CHAR, KA_UP);
+    v.ch = up.ch = 'v';
+    osk_init(&o, OSK_SEARCH, "ab", 0);
+    o.cursor = 1;
+    osk_test_clip = "x\ty\r\n";
+    mods = KMOD_NONE;
+    CHECK(osk_paste(&o, &v) == OSK_NONE && !strcmp(o.text, "ab"));
+    mods = KMOD_LCTRL;
+    CHECK(osk_paste(&o, &v) == OSK_CHANGED && !strcmp(o.text, "ax yb") && o.cursor == 4);
+    CHECK(osk_paste(&o, &up) == OSK_NONE);
+    v.ch = 'c';
+    CHECK(osk_paste(&o, &v) == OSK_NONE);
+    v.ch = 'v';
+    mods = (SDL_Keymod)(KMOD_LCTRL | KMOD_RALT);           /* AltGr */
+    CHECK(osk_paste(&o, &v) == OSK_NONE);
+    mods = KMOD_LCTRL;
+    osk_init(&o, OSK_NUMBERS, "", 3);
+    osk_test_clip = "12 345";
+    CHECK(osk_paste(&o, &v) == OSK_CHANGED && !strcmp(o.text, "123"));
+    osk_test_clip = "";
+    CHECK(osk_paste(&o, &v) == OSK_NONE);
+    mods = KMOD_NONE;
+}
+
+/* the topmost hit under a point, -1 = none */
+static int at(float x, float y)
+{
+    for (int i = n_hit - 1; i >= 0; i--)
+        if (x >= hit[i].r.x && y >= hit[i].r.y && x < hit[i].r.x + hit[i].r.w && y < hit[i].r.y + hit[i].r.h) return i;
+    return -1;
+}
+
+/* every key is a hit of its own over the whole cell, the panel hides what lies beneath */
+static void test_pointer(void)
+{
+    Osk o;
+    osk_init(&o, OSK_SEARCH, "", 0);
+    n_hit = 0;
+    osk_draw(&o, 540, 600, 1);
+    CHECK(n_hit == 38 && hit[0].id == 0);                            /* the panel, 37 keys */
+    int g = at(917, 841);                                            /* the click of #477: "g", it typed "q" */
+    CHECK(g > 0 && hit[g].id == fid(&o, 901, 4) && !hit[g].focused);
+    CHECK(at(959, 841) == g && at(960, 841) == g + 1);               /* no gap to the next key */
+    CHECK(at(900, 620) == 0);                                        /* the header: the panel */
+    int foc = 0;
+    for (int i = 0; i < n_hit; i++) foc += hit[i].focused;
+    CHECK(foc == 1 && hit[1].focused);
+    n_hit = 0;
+    osk_draw(&o, 540, 600, 0);
+    for (int i = 0; i < n_hit; i++) CHECK(!hit[i].focused);
+    /* a click beside the keyboard: its first arrow, not the hover's and no real key */
+    KeyEv up = key(K_UP, KA_DOWN), okk = key(K_OK, KA_DOWN), rel = key(K_UP, KA_UP);
+    ptr_x = 900;
+    ptr_y = 300;
+    from_pointer = 2;
+    CHECK(osk_click_beside(&o, &up) && !osk_click_beside(&o, &okk) && !osk_click_beside(&o, &rel));
+    ptr_y = 700;
+    CHECK(!osk_click_beside(&o, &up));
+    ptr_x = 500;
+    CHECK(osk_click_beside(&o, &up));
+    from_pointer = 1;
+    CHECK(!osk_click_beside(&o, &up));
+    from_pointer = 0;
+    CHECK(!osk_click_beside(&o, &up));
 }
 
 static void test_layouts(void)
@@ -196,6 +294,8 @@ int main(void)
     test_walk();
     test_typing();
     test_limits();
+    test_paste();
+    test_pointer();
     test_layouts();
     if (failures) printf("test_osk: %d failure(s)\n", failures);
     else printf("test_osk: ok\n");

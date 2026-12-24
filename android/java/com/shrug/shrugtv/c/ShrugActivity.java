@@ -109,6 +109,11 @@ public class ShrugActivity extends SDLActivity {
         return super.dispatchKeyEvent(ev);
     }
 
+    /** The update from inside the app (src/sys/updinst.c). */
+    public boolean updateAllowed() { return UpdateInstaller.allowed(this); }
+    public boolean updatePermit() { return UpdateInstaller.permit(this); }
+    public String updateInstall(String path, String sha256) { return UpdateInstaller.install(this, path, sha256); }
+
     @Override
     protected void onStop() {
         ShrugPlayer.background(true);
@@ -119,6 +124,17 @@ public class ShrugActivity extends SDLActivity {
     protected void onStart() {
         super.onStart();
         ShrugPlayer.background(false);
+    }
+
+    /**
+     * Android runs short of memory while the app is in front: the core halves its caches as for
+     * SDL's onLowMemory, which comes only when the system is already ending other processes (src/app/membudget.c).
+     */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (!mBrokenLibraries && (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL))
+            nativeLowMemory();
     }
 
     /** The core's statics live as long as the process: a start after Back needs a new one. */

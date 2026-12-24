@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- P28: the send-message field's placeholder. German in every language, as the Android app hard-codes it
-     (PlayerSearchAndMessageOverlay.kt). -->
 <resources>
-    <string name="webos_chat_send_hint" translatable="false">Nachricht an %1$s ...</string>
-    <!-- the Windows app's chat field under the side chat (chatsend.c): its placeholder
-         with the channel name, and the greyed field while signed out -->
+    <!-- chatsend.c: the placeholder of the "Send message" pill and of the Windows app's chat field under the side
+         chat with the channel name, and that field greyed while signed out -->
     <string name="webos_chat_field_hint">Message %1$s</string>
     <string name="webos_chat_field_signed_out">Sign in to chat</string>
 </resources>

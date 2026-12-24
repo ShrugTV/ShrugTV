@@ -295,6 +295,7 @@ static void write_head(CFd fd, int main_thread)
     wr(fd, b, o);
 }
 
+__attribute__((unused))           /* the emulator (x86) shows no registers */
 static void write_regs(CFd fd, const char *const *nm, const unsigned long long *v, size_t n)
 {
     char b[48];
@@ -879,5 +880,4 @@ int crash_init(void)
 }
 
 #ifdef SHRUG_DESKTOP
-const char *crash__path(void) { return crash_path; }
 #endif

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Assistant connection and category change of favorites. -->
+<resources>
+    <string name="webos_mqtt_off">オフ</string>
+    <string name="webos_mqtt_no_address">ブローカーのアドレスが未入力です</string>
+    <string name="webos_mqtt_connecting">接続中…</string>
+    <string name="webos_mqtt_connected">%1$sに接続済み</string>
+    <string name="webos_mqtt_login">ログインが拒否されました。ユーザーとパスワードを確認してください</string>
+    <string name="webos_mqtt_refused">ブローカーが接続を拒否しました</string>
+    <string name="webos_mqtt_unreachable">ブローカーに届きません: %1$s</string>
+    <string name="webos_mqtt_host">アドレスが見つかりません: %1$s</string>
+    <string name="webos_mqtt_cert">ブローカーの証明書を信頼できません</string>
+    <string name="webos_mqtt_tls">ブローカーへの暗号化接続ができません</string>
+    <string name="webos_mqtt_lost">接続が切れました。再接続中…</string>
+    <string name="webos_mqtt_login_toast">Home Assistant: ブローカーにログインを拒否されました。設定でユーザーとパスワードを確認してください。</string>
+    <string name="settings_category_change">お気に入りのカテゴリ変更</string>
+    <string name="settings_category_change_summary">お気に入りのチャンネルがカテゴリを変えたら知らせます(2分に1回まで)</string>
+    <string name="settings_category_only">このカテゴリだけ</string>
+    <string name="settings_category_only_summary">カンマ区切り。例: Minecraft, Dota 2。空欄: すべての変更</string>
+    <string name="webos_category_card">%1$sがカテゴリを変更</string>
+    <string name="webos_category_toast">%1$sが%2$sに変更</string>
+</resources>

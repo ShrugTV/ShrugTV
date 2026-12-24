@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the tour's text size card (docs/arch/P29.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_tour_size_intro">Для приложения и чата. Картинка показывает выбранную ступень в настоящем размере.</string>
+    <string name="webos_tour_size_normal">Обычный</string>
+    <string name="webos_tour_size_large">Крупный</string>
+    <string name="webos_tour_size_xlarge">Очень крупный</string>
+    <string name="webos_tour_size_later">Позже: Настройки → %1$s → %2$s</string>
+</resources>

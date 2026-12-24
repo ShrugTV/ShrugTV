@@ -9,8 +9,13 @@
  * at the first start. The PC build also writes that plain file as a mirror; tools/build.py's sync_auth used it until
  * 2026-12-21 and now hands back only priv/auth.json, to the portable test app.
  *
+ * Expired sign-in: once Twitch has refused the access token (401) and the refresh token (400), the
+ * app is signed out for everybody who asks (acc_signed_in, acc_token), acc_login_dead() says why and EV_ACCOUNT 0 tells
+ * it once. The tokens stay stored (login_misc-8); the next start tries once more, a new sign-in ends the state.
+ *
  * Threads: the token state sits behind a spin lock (any thread); refreshes are single flight behind one mutex
- * (refresh tokens are single-use); files are written on the main thread through priv_write (app_post) and the io lane.
+ * (refresh tokens are single-use). priv/auth.json is written by write_auth under file_mx: directly on the worker that
+ * got a new token, since the old refresh token is dead from that answer on, else on the io lane.
  */
 #include "account.h"
 #include "app.h"
@@ -38,6 +43,8 @@
 #endif
 
 #define TAG "account"
+#define QUIT_WAIT_MS 2000u
+#define REVOKE_KEEP_MS (7LL * 24 * 3600 * 1000)
 #define SCOPES "user:read:chat user:write:chat user:read:follows"     /* login_misc-4 */
 #define REFRESH_MARGIN_MS (15LL * 60 * 1000)
 #define REFRESH_EVERY_MS (10u * 60 * 1000)
@@ -50,10 +57,12 @@ static struct {
     char user_id[24], login[64], display[96], avatar[320];
     char kept_name[96], kept_login[64]; /* USER_DISPLAY_NAME / USER_DISPLAY_LOGIN */
     int logged_out, profile_loaded;
+    int dead;                           /* Twitch refused both tokens (acc_login_dead), memory only */
 } A;
 static SDL_SpinLock lock;
-static SDL_mutex *refresh_mx;
-static SDL_SpinLock refresh_mx_init;
+static SDL_mutex *refresh_mx;           /* single flight of the refresh */
+static SDL_mutex *file_mx;              /* one writer of the files of this module at a time */
+static SDL_SpinLock mx_init;
 static int legacy_present;              /* the 0.6.x auth.json was there at start (TV: removed once migrated) */
 /* The refresh token Twitch refused (a 4xx answer to the refresh grant, e.g. 400 "Invalid refresh token"), memory only,
  * behind `lock`: it is not sent again in this process, so a dead sign-in costs one token POST instead of one per Helix
@@ -61,6 +70,10 @@ static int legacy_present;              /* the 0.6.x auth.json was there at star
  * tried; no answer and 5xx are not a refusal. Tokens stay stored as before (login_misc-8); a restart tries once more. */
 static char refused[256];
 static unsigned refresh_posts;          /* token POSTs of the refresh grant, behind `lock` (testdrive acc_refresh_posts) */
+/* How the last refresh ended, behind `lock`: refused by Twitch, or not answered at all. */
+enum { RF_OK = 0, RF_REFUSED = -1, RF_NET = -2 };
+static int refresh_result;
+static int refreshing, quitting;        /* a refresh is on the wire or being written; the app ends (acc_quit), `lock` */
 static Account snapshot;                /* acc_get() */
 
 static void cp(char *dst, size_t n, const char *src) { snprintf(dst, n, "%s", src ? src : ""); }
@@ -81,15 +94,19 @@ void tw__form_enc(const char *s, char *out, size_t n)
     if (n) out[k < n ? k : n - 1] = 0;
 }
 
-static SDL_mutex *rmx(void)
+static SDL_mutex *mx(SDL_mutex **m)
 {
-    if (!refresh_mx) {
-        SDL_AtomicLock(&refresh_mx_init);
-        if (!refresh_mx) refresh_mx = SDL_CreateMutex();
-        SDL_AtomicUnlock(&refresh_mx_init);
+    if (!*m) {
+        SDL_AtomicLock(&mx_init);
+        if (!*m) *m = SDL_CreateMutex();
+        SDL_AtomicUnlock(&mx_init);
     }
-    return refresh_mx;
+    return *m;
 }
+static SDL_mutex *rmx(void) { return mx(&refresh_mx); }
+
+/* `lock` held: Session.isLoggedIn, and the sign-in still works */
+static int in_locked(void) { return A.access[0] && !A.logged_out && !A.dead; }
 
 /* SessionStore.keptDisplayName: the kept name only if it belongs to this login (ignoring case). */
 static const char *kept_for(const char *login, const char *name, const char *klogin)
@@ -159,54 +176,26 @@ char *acc__deobfuscate(const char *text)
 
 /* ---- persistence ---- */
 
-typedef struct { char *priv; char *mirror; int remove_mirror; } SaveSnap;
-
 static char *legacy_path(char *out, size_t n) { return fs_join(out, n, app_data_dir(), "auth.json"); }
 
-#ifdef SHRUG_DESKTOP
-static void io_write_mirror(void *ud)
+/* Obfuscates plain into priv/<name> of the data folder and wipes plain (freed here); file_mx held. 0 = on disk. */
+static int write_priv(const char *name, char *plain)
 {
-    char *text = ud, p[1024];
-    legacy_path(p, sizeof p);
-    if (fs_write_atomic(p, text, strlen(text)) != 0) LOGW(TAG, "could not write the auth.json mirror");
+    char d[1024], p[1024];
+    char *text = plain ? acc__obfuscate(plain) : NULL;
+    if (plain) { memset(plain, 0, strlen(plain)); free(plain); }
+    fs_mkdirs(fs_join(d, sizeof d, app_data_dir(), "priv"));
+    int r = text ? fs_write_atomic(fs_join(p, sizeof p, d, name), text, strlen(text)) : -1;
     free(text);
+    return r;
 }
 
-static void io_remove_mirror(void *ud)
+/* Writes the sign-in as it is at this moment (priv/auth.json, PC mirror) and returns when it is on disk: workers and
+ * the io lane only. The text is made under file_mx, so whoever waited writes the newer state and an older token never
+ * lands on top of a newer one. */
+static void write_auth(void)
 {
-    (void)ud;
-    char p[1024];
-    fs_remove(legacy_path(p, sizeof p));
-}
-#else
-/* TV: the 0.6.x file goes only when the private file is on disk (the io lane writes in order). */
-static void io_drop_legacy(void *ud)
-{
-    (void)ud;
-    char p[1024], d[1024], q[1024];
-    fs_join(d, sizeof d, app_data_dir(), "priv");
-    if (fs_exists(fs_join(q, sizeof q, d, "auth.json"))) fs_remove(legacy_path(p, sizeof p));
-}
-#endif
-
-static void save_main(void *ud)
-{
-    SaveSnap *s = ud;
-    if (s->priv && priv_write("auth", s->priv) != 0) LOGE(TAG, "could not store the sign-in");
-#ifdef SHRUG_DESKTOP
-    if (s->mirror) { io_submit(io_write_mirror, s->mirror); s->mirror = NULL; }
-    else if (s->remove_mirror) io_submit(io_remove_mirror, NULL);
-#else
-    if (legacy_present) { io_submit(io_drop_legacy, NULL); legacy_present = 0; }
-#endif
-    free(s->priv);
-    free(s->mirror);
-    free(s);
-}
-
-/* Any thread: writes the current state (priv file, PC mirror) through the main thread. */
-static void save(void)
-{
+    SDL_LockMutex(mx(&file_mx));
     int64_t now = wall_ms();
     JsonW w, m;
     jw_init(&w, 0);
@@ -235,23 +224,29 @@ static void save(void)
         jw_end(&m);
     }
     SDL_AtomicUnlock(&lock);
-    SaveSnap *s = calloc(1, sizeof *s);
-    char *plain = jw_take(&w, NULL);
-    if (s && plain) {
-        s->priv = acc__obfuscate(plain);
+    char p[1024];
+    int stored = write_priv("auth.json", jw_take(&w, NULL)) == 0;
+    if (!stored) LOGE(TAG, "could not store the sign-in");
 #ifdef SHRUG_DESKTOP
 #ifdef SHRUG_WINDOWS
-        mirror = 0;                  /* the plain copy is for the PC test build's tools */
+    mirror = 0;                      /* the plain copy is for the PC test build's tools */
 #endif
-        if (mirror) s->mirror = jw_take(&m, NULL);
-        else s->remove_mirror = 1;
+    char *text = mirror ? jw_take(&m, NULL) : NULL;
+    if (!text) fs_remove(legacy_path(p, sizeof p));
+    else if (fs_write_atomic(legacy_path(p, sizeof p), text, strlen(text)) != 0) LOGW(TAG, "could not write the auth.json mirror");
+    free(text);
+#else
+    /* TV: the 0.6.x file goes only when the private file is on disk */
+    if (legacy_present && stored) { fs_remove(legacy_path(p, sizeof p)); legacy_present = 0; }
 #endif
-    }
-    if (plain) { memset(plain, 0, strlen(plain)); free(plain); }
     jw_free(&w);
     jw_free(&m);
-    if (s) app_post(save_main, s);
+    SDL_UnlockMutex(mx(&file_mx));
 }
+
+/* Any thread: the same on the io lane, for changes that lose nothing when the app dies first. */
+static void io_write_auth(void *ud) { (void)ud; write_auth(); }
+static void save(void) { io_submit(io_write_auth, NULL); }
 
 static void load_from_priv(const Sj *o)
 {
@@ -311,7 +306,7 @@ static void load(void)
     sj_free(lg);
     if (use_legacy) save();
 #ifndef SHRUG_DESKTOP
-    else if (legacy_present && pv) { io_submit(io_drop_legacy, NULL); legacy_present = 0; }
+    else if (legacy_present && pv) save();            /* a left-over 0.6.x file: write_auth removes it */
 #endif
 }
 
@@ -320,7 +315,7 @@ static void load(void)
 static void fill(Account *a)
 {
     memset(a, 0, sizeof *a);
-    a->signed_in = A.access[0] && !A.logged_out;      /* Session.isLoggedIn */
+    a->signed_in = in_locked();
     cp(a->user_id, sizeof a->user_id, A.user_id);
     cp(a->login, sizeof a->login, A.login);
     cp(a->display_name, sizeof a->display_name, A.display);
@@ -347,7 +342,15 @@ void acc_copy(Account *out)
 int acc_signed_in(void)
 {
     SDL_AtomicLock(&lock);
-    int r = A.access[0] && !A.logged_out;
+    int r = in_locked();
+    SDL_AtomicUnlock(&lock);
+    return r;
+}
+
+int acc_login_dead(void)
+{
+    SDL_AtomicLock(&lock);
+    int r = A.dead;
     SDL_AtomicUnlock(&lock);
     return r;
 }
@@ -355,7 +358,7 @@ int acc_signed_in(void)
 int acc_profile_loaded(void)
 {
     SDL_AtomicLock(&lock);
-    int r = A.profile_loaded;
+    int r = A.profile_loaded && !A.dead;
     SDL_AtomicUnlock(&lock);
     return r;
 }
@@ -363,25 +366,33 @@ int acc_profile_loaded(void)
 int acc_token(char *out, size_t n)
 {
     SDL_AtomicLock(&lock);
-    int ok = A.access[0] && !A.logged_out;
+    int ok = in_locked();
     if (out && n) cp(out, n, ok ? A.access : "");
     SDL_AtomicUnlock(&lock);
     return ok ? 0 : -1;
 }
 
-/* TwitchDeviceAuth.save: new access token, the refresh token if one came, expiry (0 when none), logged-out off. */
-static void apply_tokens(const Sj *o)
+/* TwitchDeviceAuth.save: new access token, the refresh token if one came, expiry (0 when none), logged-out off. On disk
+ * when it returns (worker). sent = the refresh token this answer belongs to, NULL for a new sign-in: -1 and nothing
+ * stored when the user signed out (or signed in anew) while that refresh ran. */
+static int apply_tokens(const Sj *o, const char *sent)
 {
     long long in = sj_ll(o, "expires_in", 0);
     int64_t now = wall_ms();
     SDL_AtomicLock(&lock);
-    cp(A.access, sizeof A.access, sj_str(o, "access_token"));
-    if (sj_has(o, "refresh_token")) cp(A.refresh, sizeof A.refresh, sj_str(o, "refresh_token"));
-    A.expires_at = in > 0 ? now + in * 1000 : 0;
-    A.logged_out = 0;
+    int stale = sent && (A.logged_out || strcmp(A.refresh, sent));
+    if (!stale) {
+        cp(A.access, sizeof A.access, sj_str(o, "access_token"));
+        if (sj_has(o, "refresh_token")) cp(A.refresh, sizeof A.refresh, sj_str(o, "refresh_token"));
+        A.expires_at = in > 0 ? now + in * 1000 : 0;
+        A.logged_out = A.dead = 0;
+    }
     SDL_AtomicUnlock(&lock);
-    LOGI(TAG, "token saved, valid %lld s", in);
-    save();
+    if (stale) return -1;
+    Uint32 t = SDL_GetTicks();
+    write_auth();
+    LOGI(TAG, "token saved, valid %lld s (written in %u ms)", in, (unsigned)(SDL_GetTicks() - t));
+    return 0;
 }
 
 /* POST a form to id.twitch.tv; the parsed answer or NULL (no answer, empty or not JSON: Android post() -> null). */
@@ -413,32 +424,26 @@ static int is_refused(const char *refresh)
     return r;
 }
 
-/* refreshNow (with refresh_mx held): success saves like a login; failure only logs - tokens are never deleted. A token
- * Twitch refused is remembered and not sent again (is_refused). */
-static int do_refresh(const char *refresh)
+static void revoke_later(const char *access, const char *refresh, int by_user);
+
+/* The exchange of do_refresh: RF_*. */
+static int refresh_post(const char *refresh)
 {
-    if (is_refused(refresh)) return -1;
-    /* a test copy of someone's sign-in must never refresh: Twitch hands out a new refresh token and the old one, still
-     * in the original, is dead from then on */
-    const char *nr = getenv("SHRUG_NO_TOKEN_REFRESH");
-    if (nr && nr[0] && strcmp(nr, "0")) {
-        LOGW(TAG, "refresh skipped (SHRUG_NO_TOKEN_REFRESH)");
-        return -1;
-    }
     char cid[96], ref[768], body[1024];
     tw__form_enc(acc__client_id(), cid, sizeof cid);
     tw__form_enc(refresh, ref, sizeof ref);
     snprintf(body, sizeof body, "client_id=%s&grant_type=refresh_token&refresh_token=%s", cid, ref);
     long st = 0;
-    SDL_AtomicLock(&lock);
-    refresh_posts++;
-    SDL_AtomicUnlock(&lock);
     Sj *o = post_form("https://id.twitch.tv/oauth2/token", body, NETP_VISIBLE, &st);
     memset(body, 0, sizeof body);
     if (o && sj_has(o, "access_token")) {
-        apply_tokens(o);
+        int kept = apply_tokens(o, refresh) == 0;
+        if (!kept) {
+            LOGI(TAG, "signed out while a refresh ran: the new tokens are revoked");
+            revoke_later(sj_str(o, "access_token"), sj_str(o, "refresh_token"), 0);
+        }
         sj_free(o);
-        return 0;
+        return kept ? RF_OK : RF_NET;
     }
     int no = refusal(st);
     LOGW(TAG, "refresh failed: %s%s", o && sj_has(o, "message") ? sj_str(o, "message") : st ? "HTTP error" : "network",
@@ -449,7 +454,54 @@ static int do_refresh(const char *refresh)
         SDL_AtomicUnlock(&lock);
     }
     sj_free(o);
-    return -1;
+    return no ? RF_REFUSED : RF_NET;
+}
+
+/* refreshNow (with refresh_mx held): success saves like a login; failure only logs - tokens are never deleted. A token
+ * Twitch refused is remembered and not sent again (is_refused). RF_*, kept in refresh_result. */
+static int do_refresh(const char *refresh)
+{
+    int r = RF_REFUSED;
+    /* a test copy of someone's sign-in must never refresh: Twitch hands out a new refresh token and the old one, still
+     * in the original, is dead from then on */
+    const char *nr = getenv("SHRUG_NO_TOKEN_REFRESH");
+    if (nr && nr[0] && strcmp(nr, "0")) {
+        LOGW(TAG, "refresh skipped (SHRUG_NO_TOKEN_REFRESH)");
+    } else if (!is_refused(refresh)) {
+        SDL_AtomicLock(&lock);
+        int stop = quitting;                            /* the app ends: a token asked for now could be lost with it */
+        if (!stop) { refreshing = 1; refresh_posts++; }
+        SDL_AtomicUnlock(&lock);
+        r = stop ? RF_NET : refresh_post(refresh);
+    }
+    SDL_AtomicLock(&lock);
+    refreshing = 0;
+    refresh_result = r;
+    SDL_AtomicUnlock(&lock);
+    return r;
+}
+
+#ifdef SHRUG_DESKTOP
+#include "testdrive.h"
+/* A drive script before its "net" line, or without one, asks the real Twitch with the fixtures' made-up tokens: that
+ * refusal must not end the sign-in the script is about to use. */
+static int made_up_sign_in(void) { return td_active() && !net_replaying(); }
+#else
+static int made_up_sign_in(void) { return 0; }
+#endif
+
+/* With refresh_mx held: Twitch refused this access token (401) and there is no way to a new one. From here on nobody
+ * asks Helix any more (acc_signed_in, tapi.c) until a new sign-in; told once. */
+static void sign_in_died(const char *access)
+{
+    if (made_up_sign_in()) return;
+    SDL_AtomicLock(&lock);
+    int now = in_locked() && !strcmp(A.access, access);
+    if (now) A.dead = 1;
+    SDL_AtomicUnlock(&lock);
+    if (!now) return;
+    LOGW(TAG, "the sign-in has expired: Twitch refused the token and its renewal; a new sign-in is needed");
+    app_emit(EV_ACCOUNT, 0, NULL, NULL);
 }
 
 int acc__refresh_on_401(const char *failed, char *fresh, size_t n)
@@ -457,17 +509,18 @@ int acc__refresh_on_401(const char *failed, char *fresh, size_t n)
     if (fresh && n) fresh[0] = 0;
     SDL_LockMutex(rmx());
     char cur[256], ref[256];
+    acc_token(cur, sizeof cur);
     SDL_AtomicLock(&lock);
-    cp(cur, sizeof cur, A.logged_out ? "" : A.access);
     cp(ref, sizeof ref, A.refresh);
     SDL_AtomicUnlock(&lock);
     int rc = -1;
     if (cur[0] && strcmp(cur, failed ? failed : "")) {
         cp(fresh, n, cur);                              /* another thread refreshed meanwhile */
         rc = 0;
-    } else if (ref[0] && do_refresh(ref) == 0) {
-        acc_token(fresh, n);
-        rc = 0;
+    } else if (cur[0]) {
+        int r = ref[0] ? do_refresh(ref) : RF_REFUSED;
+        if (r == RF_OK) rc = acc_token(fresh, n);
+        else if (r == RF_REFUSED) sign_in_died(cur);
     }
     SDL_UnlockMutex(rmx());
     memset(ref, 0, sizeof ref);
@@ -490,11 +543,11 @@ static int refresh_if_needed(void)
     char ref[256];
     SDL_AtomicLock(&lock);
     int64_t exp = A.expires_at;
-    int have = A.access[0] && A.refresh[0];
+    int have = A.access[0] && A.refresh[0] && !A.dead;
     cp(ref, sizeof ref, A.refresh);
     SDL_AtomicUnlock(&lock);
     int r = 0;
-    if (exp != 0 && have && exp - wall_ms() <= REFRESH_MARGIN_MS) r = do_refresh(ref) == 0 ? 1 : -1;
+    if (exp != 0 && have && exp - wall_ms() <= REFRESH_MARGIN_MS) r = do_refresh(ref) == RF_OK ? 1 : -1;
     SDL_UnlockMutex(rmx());
     memset(ref, 0, sizeof ref);
     return r;
@@ -515,7 +568,7 @@ int acc__refresh_if_expired(void)
 {
     int64_t now = wall_ms();
     SDL_AtomicLock(&lock);
-    int due = A.expires_at != 0 && A.access[0] && A.refresh[0] && !A.logged_out &&
+    int due = A.expires_at != 0 && in_locked() && A.refresh[0] &&
               A.expires_at - now <= EXPIRED_MARGIN_MS &&
               (!expired_failed_at || now - expired_failed_at >= EXPIRED_RETRY_MS);
     SDL_AtomicUnlock(&lock);
@@ -524,14 +577,14 @@ int acc__refresh_if_expired(void)
     char ref[256];
     SDL_AtomicLock(&lock);
     int64_t exp = A.expires_at;
-    int have = A.access[0] && A.refresh[0] && !A.logged_out;
+    int have = in_locked() && A.refresh[0];
     /* the holder may have just failed (no network): do not queue one 15 s POST per waiter behind it */
     int paused = expired_failed_at && wall_ms() - expired_failed_at < EXPIRED_RETRY_MS;
     cp(ref, sizeof ref, A.refresh);
     SDL_AtomicUnlock(&lock);
     int r = 0;
     if (!paused && exp != 0 && have && exp - wall_ms() <= EXPIRED_MARGIN_MS) {   /* still due: nobody refreshed meanwhile */
-        r = do_refresh(ref) == 0 ? 1 : -1;
+        r = do_refresh(ref) == RF_OK ? 1 : -1;
         SDL_AtomicLock(&lock);
         expired_failed_at = r < 0 ? wall_ms() : 0;
         SDL_AtomicUnlock(&lock);
@@ -545,11 +598,15 @@ int acc__refresh_if_expired(void)
 static void refresh_run(void *ud) { (void)ud; refresh_if_needed(); }
 static void no_done(void *ud, int dropped) { (void)ud; (void)dropped; }
 
-/* startAutoRefresh: first run at once, then every 10 min for the whole process life (also in the background). */
+static void revoke_open(void);
+
+/* startAutoRefresh: first run at once, then every 10 min for the whole process life (also in the background). A
+ * revocation Twitch has not answered yet goes out again with it. */
 static void refresh_tick(void *ud)
 {
     (void)ud;
     jobs_submit(JP_BACKGROUND, 0, "acc-refresh", refresh_run, no_done, NULL);
+    revoke_open();
 }
 
 /* ---- profile (UserSession.loadUserProfile, HomeData.loadProfile) ---- */
@@ -563,7 +620,15 @@ int acc_load_profile(char *err, size_t n)
     tapi__helix_raw(&o, "GET", "users", NULL, &b);
     long st = b.status;
     if (st == 0) { buf_free(&b); return -2; }
-    if (st == 401) { buf_free(&b); return 0; }
+    if (st == 401) {
+        buf_free(&b);
+        /* the token's hour was up and id.twitch.tv gave no usable answer: a network failure, not a sign-out (a second
+         * 401 right after a good refresh stays "signed out") */
+        SDL_AtomicLock(&lock);
+        int r = in_locked() && refresh_result == RF_NET ? -2 : 0;
+        SDL_AtomicUnlock(&lock);
+        return r;
+    }
     Sj *root = b.data && b.len ? sj_parse_n(b.data, b.len) : NULL;
     buf_free(&b);
     int r;
@@ -604,56 +669,170 @@ int acc_load_profile(char *err, size_t n)
 
 static void profile_run(void *ud) { char e[160]; (void)ud; acc_load_profile(e, sizeof e); }
 
-/* ---- sign-out (Dialogs.logOut, TwitchDeviceAuth.forgetTokens/revoke) ---- */
+/* ---- sign-out (Dialogs.logOut, TwitchDeviceAuth.forgetTokens/revoke) ----
+ * The tokens to revoke are kept in priv/revoke.json until Twitch has answered (a sign-out without
+ * network left them valid at Twitch for good): sent at once, then every 10 min and at the next start, dropped after a
+ * failed try once they are REVOKE_KEEP_MS old. */
 
-typedef struct { char access[256], refresh[256]; } RevokePair;
+typedef struct { char token[256]; int64_t at; } OpenToken;
+static OpenToken open_tok[6];           /* two per sign-out, behind `lock` */
+static int n_open;
 
-static void revoke_run(void *ud)
+/* io lane: priv/revoke.json as the list is now, no file when it is empty */
+static void io_write_open(void *ud)
 {
-    RevokePair *p = ud;
+    (void)ud;
+    SDL_LockMutex(mx(&file_mx));
+    JsonW w;
+    jw_init(&w, 0);
+    jw_obj(&w);
+    jw_key(&w, "tokens");
+    jw_arr(&w);
+    SDL_AtomicLock(&lock);
+    int n = n_open;
+    for (int i = 0; i < n; i++) {
+        jw_obj(&w);
+        jw_kstr(&w, "token", open_tok[i].token);
+        jw_kint(&w, "at", open_tok[i].at);
+        jw_end(&w);
+    }
+    SDL_AtomicUnlock(&lock);
+    jw_end(&w);
+    jw_end(&w);
+    char p[1024];
+    char *plain = jw_take(&w, NULL);
+    if (n && write_priv("revoke.json", plain) != 0) LOGW(TAG, "could not store the open revocation");
+    if (!n) {
+        free(plain);
+        fs_remove(fs_join(p, sizeof p, app_data_dir(), "priv/revoke.json"));
+    }
+    jw_free(&w);
+    SDL_UnlockMutex(mx(&file_mx));
+}
+
+static void load_open(void)
+{
+    char *t = NULL;
+    n_open = 0;
+    if (priv_read("revoke", &t) != 0) return;
+    char *plain = acc__deobfuscate(t);
+    free(t);
+    Sj *o = sj_parse(plain);
+    if (plain) { memset(plain, 0, strlen(plain)); free(plain); }
+    const Sj *list = sj_get(o, "tokens");
+    for (const Sj *e = list ? list->child : NULL; e && n_open < (int)(sizeof open_tok / sizeof open_tok[0]); e = e->next) {
+        if (!sj_str(e, "token")[0]) continue;
+        cp(open_tok[n_open].token, sizeof open_tok[0].token, sj_str(e, "token"));
+        open_tok[n_open++].at = sj_ll(e, "at", 0);
+    }
+    sj_free(o);
+}
+
+/* takes token out of the list; 1 = it was there */
+static int open_drop(const char *token)
+{
+    int hit = 0;
+    SDL_AtomicLock(&lock);
+    for (int i = 0; i < n_open; i++)
+        if (!strcmp(open_tok[i].token, token)) {
+            memmove(&open_tok[i], &open_tok[i + 1], sizeof open_tok[0] * (size_t)(n_open - i - 1));
+            memset(&open_tok[--n_open], 0, sizeof open_tok[0]);
+            hit = 1;
+            break;
+        }
+    SDL_AtomicUnlock(&lock);
+    return hit;
+}
+
+/* one pass over the list; returns how many are still open */
+static int revoke_pass(void)
+{
+    OpenToken l[6];
+    SDL_AtomicLock(&lock);
+    int n = n_open, changed = 0;
+    memcpy(l, open_tok, sizeof l);
+    SDL_AtomicUnlock(&lock);
     char cid[96], tok[768], body[1024];
     tw__form_enc(acc__client_id(), cid, sizeof cid);
-    const char *list[2] = { p->access, p->refresh };
-    for (int i = 0; i < 2; i++) {
-        if (!list[i][0]) continue;
-        tw__form_enc(list[i], tok, sizeof tok);
+    for (int i = 0; i < n; i++) {
+        tw__form_enc(l[i].token, tok, sizeof tok);
         snprintf(body, sizeof body, "client_id=%s&token=%s", cid, tok);
         long st = 0;
         Sj *o = post_form("https://id.twitch.tv/oauth2/revoke", body, NETP_BACKGROUND, &st);
         sj_free(o);
         LOGI(TAG, "revoke: HTTP %ld", st);
+        /* a clock set back since then counts as old: the token must not stay here for years */
+        int64_t age = wall_ms() - l[i].at;
+        int answered = (st >= 200 && st < 300) || refusal(st);   /* 400: Twitch does not know it (any more) */
+        if (answered || age > REVOKE_KEEP_MS || age < -REVOKE_KEEP_MS) changed |= open_drop(l[i].token);
     }
+    memset(l, 0, sizeof l);
     memset(body, 0, sizeof body);
     memset(tok, 0, sizeof tok);
+    if (changed) io_submit(io_write_open, NULL);
+    SDL_AtomicLock(&lock);
+    n = n_open;
+    SDL_AtomicUnlock(&lock);
+    return n;
 }
 
-static void revoke_done(void *ud, int dropped)
+static void revoke_run(void *ud) { (void)ud; revoke_pass(); }
+/* the user's own sign-out: says so when Twitch could not be told (login/signin_notice.c) */
+static void revoke_run_user(void *ud) { (void)ud; if (revoke_pass() > 0) app_emit(EV_ACC_REVOKE_OPEN, 0, NULL, NULL); }
+
+static void revoke_submit(int by_user)
 {
-    (void)dropped;
-    memset(ud, 0, sizeof(RevokePair));
-    free(ud);
+    jobs_submit(JP_BACKGROUND, 0, "acc-revoke", by_user ? revoke_run_user : revoke_run, no_done, NULL);
+}
+
+static void revoke_open(void)
+{
+    SDL_AtomicLock(&lock);
+    int n = n_open;
+    SDL_AtomicUnlock(&lock);
+    if (n) revoke_submit(0);
+}
+
+/* Any thread: on disk first, then sent, so an app closed right after the sign-out sends them at the next start. */
+static void revoke_later(const char *access, const char *refresh, int by_user)
+{
+    const char *t[2] = { access, refresh };
+    int64_t now = wall_ms();
+    SDL_AtomicLock(&lock);
+    for (int i = 0; i < 2; i++) {
+        if (!t[i][0]) continue;
+        if (n_open == (int)(sizeof open_tok / sizeof open_tok[0])) memmove(open_tok, open_tok + 1, sizeof open_tok[0] * (size_t)--n_open);
+        cp(open_tok[n_open].token, sizeof open_tok[0].token, t[i]);
+        open_tok[n_open++].at = now;
+    }
+    int n = n_open;
+    SDL_AtomicUnlock(&lock);
+    if (!n) return;
+    io_submit(io_write_open, NULL);
+    revoke_submit(by_user);
 }
 
 void acc_sign_out(int revoke)
 {
-    RevokePair *p = calloc(1, sizeof *p);
+    char access[256], refresh[256];
     SDL_AtomicLock(&lock);
-    if (p) { cp(p->access, sizeof p->access, A.access); cp(p->refresh, sizeof p->refresh, A.refresh); }
+    /* an expired sign-in has nothing left to revoke: Twitch refused both tokens */
+    cp(access, sizeof access, A.dead ? "" : A.access);
+    cp(refresh, sizeof refresh, A.dead ? "" : A.refresh);
     memset(A.access, 0, sizeof A.access);
     memset(A.refresh, 0, sizeof A.refresh);
     A.expires_at = 0;
     A.user_id[0] = A.login[0] = A.display[0] = 0;
     A.kept_name[0] = A.kept_login[0] = 0;
     A.logged_out = 1;
+    A.dead = 0;
     memset(refused, 0, sizeof refused);
     /* Android does not reset userProfileLoaded or the avatar here (login_misc.md 3.2): kept 1:1 */
     SDL_AtomicUnlock(&lock);
     save();
-    if (p && revoke && (p->access[0] || p->refresh[0])) {
-        if (!jobs_submit(JP_BACKGROUND, 0, NULL, revoke_run, revoke_done, p)) revoke_done(p, 1);
-    } else if (p) {
-        revoke_done(p, 1);
-    }
+    if (revoke) revoke_later(access, refresh, 1);
+    memset(access, 0, sizeof access);
+    memset(refresh, 0, sizeof refresh);
     app_emit(EV_ACCOUNT, 0, NULL, NULL);
 }
 
@@ -695,7 +874,7 @@ AccPoll acc__device_poll(const DeviceCode *dc)
     if (!o) return ACC_POLL_ERROR;
     AccPoll r;
     if (sj_has(o, "access_token")) {
-        apply_tokens(o);
+        apply_tokens(o, NULL);
         r = ACC_POLL_OK;
     } else {
         const char *m = sj_str(o, "message");
@@ -852,8 +1031,6 @@ void acc_login_state(DeviceFlow *out)
 }
 
 #ifdef SHRUG_DESKTOP
-#include "testdrive.h"
-
 /* testdrive "acc_refresh_posts": reports the token POSTs of the refresh grant so far as the metric acc_refresh_posts
  * (`assert acc_refresh_posts <= 1`, tests/drive/P13/refused_refresh.td). */
 REGISTER_TD("acc_refresh_posts", td_acc_refresh_posts);
@@ -870,9 +1047,28 @@ int td_acc_refresh_posts(const char *td_args_)
 
 /* ---- start ---- */
 
+/* The end of the app: a refresh Twitch may have answered already gets up to 2 s to reach the disk (refresh tokens are
+ * single-use: cut off here, the next start would ask for a new sign-in); no new one starts. */
+void acc_quit(void)
+{
+    Uint32 t0 = SDL_GetTicks();
+    int busy;
+    do {
+        SDL_AtomicLock(&lock);
+        quitting = 1;
+        busy = refreshing;
+        SDL_AtomicUnlock(&lock);
+        if (busy) SDL_Delay(10);
+    } while (busy && SDL_GetTicks() - t0 < QUIT_WAIT_MS);
+    if (SDL_GetTicks() - t0 >= 10) LOGI(TAG, "quit: waited %u ms for a token refresh%s", (unsigned)(SDL_GetTicks() - t0), busy ? ", still running" : "");
+}
+REGISTER_QUIT(acc_quit, INIT_ACCOUNT);
+
 int acc_init(void)
 {
+    quitting = 0;
     load();
+    load_open();
     app_every(REFRESH_EVERY_MS, refresh_tick, NULL);
     refresh_tick(NULL);
     /* MainApp.kt:70-77: a token but no user id -> profile in the background (also after the 0.6.x migration, which

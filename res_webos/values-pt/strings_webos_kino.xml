@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kino_layout">Layout da tela inicial</string>
+    <string name="kino_layout_classic">Clássico</string>
+    <string name="kino_layout_cinema">Cinema</string>
+    <string name="kino_layout_summary">Cinema: a transmissão escolhida ocupa a tela inteira, com uma fileira de cartões grandes embaixo.</string>
+    <string name="kino_rest_summary">Também na tela inicial: ela escurece e mostra imagens dos canais ao vivo que você segue. OK abre o canal mostrado.</string>
+    <string-array name="display_home_layout">
+        <item>@string/kino_layout_classic</item>
+        <item>@string/kino_layout_cinema</item>
+    </string-array>
+</resources>

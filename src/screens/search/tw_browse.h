@@ -1,5 +1,7 @@
-/* P23 package-local (only category.c, channel.c, search.c, dev_browse.c and the player's tw_player.c include it): the Helix endpoints of the
- * browse pages on top of tapi.h, and the two destinations every card of these pages shares (browse.md 0.4).
+/* P23 package-local (only category.c, channel.c, search.c, dev_browse.c, home_rows.c and the player's tw_player.c include
+ * it): the Helix endpoints of the browse pages on top of tapi.h, and the two destinations every card of these pages
+ * shares (browse.md 0.4). Signed out, or once a request found the sign-in expired (account.h acc_login_dead), the same
+ * comes over GQL, which needs no account.
  * The request functions block: worker threads only (jobs.h). */
 #ifndef SHRUG_TW_BROWSE_H
 #define SHRUG_TW_BROWSE_H
@@ -35,7 +37,6 @@ int twb_gql_channel(const char *user_id, const char *login, Item *user, Item *st
 typedef int (*TwbStop)(void *ud);
 int twb_search_section(const char *text, int sec, TwbStop stop, void *ud, ItemList *out);
 /* The three rows one after another (tests); 0 = ok, -1 = any section failed. */
-int twb_search(const char *text, ItemList out[3]);
 
 /* Pure helpers (tests, dev words) */
 void twb_url_encode(const char *in, char *out, size_t n);     /* java.net.URLEncoder.encode(s, "utf-8") */

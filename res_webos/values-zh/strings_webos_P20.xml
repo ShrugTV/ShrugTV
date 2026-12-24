@@ -2,10 +2,10 @@
 <!-- webOS-only strings of P20 (home). The monthly statistics card writes its duration with Android's
      StatsPrefs.formatDuration (HOURS_MINUTES), which is plain Kotlin text, the same in every language. -->
 <resources>
-    <string name="webos_p20_duration_lt_min">&lt; 1 min</string>
+    <string name="webos_p20_duration_lt_min">不到 1 分钟</string>
     <!-- %1$d = minutes (1..59) -->
-    <string name="webos_p20_duration_min">%1$d min</string>
+    <string name="webos_p20_duration_min">%1$d 分钟</string>
     <!-- %1$d = hours, %2$s = minutes with two digits -->
-    <string name="webos_p20_duration_h_min">%1$d h %2$s min</string>
+    <string name="webos_p20_duration_h_min">%1$d 小时 %2$s 分钟</string>
     <string name="webos_home_exit_again">再按一次返回键退出</string>
 </resources>

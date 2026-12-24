@@ -18,5 +18,8 @@ void filter_add_category(const char *name);
 void filter_remove_channel(const char *display_name);
 void filter_remove_category(const char *name);
 unsigned filter_version(void);
+/* v1 append: EV_PREFS's key concerns the filter ("*" = many keys at once): a page with cards on
+ * it applies the filter again, so a card hidden in its menu leaves at once */
+int  filter_pref(const char *key);
 
 #endif

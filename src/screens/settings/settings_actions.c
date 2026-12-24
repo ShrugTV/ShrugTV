@@ -127,7 +127,7 @@ int sa_run(struct Screen *s, const char *key)
         return 1;
     }
     if (!strcmp(key, "pref_theme_reset")) { theme_reset_overrides(); return 1; }
-    if (!strcmp(key, "pref_companion_pair")) { nav_go(NAV_PAIR, NULL); return 1; }
+    if (!strcmp(key, "pref_companion_pair") || !strcmp(key, "pref_companion_backup")) { nav_go(NAV_PAIR, NULL); return 1; }
     if (!strcmp(key, "pref_companion_devices")) { nav_go(NAV_DEVICES, NULL); return 1; }
     if (!strcmp(key, "pref_clear_vod_history")) {
         /* ClearHistoryActivity: the confirmation of settings.md 4.7, focus on Cancel */

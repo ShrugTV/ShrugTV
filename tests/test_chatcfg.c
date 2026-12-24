@@ -19,6 +19,9 @@ static int checks, failures;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 #define CHECKS(a, b) do { checks++; if (strcmp((a), (b))) { printf("FAIL line %d: '%s' != '%s'\n", __LINE__, (a), (b)); failures++; } } while (0)
 
+static int still;
+int anim_still(void) { return still; }          /* anim.c: "Animations: Off" */
+
 /* ---- fake prefs over the generated schema ---- */
 static char *stored[PREF__N];
 static int stored_is_bool[PREF__N];
@@ -149,6 +152,15 @@ int main(void)
     CHECK(c.merge_window_ms == 5000);
     CHECK(!c.show_subs && !c.show_gifts && !c.filter_bots && !c.filter_commands);   /* sub notices hidden by default */
     CHECK(!c.hl_broadcaster && !c.hl_mods && !c.hl_vips && c.hl_color == 0x9F7AEA);
+    /* "Animations: Off" stops the chat's own motion, the stored choices stay */
+    set("pref_chat_animation", "slide");
+    chatcfg_load(&c);
+    CHECK(c.animated && c.animation == CHAT_ANIM_SLIDE);
+    still = 1;
+    chatcfg_load(&c);
+    CHECK(!c.animated && c.animation == CHAT_ANIM_OFF && !strcmp(pref_str(pref_id("pref_chat_animation")), "slide"));
+    still = 0;
+    set("pref_chat_animation", "off");
 
     /* the migration runs once: a later "0" (switched off) stays */
     set("prefs_chat_delay", "0");

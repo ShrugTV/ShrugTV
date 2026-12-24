@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_updcard_windows">已安装：%1$s。ShrugTV 会从 GitHub 下载新版本，校验签名和校验和，关闭以进行安装，然后重新打开。</string>
+    <string name="webos_updcard_android">已安装：%1$s。ShrugTV 会从 GitHub 下载新版本并校验签名和校验和，然后由系统询问是否安装。</string>
+    <string name="webos_updcard_setup">校验通过。开始安装，ShrugTV 将关闭并重新打开。</string>
+    <string name="webos_updcard_system">校验通过。请在系统窗口中确认安装，然后重新打开 ShrugTV。</string>
+    <string name="webos_updcard_no_file">此版本没有适用于本设备的已签名文件。</string>
+    <string name="webos_updcard_signature">此版本的签名无效。未安装任何内容。</string>
+    <string name="webos_updcard_disk">无法保存下载的文件。可用空间是否足够？</string>
+    <string name="webos_updcard_cancelled">安装已取消。</string>
+    <string name="webos_updcard_by_hand">也可以从发布页面获取新版本：</string>
+</resources>

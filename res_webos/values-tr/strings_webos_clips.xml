@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the tour's text size card (docs/arch/P29.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_tour_size_intro">Uygulama ve sohbet için. Resim, işaretli boyutu gerçek ölçüsünde gösterir.</string>
+    <string name="webos_tour_size_normal">Normal</string>
+    <string name="webos_tour_size_large">Büyük</string>
+    <string name="webos_tour_size_xlarge">Çok büyük</string>
+    <string name="webos_tour_size_later">Daha sonra: Ayarlar → %1$s → %2$s</string>
+</resources>

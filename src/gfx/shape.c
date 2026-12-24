@@ -25,7 +25,7 @@
 
 /* ---- internal to src/gfx (gfx.c defines, shape.c and shade.c use); the package owns no private header, so this
  * block is repeated in each of the three files: keep the copies identical ---- */
-enum { GFXK_RRECT = 1, GFXK_RING, GFXK_GLOW, GFXK_POLY, GFXK_SHADE, GFXK_RADIAL };
+enum { GFXK_RRECT = 1, GFXK_RING, GFXK_GLOW, GFXK_POLY, GFXK_SHADE, GFXK_RADIAL, GFXK_ARC };
 typedef struct { SDL_Texture *tex; int w, h; } GfxBaked;
 const GfxBaked *gfxi_cache_get(int kind, const void *key, size_t n);
 const GfxBaked *gfxi_cache_put(int kind, const void *key, size_t n, SDL_Surface *s);   /* frees s */
@@ -37,8 +37,9 @@ void     gfxi_note(const char *kind, Rectf frame_r, Argb c);   /* draw log, fram
 SDL_Rect gfxi_dev(Rectf frame_r);                              /* rounded rect on the current target */
 void     gfxi_fill_dev(const SDL_Rect *d, Argb c);             /* c already faded */
 void     gfxi_copy_dev(SDL_Texture *t, const SDL_Rect *src, const SDL_Rect *dst, Argb c);   /* c already faded */
+void     gfxi_turn_dev(SDL_Texture *t, const SDL_Rect *dst, double deg, Argb c);   /* turned about its middle */
 int      gfxi_geom(SDL_Texture *t, const SDL_Vertex *v, int nv, const int *idx, int ni);   /* 1 = drawn */
-int      gfxi_defer(void);                                     /* 1: do not bake now, the next frame does (gfx_defer_begin) */
+int      gfxi_walking(void);                                   /* a panel is got ready, nothing is drawn (gfx_cached_panel) */
 /* ---- end of the internal block ---- */
 
 /* Coverage maths, not static so tests/test_shape.c can check them against numeric integration. */
@@ -277,9 +278,10 @@ typedef struct { int cw, ch, k; float r[4], sw; } RKey;
  * makes its textures and redraws make none (testdrive "creations 0"). A size that changes every frame (an animated
  * width) must not bake each frame: once its family (the slice key: radii, stroke, slice size) baked a new size, a
  * further new size of that family within FULL_ANIM_FRAMES later frames bakes only when it is drawn again in a later
- * frame. A focus scale keeps the sliced path (keys in local px, nothing baked while it runs); textures above
- * FULL_MAX_PX and beyond FULL_FRAME_BYTES of whole shapes per frame stay sliced, so the shape cache keeps to its
- * budget. */
+ * frame; not while a page comes in over several frames (gfx_catching_up): the pills of its second frame are no
+ * animation, and waiting they were baked at rest, in whatever frame came next. A focus scale keeps the sliced path
+ * (keys in local px, nothing baked while it runs); textures above FULL_MAX_PX and beyond FULL_FRAME_BYTES of whole
+ * shapes per frame stay sliced, so the shape cache keeps to its budget. */
 #define FULL_MAX_PX        (160 * 1024)
 #define FULL_FRAME_BYTES   ((size_t)BUDGET_SHAPE / 2)
 #define FULL_ANIM_FRAMES   8
@@ -289,7 +291,9 @@ typedef struct { int cw, ch, k; float r[4], sw; } RKey;
 typedef struct { RKey r; int dw, dh; } FKey;
 static struct { uint64_t h; Uint64 frame; } full_seen[FULL_SEEN], full_fam[FULL_FAMS];
 static Uint64 full_frame = ~(Uint64)0;
-static size_t full_bytes;             /* whole shapes drawn in full_frame */
+static size_t full_bytes;             /* whole shapes drawn in full_frame, each texture once: 32 equal keys cost one */
+static SDL_Texture *full_tex[64];     /* those textures */
+static int full_n;
 static int full_off;                  /* SHRUG_GFX_WHOLE=0, read once per frame */
 
 /* The slice canvas c (sliced axes 2k+1 texels) expanded to dw x dh like segs() at scale 1. */
@@ -318,6 +322,7 @@ static const GfxBaked *full_shape(int kind_id, const RKey *key, int slx, int sly
     if (frame != full_frame) {
         full_frame = frame;
         full_bytes = 0;
+        full_n = 0;
         const char *env = getenv("SHRUG_GFX_WHOLE");             /* "0": sliced only (A/B on the TV, tests) */
         full_off = env && env[0] == '0';
     }
@@ -327,15 +332,19 @@ static const GfxBaked *full_shape(int kind_id, const RKey *key, int slx, int sly
     if ((slx && d.w < 2 * k + 1) || (sly && d.h < 2 * k + 1)) return NULL;
     if ((!slx && d.w != key->cw) || (!sly && d.h != key->ch)) return NULL;   /* stretched on that axis */
     if ((long)d.w * d.h > FULL_MAX_PX) return NULL;
-    size_t bytes = (size_t)d.w * (size_t)d.h * 4;
-    if (full_bytes + bytes > FULL_FRAME_BYTES) return NULL;
     FKey fk;
     memset(&fk, 0, sizeof fk);
     fk.r = *key;
     fk.dw = d.w;
     fk.dh = d.h;
     const GfxBaked *b = gfxi_cache_get(kind_id, &fk, sizeof fk);
-    if (!b && gfx_deferring()) return NULL;         /* the sliced shape counts as left out, if it is missing too */
+    for (int i = 0; b && i < full_n; i++) if (full_tex[i] == b->tex) return b;
+    size_t bytes = (size_t)d.w * (size_t)d.h * 4;
+    if (full_bytes + bytes > FULL_FRAME_BYTES) return NULL;
+    if (!b && gfx_deferring()) {                    /* sliced for now, whole in the next frame */
+        if (!gfxi_walking()) gfx_defer();
+        return NULL;
+    }
     if (!b) {
         uint64_t h = 1469598103934665603ull ^ (uint64_t)kind_id, fh = h;
         const unsigned char *p = (const unsigned char *)&fk;
@@ -344,12 +353,14 @@ static const GfxBaked *full_shape(int kind_id, const RKey *key, int slx, int sly
             if (i + 1 == sizeof fk.r) fh = h;                  /* the family: the slice key alone */
         }
         int fam = (int)(fh % FULL_FAMS);
-        if (full_fam[fam].h == fh && full_fam[fam].frame != frame && frame - full_fam[fam].frame <= FULL_ANIM_FRAMES) {
+        if (!gfxi_walking() && !gfx_catching_up() && full_fam[fam].h == fh && full_fam[fam].frame != frame &&
+            frame - full_fam[fam].frame <= FULL_ANIM_FRAMES) {
             int slot = (int)(h % FULL_SEEN);    /* a new size soon after another: wait for a second frame */
             full_fam[fam].frame = frame;        /* a width still animating keeps its family waiting */
             if (full_seen[slot].h != h) { full_seen[slot].h = h; full_seen[slot].frame = frame; return NULL; }
             if (full_seen[slot].frame == frame) return NULL;
         }
+        if (gfx_defer()) return NULL;
         int cw = slx ? 2 * k + 1 : key->cw, ch = sly ? 2 * k + 1 : key->ch;
         float fr[4];
         memcpy(fr, rad, sizeof fr);
@@ -364,6 +375,7 @@ static const GfxBaked *full_shape(int kind_id, const RKey *key, int slx, int sly
         full_fam[fam].frame = frame;
     }
     full_bytes += bytes;
+    if (full_n < COUNT_OF(full_tex)) full_tex[full_n++] = b->tex;
     return b;
 }
 
@@ -404,7 +416,7 @@ static void rrect_any(Rectf r, const float rad_in[4], float sw, Argb c, const ch
         return;
     }
     const GfxBaked *b = gfxi_cache_get(kind_id, &key, sizeof key);
-    if (!b && !gfxi_defer()) {
+    if (!b && !gfx_defer()) {
         int cw = slx ? 2 * k + 1 : key.cw, ch = sly ? 2 * k + 1 : key.ch;
         float fr[4];
         memcpy(fr, rad, sizeof fr);
@@ -552,12 +564,66 @@ void gfx_glow(Rectf r, float radius_px, float blur_px, Argb c)
     key.r = rad;
     key.sigma = sigma;
     const GfxBaked *b = gfxi_cache_get(GFXK_GLOW, &key, sizeof key);
-    if (!b && !gfxi_defer()) {
+    if (!b && !gfx_defer()) {
         int cw = slx ? 2 * k + 1 : key.cw, ch = sly ? 2 * k + 1 : key.ch;
         b = gfxi_cache_put(GFXK_GLOW, &key, sizeof key, shape_bake_glow(cw, ch, pad, rad, sigma));
     }
     if (b) draw_sliced(b, slx, sly, k, d, gfxi_faded(c), MID_COPY);
     gfxi_note("glow", s, c);
+}
+
+/* ---- the turning arc ---- */
+
+typedef struct { float r, sw, sweep, tail; } AKey;
+
+/* White, the alpha is the coverage (distance to the stroke's middle line, half a pixel soft) times the fade. The
+ * leading end lies on the right, the arc runs from there against the clock (y grows downwards). */
+static SDL_Surface *bake_arc(int n, const AKey *k)
+{
+    SDL_Surface *s = mask_surface(n, n);
+    if (!s) return NULL;
+    double sweep = k->sweep * M_PI / 180.0, m = n / 2.0, hw = k->sw / 2.0;
+    double tx = cos(sweep) * k->r, ty = -sin(sweep) * k->r;          /* the other end */
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            double px = x + 0.5 - m, py = y + 0.5 - m;
+            double a = atan2(-py, px);                               /* 0 = right, growing against the clock */
+            if (a < 0) a += 2 * M_PI;
+            double d, f;
+            if (a <= sweep) {
+                d = fabs(sqrt(px * px + py * py) - k->r);
+                f = a / sweep;
+            } else {
+                double d0 = hypot(px - k->r, py), d1 = hypot(px - tx, py - ty);
+                d = d0 < d1 ? d0 : d1;
+                f = d0 < d1 ? 0 : 1;
+            }
+            double cov = hw - d + 0.5;
+            if (cov > 0) put_alpha(s, x, y, (cov > 1 ? 1 : cov) * (1 - (1 - k->tail) * f));
+        }
+    return s;
+}
+
+void gfx_arc(float cx, float cy, float r, float width_px, float sweep_deg, float tail, float turn, Argb c)
+{
+    ASSERT_MAIN();
+    int n = 2 * ((int)ceilf(r + width_px / 2) + 2);     /* a clear pixel around it: the turned edges stay soft */
+    Rectf s = gfxi_apply(rectf(cx - n / 2.0f, cy - n / 2.0f, (float)n, (float)n));
+    if (r <= 0 || width_px <= 0 || sweep_deg <= 0 || gfxi_skip()) { gfxi_note("arc", s, c); return; }
+    AKey key;
+    memset(&key, 0, sizeof key);
+    key.r = r;
+    key.sw = width_px;
+    key.sweep = sweep_deg > 359 ? 359 : sweep_deg;
+    key.tail = tail;
+    const GfxBaked *b = gfxi_cache_get(GFXK_ARC, &key, sizeof key);
+    /* never left out to save time: one small texture, once, while the player waits anyway */
+    if (!b) b = gfxi_cache_put(GFXK_ARC, &key, sizeof key, bake_arc(n, &key));
+    if (b) {
+        SDL_Rect d = gfxi_dev(s);
+        gfxi_turn_dev(b->tex, &d, (double)(turn - floorf(turn)) * 360.0, gfxi_faded(c));
+    }
+    gfxi_note("arc", s, c);
 }
 
 /* ---- convex polygons and lines ---- */
@@ -580,16 +646,18 @@ static void poly_draw(const SDL_FPoint *pts, int n, Argb c, const char *kind, co
     PKey key;
     memset(&key, 0, sizeof key);
     key.n = n;
+    /* the texture's size from the rounded points as well: one key, one size. From the exact ones a line ending at x.001
+     * was baked a pixel wider, and the next one with the same key was squeezed */
+    int cw = 1, ch = 1;
     for (int i = 0; i < n; i++) {
         key.p[2 * i] = (Sint16)lroundf((pts[i].x - ox) * 16);
         key.p[2 * i + 1] = (Sint16)lroundf((pts[i].y - oy) * 16);
+        cw = SHRUG_MAX(cw, (key.p[2 * i] + 15) / 16);
+        ch = SHRUG_MAX(ch, (key.p[2 * i + 1] + 15) / 16);
     }
-    int cw = (int)ceilf(maxx - ox), ch = (int)ceilf(maxy - oy);
-    if (cw < 1) cw = 1;
-    if (ch < 1) ch = 1;
     size_t ksz = offsetof(PKey, p) + sizeof(Sint16) * 2 * (size_t)n;
     const GfxBaked *b = gfxi_cache_get(GFXK_POLY, &key, ksz);
-    if (!b && !gfxi_defer()) {
+    if (!b && !gfx_defer()) {
         double xy[2 * POLY_MAX];
         for (int i = 0; i < 2 * n; i++) xy[i] = key.p[i] / 16.0;
         SDL_Surface *s = mask_surface(cw, ch);

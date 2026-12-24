@@ -210,7 +210,12 @@ static void q_done(void *ud, int dropped)
         pl.nq = j->n;
         pl.q_loaded = 1;
         pl_publish();
-        if (pl.ov == OV_QUALITY) { pl_quality_open(); app_dirty(); }
+        if (pl.ov == OV_QUALITY) {
+            Uint32 at = pl.qmenu.scroll.at;      /* the open menu gets its list: it stands already */
+            pl_quality_open();
+            pl.qmenu.scroll.at = at;
+            app_dirty();
+        }
     } else if (same && q_tries < Q_RETRIES) {
         app_timer(2000u << q_tries, q_retry, NULL);
         q_tries++;
@@ -249,7 +254,6 @@ void pl_quality_open(void)
     Menu *m = &pl.qmenu;
     menu_init(m, tr(S_player_panel_quality), -1);
     m->glass = 1;
-    pl.qmenu_h = 0;
     char cur[64];
     pl_quality_label(cur, sizeof cur);
     if (!pl.nq) {
@@ -267,7 +271,6 @@ void pl_quality_open(void)
         m->selected = sel;
         m->focus = sel >= 0 ? sel : 0;
     }
-    m->nav.idx = m->focus;
     pl.ok_seen = 0;
 }
 
@@ -285,8 +288,8 @@ int pl_quality_key(const KeyEv *k)
         return 1;
     }
     if (k->act != KA_DOWN && k->act != KA_REPEAT) return k->code == K_UP || k->code == K_DOWN;
-    if (k->code == K_UP) { if (m->focus > 0) m->focus--; m->nav.idx = m->focus; return 1; }
-    if (k->code == K_DOWN) { if (m->focus < m->n - 1) { m->focus++; m->nav.idx = m->focus; } return 1; }
+    if (k->code == K_UP) { if (m->focus > 0) m->focus--; return 1; }
+    if (k->code == K_DOWN) { if (m->focus < m->n - 1) m->focus++; return 1; }
     return k->code == K_LEFT || k->code == K_RIGHT;
 }
 
@@ -298,13 +301,8 @@ void pl_quality_draw(void)
 {
     Menu *m = &pl.qmenu;
     Rectf va = pl_video_area();
-    float bottom = SCREEN_H - dp(120), top = dp(116), right = va.x + va.w - dp(48);
-    if (pl.qmenu_h <= 0) {
-        gfx_push_clip(rectf(0, 0, 0, 0));
-        pl.qmenu_h = menu_draw(m, 0, 0, bottom - top);
-        gfx_pop_clip();
-    }
-    menu_draw(m, right - dp(260), bottom - pl.qmenu_h, bottom - top);
+    float bottom = SCREEN_H - dp(120), max_h = bottom - dp(116), right = va.x + va.w - dp(48);
+    menu_draw(m, right - menu_width(m), bottom - menu_height(m, max_h), max_h);
 }
 
 /* ---- statistics (8) ---- */
@@ -356,6 +354,9 @@ static void sparkline(const float *v, int n, Rectf r, Argb c)
     }
 }
 
+static float stats_h;
+Rectf pl_stats_box(void) { return rectf(dp(32), dp(32), dp(360), stats_h); }
+
 void pl_stats_draw(void)
 {
     char st[256];
@@ -399,10 +400,11 @@ void pl_stats_draw(void)
     float spark = dp(28);
     int rows = 5 + (lat[0] != 0) + (delay[0] != 0) + (emo[0] != 0);
     int sparks = (pl.n_spark >= 2) * 2;
-    float x = dp(32), y = dp(32), pw = dp(360);
-    float ph = dp(16) + text_line_height(&ts) + dp(12) + rows * lh + sparks * spark + dp(16);
+    Rectf box = pl_stats_box();
+    float x = box.x, y = box.y, pw = box.w;
+    float ph = stats_h = dp(16) + text_line_height(&ts) + dp(12) + rows * lh + sparks * spark + dp(16);
     gfx_rrect(rectf(x, y, pw, ph), rad(16), ARGB(0xE6, TV.c.surface));
-    gfx_rrect_stroke(rectf(x, y, pw, ph), rad(16), dp(1), glass(0.15f));
+    gfx_rrect_stroke(rectf(x, y, pw, ph), rad(16), dp(1), glass_tv(0.15f));
     float cx = x + dp(16), cw = pw - dp(32), cy = y + dp(16);
     text_draw(tr(S_player_stats_title), &ts, NULL, cx, cy, 0xFFFFFFFF);
     cy += text_line_height(&ts) + dp(12);

@@ -1,18 +1,23 @@
 /* Testdrive words of the settings package (P29, PC build only).
  *   settings_is <token>...      the screen's state (ss_state) contains every token, e.g. "page=pref_appearance_screen"
  *   settings_state              logs the state
+ *   settings_search_is <token>...  the search page's state (ssr_state): hits=, sel=<key>, in=<0|1 focus in the hits>, text=
+ *   settings_ctrl_k             Ctrl+K as a keyboard sends it
  *   changelog_check             Changelog.read / parts cases of settings.md 9
  *   settings_open <key>         NAV_SETTINGS_PAGE with a page key, or NAV_INFO_PAGE with an info page id
  *   settings_focus <key|reset>  the list focus on that row (as an aim)
+ *   settings_rows_fit           every row is high enough for its text at the width drawn now
  *   device <name>               the settings as that device shows them: pc, webos, androidtv,
  *                               firetv or windows - which device rows and whether "This device" is there, its title */
 #include "settings_int.h"
 
+#include "keys.h"
 #include "reg.h"
 #include "scr.h"
 #include "settings_model.h"
 #include "testdrive.h"
 
+#include <SDL2/SDL.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -41,12 +46,10 @@ int td_settings_state(const char *args)
     return 0;
 }
 
-REGISTER_TD("settings_is", td_settings_is);
-int td_settings_is(const char *args)
+static int state_has(const char *word, const char *s, const char *args)
 {
-    char s[512], buf[512];
+    char buf[512];
     char *argv[16];
-    ss_state(s, sizeof s);
     int n = td_args(args, argv, 16, buf, sizeof buf);
     for (int i = 0; i < n; i++) {
         char tok[160];
@@ -59,8 +62,43 @@ int td_settings_is(const char *args)
             if ((p == s || p[-1] == ' ') && (p[tl] == ' ' || !p[tl])) { ok = 1; break; }
             p++;
         }
-        if (!ok) { td_fail("settings_is: '%s' not in '%s'", tok, s); return 1; }
+        if (!ok) { td_fail("%s: '%s' not in '%s'", word, tok, s); return 1; }
     }
+    return 0;
+}
+
+REGISTER_TD("settings_is", td_settings_is);
+int td_settings_is(const char *args)
+{
+    char s[512];
+    ss_state(s, sizeof s);
+    return state_has("settings_is", s, args);
+}
+
+REGISTER_TD("settings_search_is", td_settings_search_is);
+int td_settings_search_is(const char *args)
+{
+    char s[512];
+    ssr_state(s, sizeof s);
+    return state_has("settings_search_is", s, args);
+}
+
+REGISTER_TD("settings_ctrl_k", td_settings_ctrl_k);
+int td_settings_ctrl_k(const char *args)
+{
+    (void)args;
+    SDL_Keymod before = SDL_GetModState();
+    SDL_Event e;
+    memset(&e, 0, sizeof e);
+    e.type = SDL_KEYDOWN;
+    e.key.keysym.sym = SDLK_k;
+    e.key.keysym.scancode = SDL_SCANCODE_K;
+    e.key.keysym.mod = KMOD_LCTRL;
+    SDL_SetModState((SDL_Keymod)(before | KMOD_LCTRL));
+    keys_feed_sdl(&e);
+    e.type = SDL_KEYUP;
+    keys_feed_sdl(&e);
+    SDL_SetModState(before);
     return 0;
 }
 
@@ -97,6 +135,16 @@ int td_settings_open(const char *args)
     a.key = argv[0];
     nav_go(ip_by_id(argv[0]) >= 0 ? NAV_INFO_PAGE : NAV_SETTINGS_PAGE, &a);
     return 0;
+}
+
+REGISTER_TD("settings_rows_fit", td_settings_rows_fit);
+int td_settings_rows_fit(const char *args)
+{
+    (void)args;
+    char s[300];
+    int n = ss_rows_short(s, sizeof s);
+    if (n) td_fail("settings_rows_fit: %d rows too low, %s", n, s);
+    return n != 0;
 }
 
 REGISTER_TD("settings_focus", td_settings_focus);

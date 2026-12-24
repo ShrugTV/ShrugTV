@@ -30,6 +30,7 @@
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "rise.h"
 #include "store.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -40,6 +41,9 @@
 #include "volume.h"
 #ifdef SHRUG_DESKTOP
 #include "testdrive.h"
+#endif
+#ifdef SHRUG_WINDOWS
+#include "winapp.h"
 #endif
 
 #include <math.h>
@@ -55,7 +59,7 @@ static Uint32 chat_due;
 void pl_zap_tokens(void);           /* pl_zap.c: the neighbours' tokens after the picture */
 
 #define MODES 8
-#define EXTS 12
+#define EXTS 16
 static const PlayerMode *modes[MODES];
 static const PlayerExt *exts[EXTS];
 static int n_modes, n_exts;
@@ -149,7 +153,7 @@ void pl_hud(const char *text, int ms)
     const char *name = pl.cur.name[0] ? pl.cur.name : pl.cur.login;
     hud_note = ms != PL_HUD_SEEK_MS && strcmp(pl.hud, name);
     pl.hud_until = app_now() + (Uint32)ms;
-    tween_to(&pl.hud_fade, 1.0f, 150, EASE_FAST_OUT_SLOW_IN);
+    tween_to(&pl.hud_fade, 1.0f, ANIM_FAST, EASE_COME);
     app_dirty_at(pl.hud_until);
     app_dirty();
 }
@@ -164,13 +168,14 @@ static void overlay_changed(PlOverlay old)
     if (pl.ov == OV_CONTROLS) {
         pl.ok_seen = 0;
         pl.bar_shown_at = app_now();
-        tween_to(&pl.bar_fade, 1.0f, 220, EASE_FAST_OUT_SLOW_IN);
+        tween_to(&pl.bar_fade, 1.0f, ANIM_NORMAL, EASE_COME);
     } else if (old == OV_CONTROLS) {
-        tween_to(&pl.bar_fade, 0.0f, 220, EASE_FAST_OUT_SLOW_IN);
+        tween_to(&pl.bar_fade, 0.0f, ANIM_FAST, EASE_GO);
     }
     if (pl.ov == OV_SWITCHER) pl_switcher_open();
     if (pl.ov == OV_QUALITY) pl_quality_open();
     if (pl.ov == OV_STATS) { pl.n_spark = 0; pl.stats_at = 0; }
+    pl.ov_at = app_now();
     app_dirty();
     pl_publish();
 }
@@ -248,13 +253,6 @@ Rectf player_video_rect(void)
 {
     if (!pl.open) return rectf(0, 0, SCREEN_W, SCREEN_H);
     return pl_video_area();
-}
-
-Rectf player_video_padding(void)
-{
-    if (!pl.open) return rectf(0, 0, 0, 0);
-    Rectf v = pl_video_area();
-    return rectf(v.x, 0, SCREEN_W - v.x - v.w, 0);
 }
 
 void player_set_chat_area(Rectf panel, int side_by_side)
@@ -350,7 +348,7 @@ static void start_builtin(long start_ms)
     if (pl.builtin == 1) {
         ItemList l = pl.queue;
         if (!l.n) { l.v = &pl.cur; l.n = l.cap = 1; pl.qi = 0; }
-        /* the right neighbour is prepared 3 s after the picture started (playstart.c) */
+        /* the neighbour is prepared after the picture started (playstart.c) */
         pl_zap_prefetch();
         ps_play_live(&l, pl.qi);
     } else {
@@ -364,14 +362,15 @@ static int fixed_next;
 /* play() (PlayerViewModel.kt:789): the item inside the open player; queue NULL keeps the current row */
 static void play(const Item *it, const ItemList *queue, int index, long start_ms, int emit_change)
 {
+    pl_grow_stop();
     const PlayerMode *old = pl.mode;
     const PlayerMode *m = mode_for(it);
     if (old && old != m && old->close) old->close();
     pl.mode = m;
     pl.builtin = m ? 0 : is_live_item(it) ? 1 : 2;
     if (queue) {
-        pl.row_fixed = fixed_next;
         pl_zap_new_row();
+        pl.row_fixed = fixed_next;
         items_free(&pl.queue);
         memset(&pl.queue, 0, sizeof pl.queue);
         if (queue->n > 0) items_copy(&pl.queue, queue);
@@ -383,7 +382,7 @@ static void play(const Item *it, const ItemList *queue, int index, long start_ms
         for (int i = 0; i < pl.queue.n; i++)
             if (!strcmp(pl.queue.v[i].login, it->login) && it->login[0]) { at = i; break; }
         if (at >= 0) pl.qi = at;
-        else { items_free(&pl.queue); memset(&pl.queue, 0, sizeof pl.queue); pl.qi = 0; }
+        else { pl_zap_new_row(); items_free(&pl.queue); memset(&pl.queue, 0, sizeof pl.queue); pl.qi = 0; }
     }
     pl.cur = *it;
     pl.has_item = 1;
@@ -666,6 +665,7 @@ static void pl_enter(Screen *s, const void *arg)
                             open_arg.start_ms, 0);
     fixed_next = 0;
     start_partner();
+    pl_grow_start();
     /* the bar shows once per opening, not per play() (PlayerScreen.kt:137-139) */
     pl_show_overlay(OV_CONTROLS);
     pl.bar_idx = 0;
@@ -731,6 +731,7 @@ static void pl_pause_scr(Screen *s)
      * for its next retry) is stopped and made again when the page closes: retrying below a page only woke the loop and
      * drew frames nobody sees (P21 hero.td "until idle" on 2026-12-07). */
     pl.covered = 1;
+    pl_grow_stop();
     chat_panel_field_blur();
     int want_mini = pl.channel_mini_want;
     pl.channel_mini_want = 0;
@@ -823,8 +824,9 @@ static void seek_step(int dir)
 
 static void ok_in_picture(void)
 {
-    /* the raid card's and the status card's focused button: Join, the suggestion or the cause's action by default */
-    if (pl.raid_until && pl.raid_target_id[0]) { pl_raid_ok(); return; }
+    /* the raid card's and the status card's focused button: Join, the suggestion or the cause's action by default. A
+     * raid card that only just came up leaves the press to what was there before */
+    if (pl.raid_until && pl.raid_target_id[0] && pl_raid_ready()) { pl_raid_ok(); return; }
     if (pl.sugg_state == 2 || pl_status_card_shown()) { pl_card_ok(); return; }
     if (pl.q_cur >= 0 && pl.q_cur < pl.nq && pl.q[pl.q_cur].height == -1) { pl_toggle_audio_only(); return; }
     pl_bar_open(1, 0);
@@ -846,6 +848,36 @@ static int keys_everywhere(const KeyEv *k)
     }
 }
 
+/* The PC keyboard's letters over the player, as in other video players: F full screen, K pause,
+ * M mute, C the chat; F11, Space, 0 and F5 do the same as before. Not while a text field has the focus (the chat field
+ * takes its keys first) nor with Ctrl, Alt or the Windows key. On the pages M stays Menu. K and C turn k into the key
+ * they stand for; 1 = used up. */
+static int pc_letter(KeyEv *k)
+{
+    if (keys_profile() != KP_KEYBOARD || keys_text_focus()) return 0;
+    if (k->code == K_MENU && k->sym == SDLK_m) {     /* keys.c maps M to Menu */
+        if (k->act == KA_DOWN) { vol_toggle_mute(); pl_volume_sign(); }
+        return 1;
+    }
+    if (k->code != K_CHAR || (SDL_GetModState() & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) return 0;
+    switch (k->ch) {
+    case 'k': k->code = K_PLAYPAUSE; return k->act == KA_REPEAT;
+    case 'c': k->code = K_BLUE; return k->act == KA_REPEAT;
+    case 'f':
+        if (k->act == KA_DOWN) {
+#ifdef SHRUG_WINDOWS
+            SDL_Window *w = SDL_GetKeyboardFocus();
+            if (w) winapp_toggle_fullscreen(w);
+#elif defined(SHRUG_DESKTOP)
+            static int n;
+            td_metric("fullscreen_key", ++n);        /* the test build has no full screen */
+#endif
+        }
+        return 1;
+    default: return 0;
+    }
+}
+
 static int pl_key(Screen *s, const KeyEv *k)
 {
     (void)s;
@@ -859,6 +891,9 @@ static int pl_key(Screen *s, const KeyEv *k)
     if (pl.status == PS_PAUSED) pl.rest_wall = wall_ms();   /* every key restarts the rest timer */
     /* the Windows app's chat field while it has the focus: every key is its */
     if (chat_panel_field_key(k)) { app_dirty(); return 1; }
+    KeyEv letter = *k;
+    if (pc_letter(&letter)) return 1;
+    k = &letter;
     /* repeat filter (2.1): no repeated zapping */
     if (k->act == KA_REPEAT && (k->code == K_LEFT || k->code == K_RIGHT) && pl.builtin == 1 && pl.ov == OV_NONE)
         return 1;
@@ -1024,13 +1059,13 @@ static int pl_tick(Screen *s, Uint32 now)
     if (pl.hud_until) {
         if ((Sint32)(now - pl.hud_until) >= 0) {
             pl.hud_until = 0;
-            tween_to(&pl.hud_fade, 0.0f, 150, EASE_FAST_OUT_SLOW_IN);
+            tween_to(&pl.hud_fade, 0.0f, ANIM_FAST, EASE_GO);
             redraw = 1;
         }
     }
     if (pl.zap_info_until && ((Sint32)(now - pl.zap_info_until) >= 0 || pl.ov != OV_NONE)) {
         pl.zap_info_until = 0;
-        tween_to(&pl.zap_fade, 0.0f, 250, EASE_FAST_OUT_SLOW_IN);
+        tween_to(&pl.zap_fade, 0.0f, ANIM_FAST, EASE_GO);
         redraw = 1;
     }
     if (!tween_done(&pl.hud_fade) || !tween_done(&pl.bar_fade) || !tween_done(&pl.zap_fade)) redraw = 1;
@@ -1046,14 +1081,16 @@ static int pl_tick(Screen *s, Uint32 now)
     /* the picture glides with the padding spring (it jumped to the target while the chat slid) */
     if (!pl_chat_interim()) {
         Rectf va = pl_video_area();
-        float dx = va.x - pl.placed_x, dw = va.w - pl.placed_w;
-        if (dx > 0.5f || dx < -0.5f || dw > 0.5f || dw < -0.5f) {
+        float dx = va.x - pl.placed_x, dw = va.w - pl.placed_w, dh = va.h - pl.placed_h;
+        /* the height too: the Windows app's window may change it alone */
+        if (dx > 0.5f || dx < -0.5f || dw > 0.5f || dw < -0.5f || dh > 0.5f || dh < -0.5f) {
             Uint64 t0 = SDL_GetPerformanceCounter();
             pl_multi_place(va.x, va.w);
             Uint32 us = (Uint32)((SDL_GetPerformanceCounter() - t0) * 1000000 / SDL_GetPerformanceFrequency());
             if (us > pl.glide_us) pl.glide_us = us;
             pl.placed_x = va.x;
             pl.placed_w = va.w;
+            pl.placed_h = va.h;
             if (spring_done(&pl.pad_l) && spring_done(&pl.pad_r)) {
                 fprintf(stderr, "player: picture glide done, longest window call %u us\n", pl.glide_us);
                 pl.glide_us = 0;
@@ -1126,10 +1163,11 @@ static void log_layers(Rectf va, int audio_only)
     static char last[300];
     char line[300];
     /* the video area is named but not compared: it moves every frame while the chat panel slides in */
-    snprintf(line, sizeof line, "player draws over the video: mode %s, status %s, overlay %s%s%s%s%s%s",
+    snprintf(line, sizeof line, "player draws over the video: mode %s, status %s, overlay %s%s%s%s%s%s%s",
              pl.mode && pl.mode->name ? pl.mode->name : "-", pl.status >= 0 && pl.status <= PS_ERROR ? ST[pl.status] : "?",
              pl.ov >= 0 && pl.ov <= OV_CHAT ? OV[pl.ov] : "?", pl_multi_on() ? ", multiview" : "",
-             placeholder_drawn ? ", STILL PICTURE (covers the video)" : "", audio_only ? ", audio-only card" : "",
+             placeholder_drawn ? ", STILL PICTURE (covers the video)" : "",
+             pl_grow_state() ? ", card picture (covers the video)" : "", audio_only ? ", audio-only card" : "",
              pl_chat_interim() ? ", interim chat" : "", pl.rest ? ", rest screen" : "");
     if (!strcmp(line, last)) return;
     snprintf(last, sizeof last, "%s", line);
@@ -1147,6 +1185,7 @@ static void pl_draw(Screen *s)
     placeholder_drawn = 0;
     if (pl_multi_on()) pl_multi_draw(va);
     else video_placeholder(va);
+    pl_grow_draw(va);
     int audio_only = !pl_multi_on() && pl.q_cur >= 0 && pl.q_cur < pl.nq && pl.q[pl.q_cur].height == -1;
     if (audio_only) pl_audio_only_draw(va);
     if (LOG_ON(LA_DRAW, LOG_DEBUG)) log_layers(va, audio_only);
@@ -1157,24 +1196,29 @@ static void pl_draw(Screen *s)
     for (int i = 0; i < n_exts; i++)
         if (exts[i]->draw) exts[i]->draw();
     /* Cards, notes and the mode's own (the recording's status card, the resume note) come after the control bar: its
-     * gradient greyed their white texts. Under the channel switcher while it is open. */
-    int under_switcher = pl.ov == OV_SWITCHER;
+     * gradient greyed their white texts. Under the channel switcher while it is open, and under
+     * the "More" menu (the error card covered its entries). */
+    int under = pl.ov == OV_SWITCHER || (pl.ov == OV_CONTROLS && pl.more_open);
     /* The chat's own dialogs (Adjust chat, the send line with its keyboard) are drawn inside chat_panel_draw: the
      * status card and the notes would lie over them, so they wait until the dialog closes (the card's dimming stays) */
     int chat_dialog = pl.ov == OV_CHAT;
-    if (under_switcher) {
+    if (under) {
         if (pl.mode && pl.mode->draw) pl.mode->draw();
         pl_cards_draw_top(va);
     }
     pl_switcher_draw();
     pl_zap_info_draw();
     pl_bar_draw();
-    if (!under_switcher && !chat_dialog) {
+    if (!under && !chat_dialog) {
         if (pl.mode && pl.mode->draw) pl.mode->draw();
         pl_cards_draw_top(va);
     }
     if (pl.ov == OV_QUALITY) pl_quality_draw();
-    if (pl.ov == OV_STATS) pl_stats_draw();
+    if (pl.ov == OV_STATS) {
+        rise_begin(pl.ov_at);
+        pl_stats_draw();
+        rise_end();
+    }
     if (pl.rest) pl_rest_draw();
 }
 
@@ -1188,6 +1232,7 @@ static void pl_event(Screen *s, int ev, int a, void *data)
     if (ev == EV_FOREGROUND && pl.has_item) {
         if (!a) {
             pl.hidden = 1;
+            pl_grow_stop();
             /* A live stream of the TV bridge stops in the background instead of pausing: paused, the bridge kept
              * fetching segments, and once the TV took the decoder away ("VDEC resource is released by policy action")
              * the retries and the end card's countdown went on loading channels for 40 min. Back
@@ -1225,6 +1270,7 @@ void player_route(const struct NavArg *nav_arg_)
                                 open_arg.start_ms, 1);
         fixed_next = 0;
         start_partner();
+        pl_grow_start();
         return;
     }
     nav_push(&player_def, NULL);
@@ -1280,11 +1326,6 @@ int player_current(Item *out)
     if (!pl.open || !pl.has_item) return 0;
     if (out) *out = pl.cur;
     return 1;
-}
-
-void player_notice(const char *text, int ms)
-{
-    pl_notice(NULL, text, NULL, ms / 1000);
 }
 
 int player_overlay_open(void) { return pl.open && pl.ov != OV_NONE; }
@@ -1417,13 +1458,7 @@ int hub_notify(const struct HubCmd *hcmd_)
     return 1;
 }
 REGISTER_HUB("chat_message", hub_chat_message);
-int hub_chat_message(const struct HubCmd *hcmd_)
-{
-    (void)hcmd_;
-    /* sending belongs to the chat view (P28, chatsend.c); logged until it lands */
-    LOGI("player", "chat_message ignored (no sending chat view yet)");
-    return 1;
-}
+int hub_chat_message(const struct HubCmd *hcmd_) { chat_panel_send(hcmd_->text, 0, 0); return 1; }
 
 REGISTER_INIT(player_init, INIT_SERVICES + 50);
 int player_init(void)

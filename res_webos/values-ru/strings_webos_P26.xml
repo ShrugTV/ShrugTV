@@ -4,7 +4,5 @@
     <!-- the volume button of the player bar and the volume sign over the video -->
     <string name="webos_volume">Громкость</string>
     <string name="webos_volume_muted">Без звука</string>
-    <!-- the tour's player card with the keyboard profile (tour.c) -->
-    <string name="webos_tour_key_volume_pc">+ и −, Ctrl+стрелки или колесо мыши: громкость; 0: без звука</string>
-    <string name="settings_player_bar_labels_focus">При выборе раскрывается в капсулу с названием (меньше кнопок, спокойнее)</string>
+    <string name="settings_player_bar_labels_focus">Капсула (название при выборе, меньше кнопок)</string>
 </resources>

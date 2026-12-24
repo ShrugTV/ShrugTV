@@ -5,7 +5,9 @@
  * everything that needs main-thread state (prefs, live history, favourites) is copied into a TwpCtx first.
  * Signed out Helix answers every request with 401 (no user token): the top, language and category
  * lists and the channel lookups then ask GQL like the browse page (tw_browse.c), the followed and recently watched
- * lists are not asked at all (no GQL way in the app; the switcher leaves them out, pl_switcher.c).
+ * lists are not asked at all (no GQL way in the app; the switcher leaves them out, pl_switcher.c). The same when a
+ * request finds the sign-in expired while the player runs (account.h acc_login_dead): that very
+ * request goes on over GQL.
  */
 #include "player_int.h"
 
@@ -98,6 +100,20 @@ static void sort_viewers(ItemList *l)
     }
 }
 
+/* the history's own order: the channel watched last comes first */
+static void sort_history(const TwpCtx *c, ItemList *l)
+{
+    int at = 0;
+    for (int i = 0; i < c->nids && at < l->n; i++)
+        for (int j = at; j < l->n; j++)
+            if (!strcmp(l->v[j].user_id, c->ids[i])) {
+                Item t = l->v[j];
+                l->v[j] = l->v[at];
+                l->v[at++] = t;
+                break;
+            }
+}
+
 static int history(const TwpCtx *c, RowType row, ItemList *out)
 {
     if (c->nids <= 0) return 0;
@@ -133,11 +149,10 @@ static int row_signed_out(const TwpCtx *c, ItemList *out)
     }
 }
 
-int twp_row(const TwpCtx *c, ItemList *out)
+static int row_helix(const TwpCtx *c, ItemList *out)
 {
     char q[256], gid[24];
     TapiOpts o = opts();
-    if (!acc_signed_in()) return row_signed_out(c, out);
     switch (c->row) {
     case ROW_FOLLOWED_LIVE: {
         int r = tw_followed_live(&o, out);
@@ -166,8 +181,15 @@ int twp_row(const TwpCtx *c, ItemList *out)
     }
 }
 
+int twp_row(const TwpCtx *c, ItemList *out)
+{
+    int r = acc_signed_in() ? row_helix(c, out) : -1;
+    return r < 0 && !acc_signed_in() ? row_signed_out(c, out) : r;
+}
+
 /* SwitcherLists.kt: 0 followed, 1 same category, 2 category in your language, 3 recently watched, 4 top streams,
- * 5 top in your language; each sorted by viewers (HomeData.kt:64-69), followed with the favourites in front */
+ * 5 top in your language; each sorted by viewers (HomeData.kt:64-69), followed with the favourites in front, recently
+ * watched in its own order: the previous channel is next to the playing one (Android: by viewers) */
 int twp_switcher_list(int list, const TwpCtx *c, ItemList *out)
 {
     static const RowType rows[TWP_LISTS] = {
@@ -178,7 +200,8 @@ int twp_switcher_list(int list, const TwpCtx *c, ItemList *out)
     cc.row = rows[list];
     int r = twp_row(&cc, out);
     if (r == 0) {
-        sort_viewers(out);
+        if (list == 3) sort_history(&cc, out);
+        else sort_viewers(out);
         /* followed: favourites first while the pref is on, as in the zapping row and on Home */
         if (list == 0 && pref_bool(PREF_pref_favorites_in_front_of_followed)) tw_favourites_front(out);
         if (out->n && acc_signed_in()) {   /* GQL's items come with their avatars */
@@ -189,18 +212,8 @@ int twp_switcher_list(int list, const TwpCtx *c, ItemList *out)
     return r;
 }
 
-int twp_user(Item *it)
+static int user_helix(const Item *it, Item *t)
 {
-    if (!acc_signed_in()) {
-        Item t;
-        if (twb_gql_channel(it->user_id, it->login, &t, NULL) < 0) return -1;
-        if (!it->user_id[0]) snprintf(it->user_id, sizeof it->user_id, "%s", t.user_id);
-        if (!it->login[0]) snprintf(it->login, sizeof it->login, "%s", t.login);
-        if (t.name[0] && (!it->name[0] || !SDL_strcasecmp(it->name, it->login)))
-            snprintf(it->name, sizeof it->name, "%s", t.name);
-        if (!it->avatar[0]) snprintf(it->avatar, sizeof it->avatar, "%s", t.avatar);
-        return 0;
-    }
     TapiOpts o = opts();
     Sj *root = NULL;
     char q[160];
@@ -210,16 +223,24 @@ int twp_user(Item *it)
     int st = tapi_helix(&o, q, &root);
     Sj *u = root ? sj_at(sj_get(root, "data"), 0) : NULL;
     if (st < 200 || st > 299 || !u) { sj_free(root); return -1; }
+    memset(t, 0, sizeof *t);
+    tapi_item_user(t, u);
+    sj_free(root);
+    return 0;
+}
+
+int twp_user(Item *it)
+{
     Item t;
-    memset(&t, 0, sizeof t);
-    tapi_item_user(&t, u);
+    int r = acc_signed_in() ? user_helix(it, &t) : -1;
+    if (r < 0 && !acc_signed_in()) r = twb_gql_channel(it->user_id, it->login, &t, NULL);
+    if (r < 0) return -1;
     if (!it->user_id[0]) snprintf(it->user_id, sizeof it->user_id, "%s", t.user_id);
     if (!it->login[0]) snprintf(it->login, sizeof it->login, "%s", t.login);
     /* the display name also replaces the login a link put in its place ("bonjwa" -> "Bonjwa") */
     if (t.name[0] && (!it->name[0] || !SDL_strcasecmp(it->name, it->login)))
         snprintf(it->name, sizeof it->name, "%s", t.name);
     if (!it->avatar[0]) snprintf(it->avatar, sizeof it->avatar, "%s", t.avatar);
-    sj_free(root);
     return 0;
 }
 
@@ -227,17 +248,19 @@ int twp_user(Item *it)
  * of an item that came without them (a link, the hub's watch, a channel by its id). */
 int twp_stream(const Item *it, Item *out)
 {
-    if (!acc_signed_in()) return twb_gql_channel(it->user_id, it->login, NULL, out) > 0 ? 0 : -1;
-    char q[160];
-    if (it->user_id[0]) snprintf(q, sizeof q, "streams?user_id=%s", it->user_id);
-    else if (it->login[0]) snprintf(q, sizeof q, "streams?user_login=%s", it->login);
-    else return -1;
-    ItemList l;
-    memset(&l, 0, sizeof l);
-    int r = streams(q, ROW_NONE, &l) == 0 && l.n > 0 ? 0 : -1;
-    if (!r) *out = l.v[0];
-    items_free(&l);
-    return r;
+    if (acc_signed_in()) {
+        char q[160];
+        if (it->user_id[0]) snprintf(q, sizeof q, "streams?user_id=%s", it->user_id);
+        else if (it->login[0]) snprintf(q, sizeof q, "streams?user_login=%s", it->login);
+        else return -1;
+        ItemList l;
+        memset(&l, 0, sizeof l);
+        int r = streams(q, ROW_NONE, &l) == 0 && l.n > 0 ? 0 : -1;
+        if (!r) *out = l.v[0];
+        items_free(&l);
+        if (!r || acc_signed_in()) return r;
+    }
+    return twb_gql_channel(it->user_id, it->login, NULL, out) > 0 ? 0 : -1;
 }
 
 /* the followed list in memory first, Helix only when it does not know */

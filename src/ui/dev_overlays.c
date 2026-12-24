@@ -114,7 +114,6 @@ static void show_toast(int page)
     int l = (page - 10) / 7, pos = (page - 10) % 7;
     t.layout = (ToastLayout)l;
     t.position = pos;
-    t.text = tr(S_settings_save);
     t.title = tr(S_test_detailed_title);
     if (l == TOAST_HINT) toast_hint(tr(S_settings_reset_page_ask), 3000);
     else if (l == TOAST_SYSTEM) toast_system(tr(S_settings_reset_page_ask));

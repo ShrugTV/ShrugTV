@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <string name="webos_ctx_hidden">“%1$s”을(를) 숨겼어요. 되돌리려면: 설정 → %2$s → %3$s</string>
+    <string name="webos_stats_under_minute">1분 미만</string>
+    <string name="webos_stats_minutes">%1$d분</string>
+    <string name="webos_stats_hours_minutes">%1$d시간 %2$02d분</string>
+    <string name="webos_stats_colon">%1$d:%2$02d시간</string>
+    <string name="webos_stats_decimal">%1$.1f시간</string>
+    <string name="webos_stats_seconds">%1$d초</string>
+    <string name="webos_set_search_hint">설정 검색</string>
+    <string name="webos_set_search_tip">\"글꼴\", \"시계\", \"채팅\"처럼 한 단어면 충분해요.</string>
+    <string name="webos_on">켬</string>
+    <string name="webos_off">끔</string>
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|글자 크기 크게 작게</item>
+        <item>prefs_chat_font_size|글자 크기 크게</item>
+        <item>pref_show_chat|자막</item>
+        <item>pref_app_language|언어 번역 한국어</item>
+        <item>pref_skin|테마 디자인 다크</item>
+        <item>pref_theme_accent|색 보라</item>
+        <item>pref_theme_animations|움직임 속도</item>
+        <item>prefs_video_quality_v3|해상도 화질</item>
+        <item>prefs_VOD_video_quality_v3|해상도 화질</item>
+        <item>pref_low_latency|지연 버퍼</item>
+        <item>pref_clock_time_format|시간 24시간</item>
+        <item>pref_notification_on|알림</item>
+        <item>pref_notification_quiet|방해 금지 밤</item>
+        <item>pref_mqtt_enabled|스마트 홈</item>
+        <item>pref_companion_enabled|휴대전화 리모컨 스마트폰</item>
+        <item>pref_companion_pair|qr 코드 연결</item>
+        <item>pref_player_burn_in|번인 oled</item>
+        <item>pref_player_rest_after|화면 보호기</item>
+        <item>pref_clear_caches|저장 공간 삭제</item>
+        <item>pref_update_check|버전 새로운</item>
+        <item>pref_show_advanced|전문가 전체</item>
+        <item>pref_start_last_channel|자동 시작</item>
+        <item>pref_mainscreen_row_visibility|순서 정렬</item>
+        <item>prefs_video_card_size|썸네일 크게</item>
+        <item>pref_live_rewind|일시정지 되감기</item>
+        <item>pref_player_vod_next|자동 재생</item>
+        <item>pref_clips_autoplay|자동 재생</item>
+        <item>pref_player_end_of_stream|자동 재생 레이드</item>
+        <item>pref_chat_emotes_7tv|이모지</item>
+        <item>pref_filter_users|차단 음소거</item>
+        <item>pref_filter_words|차단 음소거</item>
+        <item>pref_filtering_channels|차단 숨기기</item>
+        <item>pref_verbose_log|오류 디버그</item>
+        <item>pref_watch_stats|시청 시간</item>
+        <item>pref_player_self_heal|멈춤 끊김</item>
+        <item>pref_player_controls_timeout|버튼 숨기기</item>
+        <item>pref_theme_font|서체</item>
+        <item>pref_theme_reset|초기화 기본값</item>
+        <item>pref_clear_vod_history|이어보기</item>
+        <item>pref_win_ui_scale|확대 배율</item>
+        <item>pref_splash_style|로고</item>
+    </string-array>
+    <string name="webos_set_page_home">시작 및 홈 화면</string>
+    <string name="webos_set_page_playback">재생</string>
+    <string name="webos_set_page_controls">조작</string>
+    <string name="webos_set_page_clips_stats">클립 및 통계</string>
+    <string name="webos_set_page_phone">휴대폰 및 Home Assistant</string>
+    <string name="webos_set_page_hide">채널 및 카테고리 숨기기</string>
+    <string name="webos_set_cat_keys">버튼</string>
+    <string name="webos_set_cat_bar">컨트롤 바</string>
+    <string name="webos_set_cat_messages">메시지</string>
+    <string name="webos_set_cat_updates">업데이트</string>
+    <string name="webos_set_cat_data">데이터 삭제</string>
+    <string name="webos_set_cat_info">정보</string>
+    <string name="webos_set_row_move">%1$d번째 · ◀ ▶ 로 행 이동</string>
+    <string name="webos_theme_animations_windows">스킨 기준: Windows 설정을 따라요.</string>
+</resources>

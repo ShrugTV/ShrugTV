@@ -8,5 +8,5 @@
     <string name="player_highlights_error">Die Clips konnten nicht geladen werden</string>
     <string name="player_highlights_after">nach %1$s</string>
     <string name="settings_player_highlights">Highlights im Player</string>
-    <string name="settings_player_highlights_summary">Der Knopf „Highlights“ in der Player-Leiste eines Livestreams: die fünf meistgesehenen Clips seit Sendestart.</string>
+    <string name="settings_player_highlights_summary">Der Button „Highlights“ in der Steuerleiste eines Livestreams: die fünf meistgesehenen Clips seit Sendestart.</string>
 </resources>

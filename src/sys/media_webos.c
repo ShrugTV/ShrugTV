@@ -1,4 +1,5 @@
 /* Video on the TV: com.webos.media over luna-service2, shown on an SDL exported window. Only in the webOS build. */
+#include "captions.h"
 #include "app.h"
 #include "events.h"
 #include "health.h"
@@ -13,8 +14,10 @@
 #include "sj.h"
 
 #include <SDL2/SDL.h>
+#ifndef SHRUG_MEDIA_TEST                /* tests/test_media_webos.c includes this file with fakes of both */
 #include <glib.h>
 #include <luna-service2/lunaservice.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,6 +58,42 @@ static int unloading;
 static char loaded_url[4400];
 static Uint32 load_sent_at;
 static int reloads;
+/* A start the TV never answers with "playing" is loaded again after START_WAIT_MS, START_RELOADS times at most;
+ * NO_START_MS after the last of them it has failed (it loaded for good before). playstart.c then
+ * starts it twice more with a fresh token, 2 s and 4 s later: these two starts get one load each. */
+#define START_WAIT_MS 5000u
+#define START_RELOADS 2
+#define NO_START_MS 10000u
+#define NO_LIB_MS 8000              /* the one try of a TS stream without FFmpeg */
+#define RETRY_START_MS 8000u
+static int gave_up_n;               /* starts in a row that failed this way */
+static Uint32 gave_up_at;
+static int load_done;               /* this load's "loadCompleted" came: from here on a seek works */
+
+/* Near the end of a recording that still grows a start can hang: seekDone, then only bufferingStart (2026-12-21, 8.4 s
+ * until the picture; presumably the segment behind it is not listed yet). Starts and seeks there stay GROW_END_MS
+ * before the listed end; one that hangs all the same is loaded again GROW_SEEK_WAIT_MS after its seek went out, two
+ * segments earlier. */
+#define GROW_END_MS 30000L
+#define GROW_NEAR_MS 90000L         /* this close to the listed end is "near" */
+#define GROW_BACK_MS 20000L
+#define GROW_SEEK_WAIT_MS 2500u
+static long asked_ms = -1;          /* where the caller wants the recording to start */
+static int start_moved;             /* it starts earlier on purpose: the caller's correction back is no new seek */
+static int start_near_end;
+static Uint32 start_seek_at;        /* the start's seek went out then (0 = not yet) */
+
+/* After "bufferingEnd" the TV sometimes swallows the "play": five times in the logs of ten days the picture stood for
+ * 12 s until the stall watch loaded the stream again, with the network fine. Without a "playing"
+ * within PLAY_WAIT_MS the play goes out again, PLAY_TRIES times, the last one after a pause (a pipeline that believes
+ * it plays may ignore a plain one). When that did not help either, play_lost lets the stall watch reload sooner. */
+#define PLAY_WAIT_MS 700u
+#define PLAY_TRIES 3
+static int play_waits;              /* a play after bufferingEnd is out, "playing" has not come */
+static int play_tries;
+static Uint32 play_sent_at;
+static int play_lost;
+static Uint32 rebuffer_at;          /* the running rebuffer began then (0 = none), for its log line */
 
 /* control state (P18) */
 static int is_live = 1;             /* media_play: live; media_play_at: a recording or clip */
@@ -69,12 +108,12 @@ static float rate = 1.0f;
 static int volume = 100;
 static int muted;                   /* the preview on the pages */
 static int slot2 = -1;              /* the bridge slot of the second video: main's stop and play leave it alone */
-static int keep_last;
 static Rectf window = { 0, 0, SCREEN_W, SCREEN_H };
 static int video_w, video_h;
 static double video_fps;
 static int bridge_slot = -1;        /* the bridge slot the loaded URL comes from, -1 direct */
 static long range_left_ms = -1;     /* last bufferRange.remainingTime (whole seconds from the TV) */
+static long range_at_s = -1;        /* its beginTime: where the TV plays; it moves on when the picture runs */
 /* A recording through the bridge's remux: the TV sees a stream from the segment that holds the
  * start, so positions are offset by vod_base_s; a seek starts the bridge anew there (worker) and loads its stream */
 static int vod_bridge;
@@ -92,6 +131,43 @@ static void fail(const char *what)
 }
 
 void media_force_error(const char *why) { fail(why && why[0] ? why : "error"); }
+
+static Uint32 ticks_set(void) { Uint32 t = SDL_GetTicks(); return t ? t : 1; }   /* 0 means "none" in the marks above */
+
+/* The latest place a start or seek may go to in the recording at url while its stream is live, -1 = anywhere */
+static long grow_limit(const char *url)
+{
+    if (is_live || !bridge__vod_direct_growing(url)) return -1;
+    double t = bridge__vod_direct_total(url);
+    if (t <= 0) return -1;
+    long l = (long)(t * 1000.0) - GROW_END_MS;
+    return l > 0 ? l : 0;
+}
+
+/* The start of a load at ms (-1 = where the stream begins by itself), kept off the end of a growing recording */
+static void set_start(const char *url, long ms)
+{
+    long l = grow_limit(url);
+    start_at = ms > 0 ? ms : !is_live && bridge__vod_direct_growing(url) ? 0 : -1;
+    if (l >= 0 && start_at > l) {
+        fprintf(stderr, "media: start at %ld ms is %ld ms before the end of a growing recording, moved to %ld ms\n",
+                start_at, l + GROW_END_MS - start_at, l);
+        start_at = l;
+    }
+    start_near_end = l >= 0 && start_at > l - (GROW_NEAR_MS - GROW_END_MS);
+    start_moved = start_at >= 0 && asked_ms - start_at > 2000;
+}
+
+static void play_wait_end(void) { play_waits = play_lost = 0; }
+
+static void play_wait_start(void)
+{
+    if (!play_waits) play_tries = play_lost = 0;
+    play_waits = 1;
+    play_sent_at = SDL_GetTicks();
+}
+
+int media__play_lost(void) { return play_lost; }
 
 /*
  * The app's lifecycle with the system: appinfo.json says nativeLifeCycleInterfaceVersion 2,
@@ -343,12 +419,15 @@ static bool on_event(LSHandle *h, LSMessage *msg, void *ctx)
     /* A play sent before the load completed can be lost (seen with the bridge, which loads slower): repeat it, unless
      * the user paused meanwhile */
     if (load_completed) {
+        load_done = 1;
+        play_wait_end();
         if (start_at >= 0) {
             char m[48];
             snprintf(m, sizeof m, "\"position\":%ld", start_at);
             call_media_with("seek", m);
             seek_target = start_at;
             start_at = -1;
+            start_seek_at = ticks_set();
         }
         if (rate != 1.0f && !vod_bridge) {
             char m[64];
@@ -360,11 +439,25 @@ static bool on_event(LSHandle *h, LSMessage *msg, void *ctx)
         else if (vod_bridge) state = MEDIA_PAUSED;   /* a seek while paused stays paused, as on Android */
     }
     /* Seen on the C3: buffer full, "bufferingEnd", but no "playing" when the play came while it still buffered */
-    if (buffering_end && state != MEDIA_PLAYING && !user_paused) call_media("play", NULL, NULL);
+    if (buffering_end && rebuffer_at)
+        fprintf(stderr, "media: rebuffer filled after %u ms, %ld ms buffered, the TV at %ld s\n",
+                SDL_GetTicks() - rebuffer_at, range_left_ms, range_at_s);
+    if (buffering_end && state != MEDIA_PLAYING && !user_paused) {
+        call_media("play", NULL, NULL);
+        play_wait_start();
+    }
+    if (buffering_start || playing || error || ended) {
+        if (playing && play_waits && play_tries)
+            fprintf(stderr, "media: playing after %d repeated play\n", play_tries);
+        play_wait_end();
+    }
     if (playing) {
         state = MEDIA_PLAYING;
         ever_played = 1;
         reloads = 0;                /* the bridge's URL stays the same across seeks: count per failed start only */
+        gave_up_n = 0;
+        load_done = 1;
+        rebuffer_at = 0;
         if (vod_bridge) {
             vod_seek_ms = -1;
             double b = bridge_slot >= 0 ? bridge__vod_base(bridge_slot) : -1;
@@ -412,6 +505,8 @@ static bool on_event(LSHandle *h, LSMessage *msg, void *ctx)
     } else if (buffering_start && ever_played && state == MEDIA_PLAYING) {
         if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
         state = MEDIA_LOADING;      /* a rebuffer: the stall watch counts it */
+        rebuffer_at = ticks_set();
+        fprintf(stderr, "media: rebuffer, %ld ms buffered, the TV at %ld s\n", range_left_ms, range_at_s);
     }
     if (o && sj_has(o, "seekDone") && seek_target >= 0 && !is_live && !vod_bridge) {
         ev_pos = seek_target;
@@ -437,6 +532,7 @@ static bool on_event(LSHandle *h, LSMessage *msg, void *ctx)
     if (o && sj_has(o, "bufferRange")) {
         long left = (long)sj_ll(sj_get(o, "bufferRange"), "remainingTime", -1);
         range_left_ms = left >= 0 ? left * 1000 : -1;
+        range_at_s = (long)sj_ll(sj_get(o, "bufferRange"), "beginTime", -1);
     }
     if (o && sj_has(o, "sourceInfo")) take_source_info(sj_get(o, "sourceInfo"));
     if (o && sj_has(o, "videoInfo")) {
@@ -492,6 +588,11 @@ static char window2_id[64];
 static void play(const char *hls_url, long start_ms, int live)
 {
     is_live = live;
+    asked_ms = live ? -1 : start_ms;
+    /* a start from outside gets its own reloads (the bridge's URL is the same for every channel) */
+    int again = gave_up_n > 0 && gave_up_n < 3 && SDL_GetTicks() - gave_up_at < RETRY_START_MS;
+    if (!again) gave_up_n = 0;
+    reloads = again ? START_RELOADS : 0;
     user_paused = 0;
     if (live) rate = 1.0f;
     if (media_id[0] || unloading) {
@@ -512,6 +613,7 @@ void media_play_at(const char *hls_url, long start_ms) { LOG_MEDIA_CALL("play at
 
 static void load(const char *hls_url, long start_ms)
 {
+    captions_reset();
     generation++;
     if (!window_id[0]) {
         const char *id = SDL_webOSCreateExportedWindow(0);
@@ -533,13 +635,17 @@ static void load(const char *hls_url, long start_ms)
     error_text[0] = 0;
     ever_played = 0;
     ev_pos = -1;
-    range_left_ms = -1;
+    range_left_ms = range_at_s = -1;
     seek_target = -1;
     dur_ms = -1;
     video_w = video_h = 0;
     video_fps = 0;
+    play_wait_end();
+    rebuffer_at = 0;
+    start_seek_at = 0;
+    load_done = 0;
     /* a recording whose stream is still live starts at its live end by itself: 0 has to be asked for (#535) */
-    start_at = start_ms > 0 ? start_ms : !is_live && bridge__vod_direct_growing(hls_url) ? 0 : -1;
+    set_start(hls_url, start_ms);
     bridge_slot = bridge__slot_of(hls_url);
     if (bridge_slot >= 0) bridge__set_playing(bridge_slot);
     vod_bridge = 0;
@@ -550,8 +656,8 @@ static void load(const char *hls_url, long start_ms)
         double t = bridge__vod_total(bridge_slot);
         vod_total_ms = t > 0 ? (long)(t * 1000.0) : -1;
         start_at = -1;
+        start_moved = start_near_end = 0;
     }
-    if (strcmp(loaded_url, hls_url) != 0) reloads = 0;
     snprintf(loaded_url, sizeof loaded_url, "%s", hls_url);
     load_sent_at = SDL_GetTicks();
     fprintf(stderr, "time %u: load\n", SDL_GetTicks());
@@ -598,8 +704,10 @@ static void stop_except(int keep_slot)
     media_id[0] = 0;
     state = MEDIA_IDLE;
     user_paused = 0;
+    play_wait_end();
+    rebuffer_at = 0;
     ev_pos = -1;
-    range_left_ms = -1;
+    range_left_ms = range_at_s = -1;
     seek_target = -1;
     generation++;
     vod_seek_gen++;                 /* a seek still running is dropped */
@@ -610,47 +718,98 @@ static void stop_except(int keep_slot)
 
 static void vod_seek(long ms);
 
+/* The start did not lead to a picture: the same stream again */
+static void reload_start(Uint32 waited)
+{
+    reloads++;
+    if (vod_bridge) {
+        /* a remuxed recording: the bridge starts anew at the same place (the TV once took a seek's stream without
+         * ever answering loadCompleted) */
+        long at = media_position_ms();  /* an open seek's target */
+        if (at < 0) at = asked_ms >= 0 ? asked_ms : (long)(vod_base_s * 1000.0);    /* the first start: never played */
+        fprintf(stderr, "media: recording not playing after %u ms, starting the bridge again at %ld ms (%d)\n",
+                (unsigned)waited, at, reloads);
+        vod_seek(at);
+        return;
+    }
+    /* a recording keeps its place: its seek went out after "loadCompleted", so start_at is -1 again by now */
+    long at = is_live ? -1 : start_at >= 0 ? start_at : now_pos();
+    if (at > 0 && start_near_end) at = at > GROW_BACK_MS ? at - GROW_BACK_MS : 0;
+    fprintf(stderr, "media: not playing after %u ms, loading again (%d) at %ld ms\n", (unsigned)waited, reloads, at);
+    snprintf(pending_url, sizeof pending_url, "%s", loaded_url);
+    pending_start = at;
+    unloading = 1;
+    unload_sent_at = SDL_GetTicks();
+    call_media("unload", on_unloaded, NULL);
+    media_id[0] = 0;
+    generation++;
+}
+
+/*
+ * Not playing START_WAIT_MS after the load: load the same stream again (twice at most). About 1 start in 6 through the
+ * bridge stayed at "bufferingStart" with 20 s buffered and never played; the same stream started at once in the other
+ * five (measured on the C3, 2026-11-30). The bridge keeps running, so the second load is quick. A user pause during the
+ * load is no hang. When the last load did not play either, the start has failed; not while the network is gone, then
+ * playstart.c loads it again on its return.
+ */
+static void start_watch(void)
+{
+    if (state != MEDIA_LOADING || ever_played || user_paused || !media_id[0] || unloading || vod_seek_busy) return;
+    Uint32 now = SDL_GetTicks(), waited = now - load_sent_at;
+    if (bridge__no_lib(loaded_url)) {
+        /* a TS stream without FFmpeg: the C3 never plays one, whether another model does nobody has tried. One try, then
+         * the card says what is missing, instead of three loads and two retries */
+        if (waited > NO_LIB_MS && netstat_state() != NS_OFFLINE) {
+            fprintf(stderr, "media: no picture after %u ms, a TS stream and no FFmpeg on this TV\n", (unsigned)waited);
+            fail("TS stream without FFmpeg");
+        }
+    } else if (reloads < START_RELOADS) {
+        if (waited > START_WAIT_MS || (start_near_end && start_seek_at && now - start_seek_at > GROW_SEEK_WAIT_MS))
+            reload_start(waited);
+    } else if (waited > NO_START_MS && netstat_state() != NS_OFFLINE) {
+        fprintf(stderr, "media: no picture after %d loads (%s, %ld ms buffered)\n", reloads + 1,
+                bridge_slot >= 0 ? "bridge" : "direct", range_left_ms);
+        gave_up_n++;
+        gave_up_at = now;
+        fail("the TV does not start this stream");
+    }
+}
+
+/* The play after bufferingEnd stayed without "playing" (PLAY_WAIT_MS): again */
+static void play_watch(void)
+{
+    if (!play_waits || play_lost || SDL_GetTicks() - play_sent_at < PLAY_WAIT_MS) return;
+    if (state != MEDIA_LOADING || user_paused || !media_id[0]) { play_wait_end(); return; }
+    if (play_tries >= PLAY_TRIES) {
+        play_lost = 1;
+        fprintf(stderr, "media: play lost, no \"playing\" after %d repeats, %ld ms buffered, the TV at %ld s\n",
+                PLAY_TRIES, range_left_ms, range_at_s);
+        return;
+    }
+    play_tries++;
+    fprintf(stderr, "media: no \"playing\" %u ms after play, again (%d), %ld ms buffered, the TV at %ld s\n",
+            (unsigned)(SDL_GetTicks() - play_sent_at), play_tries, range_left_ms, range_at_s);
+    if (play_tries == PLAY_TRIES) call_media_with("pause", NULL);
+    call_media_with("play", NULL);  /* with its answer in the log */
+    play_sent_at = SDL_GetTicks();
+}
+
 void media_pump(void)
 {
     if (loop) while (g_main_context_iteration(g_main_loop_get_context(loop), FALSE)) { }
-    /*
-     * Not playing 5 s after the load: load the same stream again (twice at most). About 1 start in 6 through the
-     * bridge stayed at "bufferingStart" with 20 s buffered and never played; the same stream started at once in the
-     * other five (measured on the C3, 2026-11-30). The bridge keeps running, so the second load is quick. A user
-     * pause during the load is no hang.
-     */
-    if (state == MEDIA_LOADING && !ever_played && !user_paused && media_id[0] && !unloading && reloads < 2 &&
-        !vod_seek_busy &&
-        SDL_GetTicks() - load_sent_at > 5000 && vod_bridge) {
-        /* a remuxed recording: the bridge starts anew at the same place (the TV once took a seek's stream without
-         * ever answering loadCompleted) */
-        reloads++;
-        long at = vod_seek_ms >= 0 ? vod_seek_ms : media_position_ms();
-        fprintf(stderr, "media: recording not playing after 5 s, starting the bridge again at %ld ms (%d)\n", at, reloads);
-        vod_seek(at < 0 ? 0 : at);
-    } else if (state == MEDIA_LOADING && !ever_played && !user_paused && media_id[0] && !unloading && reloads < 2 &&
-        !vod_seek_busy &&
-        SDL_GetTicks() - load_sent_at > 5000) {
-        reloads++;
-        fprintf(stderr, "media: not playing after 5 s, loading again (%d)\n", reloads);
-        snprintf(pending_url, sizeof pending_url, "%s", loaded_url);
-        pending_start = start_at;
-        unloading = 1;
-        unload_sent_at = SDL_GetTicks();
-        call_media("unload", on_unloaded, NULL);
-        media_id[0] = 0;
-        generation++;
-    }
+    play_watch();
+    start_watch();
     /* No answer to the unload within 3 s: load anyway rather than wait forever */
     if (unloading && SDL_GetTicks() - unload_sent_at > 3000) {
         fprintf(stderr, "media: no unload answer, loading anyway\n");
         on_unloaded(NULL, NULL, NULL);
     }
+    /* the bridge's captions run with its media time */
+    if (bridge_slot >= 0 && state == MEDIA_PLAYING) captions_at(bridge_slot, now_pos());
 }
 
 int media_state(void) { return state; }
 const char *media_error(void) { return error_text; }
-int media_shows_video(void) { return 1; }
 
 void media_quit(void)
 {
@@ -669,6 +828,7 @@ void media_pause(void)
 {
     LOG_MEDIA_CALL("pause", NULL, -1, -1);
     user_paused = 1;
+    play_wait_end();
     if (!media_id[0]) return;
     if (ev_pos >= 0) { ev_pos = now_pos(); ev_pos_at = SDL_GetTicks(); }
     call_media_with("pause", NULL);
@@ -728,6 +888,8 @@ static void vod_seek(long ms)
     vod_seek_gen++;
     vod_seek_busy = 1;
     generation++;                   /* the old stream's events (its end) count no more */
+    play_wait_end();
+    rebuffer_at = 0;
     ev_pos = -1;                    /* the new stream's time starts at its own 0 */
     state = user_paused ? MEDIA_PAUSED : MEDIA_LOADING;   /* paused: no stall watch while it waits */
     VodSeek *v = calloc(1, sizeof *v);
@@ -750,12 +912,29 @@ void media_seek(long ms)
         return;
     }
     if (!is_live && dur_ms > 0 && ms > dur_ms) ms = dur_ms;
-    if (!media_id[0]) {
-        /* still loading: the seek becomes the start position */
-        if (pending_url[0]) pending_start = ms;
-        else start_at = ms;
+    if (!media_id[0] || !load_done) {
+        /* still loading: the seek becomes the start position (between the load's answer and "loadCompleted" too: the
+         * start's own seek, sent then, undid one sent now) */
+        asked_ms = ms;
+        if (!media_id[0] && pending_url[0]) pending_start = ms;
+        else set_start(loaded_url, ms);
         return;
     }
+    int back = start_moved && labs(ms - asked_ms) <= 2000;
+    start_moved = 0;
+    if (back) {
+        /* rewind.c corrects a start that missed its target: here it was moved away from it on purpose */
+        fprintf(stderr, "media: no seek back to %ld ms, the start was moved to %ld ms\n", ms, now_pos());
+        return;
+    }
+    long limit = grow_limit(loaded_url);
+    if (limit >= 0 && ms > limit) {
+        long pos = now_pos();
+        fprintf(stderr, "media: seek to %ld ms in a growing recording ends at %ld ms, playing at %ld ms\n", ms, limit, pos);
+        if (pos >= 0 && ms > pos && limit <= pos + 2000) return;    /* as far forward as it goes already */
+        ms = limit;
+    }
+    play_wait_end();
     char m[48];
     snprintf(m, sizeof m, "\"position\":%ld", ms);
     call_media_with("seek", m);
@@ -865,15 +1044,6 @@ int media_has_picture(void) { return ever_played && media_id[0] && state != MEDI
 void media_stop_but(int slot) { LOG_MEDIA_CALL("stop but", NULL, slot, -1); stop_except(slot); }
 
 int media_volume(void) { return volume; }
-
-/* player_live-v4: keeping the last picture between two loads. The measured C3 rule (unload first, then load) leaves
- * no way to keep it yet; the flag is stored for the P37 experiment (load without unload on the same exported window
- * once the decoder hand-over is understood). */
-void media_keep_last_frame(int on)
-{
-    keep_last = on != 0;
-    fprintf(stderr, "media: keep last frame %s (not applied on the TV yet, P37)\n", keep_last ? "on" : "off");
-}
 
 /* PC only by contract; the TV build ignores it */
 void media_sim(int what) { (void)what; }

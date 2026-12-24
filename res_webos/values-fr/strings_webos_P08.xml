@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">Source de l\'accent</string>
     <string name="design_from_stream">Du stream</string>
-    <string name="design_accent_source_summary">Du stream : le bouton principal, le cadre de focus des boutons sur l\'accueil et la chaîne et la barre de progression prennent une couleur de l\'image du stream.</string>
+    <string name="design_accent_source_summary">Du stream : la barre de progression des enregistrements et du retour en arrière prend une couleur de l\'image du stream.</string>
     <string name="design_tint">Gris teintés</string>
     <string name="design_tint_summary">Le fond, les surfaces et le texte secondaire tirent légèrement vers la couleur d\'accent.</string>
     <string name="design_placeholder_art">Emplacements colorés</string>

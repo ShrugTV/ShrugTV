@@ -8,7 +8,7 @@ r"""Icons of the Android app as PNGs, and the icon id table of the build (docs/a
         rasterises every icon into assets/icons/<name>_<px>.png and writes the contact sheet. Inputs: the vector
         drawables of tools/android_ref/, plus res/drawable-anydpi/*.xml (Media3 player icons) and HomeIcons.kt,
         read from tools/android_ref/ when they are there, else with `git show <pinned commit>:<path>` from the
-        shrugtv checkout (docs/arch/cr_P05.md 1 asks P00a to add both to android_ref.txt).
+        shrugtv checkout (docs/arch/archive/cr_P05.md 1 asks P00a to add both to android_ref.txt).
   python tools/gen_icons.py --check [--android <shrugtv checkout>]
         renders into memory and compares pixels with the committed PNGs (exit 1 on a difference or a missing file).
 
@@ -62,6 +62,7 @@ SIZES = {
     'home_profile': (32,), 'home_grid': (32,),       # HomeScreen.kt:393 16 dp; SearchActivity.kt:172 16 dp
     'home_heart': (32,), 'home_star': (32,),         # PlayerStreamInfo.kt:112-115 16 dp
     'home_play': (28,),                              # HomeScreen.kt:315, ChannelActivity.kt:264 14 dp
+    'chevron_down': (20,),                           # a button that opens a list (clips header)
 }
 # the symbol of a page's empty or error state, 96 px (src/ui/emptystate.c, H8)
 for _n in ('home_clips', 'home_grid', 'home_stats', 'ic_baseline_refresh_24px'):
@@ -71,7 +72,9 @@ BAR_ICONS = ('exo_icon_fastforward', 'exo_icon_rewind', 'exo_icon_play', 'exo_ic
              'ic_baseline_aspect_ratio_24px', 'ic_follow_fill', 'ic_follow_outline', 'ic_highlights',
              'speaker_wireless', 'ic_resize_chat', 'ic_resize_multiview', 'ic_emotes_reload', 'save_vod',
              'stat4nerds', 'ic_stats_24px', 'ic_remote', 'ic_clip_live', 'ic_clip_source', 'ic_more',   # :89-99, :212-278
-             'volume_up', 'volume_down', 'volume_off')   # the Windows app's volume button
+             'volume_up', 'volume_down', 'volume_off',   # the Windows app's volume button
+             'captions_on', 'captions_off',   # a stream's captions
+             'read_chat')                     # "Read chat"
 BADGES = ('broadcaster', 'ic_moderator', 'prime', 'verified', 'vip', 'default_subicon')   # + VodChatClient.kt:167
 NO_PNG = {
     'notice_card': 'shape drawable (toast card), drawn with gfx primitives by the toast package',

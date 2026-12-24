@@ -208,6 +208,8 @@ int pl_vod_segments(const char *playlist, const char *base, PlSeg **out)
             if (!v[n].url) { pl_segs_free(v, n); return -1; }
             v[n].start = t;
             v[n].dur = dur > 0 ? dur : 0;
+            const char *name = strrchr(line, '/');
+            v[n].muted = strstr(name ? name : line, "muted.") != NULL;
             t += v[n].dur;
             n++;
             dur = 0;
@@ -238,4 +240,17 @@ int pl_seg_at(const PlSeg *segs, int n, double t, double *skip)
     if (k > segs[lo].dur) k = segs[lo].dur;
     *skip = k < 0 ? 0 : k;
     return lo;
+}
+
+int pl_muted_ranges(const PlSeg *segs, int n, PlRange *out, int max)
+{
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        if (!segs[i].muted) continue;
+        long a = (long)(segs[i].start * 1000.0 + 0.5), b = (long)((segs[i].start + segs[i].dur) * 1000.0 + 0.5);
+        if (k && a - out[k - 1].to_ms < 1000) { out[k - 1].to_ms = b; continue; }
+        if (k == max) break;
+        out[k++] = (PlRange){ a, b };
+    }
+    return k;
 }

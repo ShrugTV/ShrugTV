@@ -2,8 +2,15 @@
  * testdrive words of P31 (PC build only; scripts in tests/drive/P31/):
  *   p31_live key=value ...   one newly live followed channel as a poll after the first would hand it on (notify.c
  *                            notify_newly_live): user_id login name game title avatar fav (0/1)
+ *   p31_answer <channel> ... takes one whole poll answer in (notify.c notify_answer): each channel is
+ *                            id|login|Name|Category, "live" or "category" notices as after a real poll
+ *   p31_fav <id> <0|1>       makes a channel a favorite (store.h fav_set)
+ *   p31_gap_over             the two minutes since the last category notice are over
+ *   p31_event [text]         the last hub event holds <text> ("none" = there was none); without text: forget it and
+ *                            listen from now on
  *   p31_poll                 polls now (net replay or live network; the first answer only takes stock)
- *   p31_fg <0|1>             the app goes to the background / comes back (EV_FOREGROUND as app.c emits it)
+ *   p31_fg <0|1>             the app goes to the background / comes back, the real way: SDL_APP_WILLENTERBACKGROUND or
+ *                            SDL_APP_DIDENTERFOREGROUND, which app.c turns into app_foreground() and EV_FOREGROUND
  *   p31_is <what> <value>    card (0/1), card_login, cards (shown so far), toast (0/1), ticker (0/1), first (0/1),
  *                            polls (answers taken in), resumed (1 last channel, 2 restored, -1 offline, 0 none),
  *                            written (restore record, 0/1), linger (companion linger armed, 0/1),
@@ -25,6 +32,7 @@
 #include "events.h"
 #include "fsutil.h"
 #include "reg.h"
+#include "store.h"
 #include "testdrive.h"
 #include "toast.h"
 
@@ -40,6 +48,7 @@
 int notify__polls(void);
 int notify__first(void);
 void notify__poll_now(void);
+void notify__category_gap_over(void);
 int livecard__shown_total(void);
 int startres__resumed(void);
 int startres__written(void);
@@ -77,6 +86,74 @@ int td_p31_live(const char *td_args_)
     return 0;
 }
 
+REGISTER_TD("p31_answer", td_p31_answer);
+int td_p31_answer(const char *td_args_)
+{
+    char buf[2048], *argv[16];
+    int n = td_args(td_args_, argv, 16, buf, sizeof buf);
+    ItemList l;
+    memset(&l, 0, sizeof l);
+    for (int i = 0; i < n; i++) {
+        Item *it = items_add(&l);
+        if (!it) break;
+        it->kind = IT_STREAM;
+        it->row = ROW_FOLLOWED_LIVE;
+        it->live = 1;
+        snprintf(it->title, sizeof it->title, "A test stream");
+        char *f[4] = { argv[i], NULL, NULL, NULL };
+        for (int k = 1; k < 4 && f[k - 1]; k++)
+            if ((f[k] = strchr(f[k - 1], '|')) != NULL) *f[k]++ = 0;
+        snprintf(it->user_id, sizeof it->user_id, "%s", f[0]);
+        snprintf(it->login, sizeof it->login, "%s", f[1] ? f[1] : "");
+        snprintf(it->name, sizeof it->name, "%s", f[2] ? f[2] : "");
+        snprintf(it->game, sizeof it->game, "%s", f[3] ? f[3] : "");
+    }
+    notify_answer(&l);
+    items_free(&l);
+    return 0;
+}
+
+/* p31_fav <user id> <0|1>: a favorite of the store */
+REGISTER_TD("p31_fav", td_p31_fav);
+int td_p31_fav(const char *td_args_)
+{
+    char buf[64], *argv[2];
+    if (td_args(td_args_, argv, 2, buf, sizeof buf) < 2) { td_fail("p31_fav <user id> <0|1>"); return 2; }
+    fav_set(argv[0], atoi(argv[1]));
+    return 0;
+}
+
+REGISTER_TD("p31_gap_over", td_p31_gap_over);
+int td_p31_gap_over(const char *td_args_)
+{
+    (void)td_args_;
+    notify__category_gap_over();
+    return 0;
+}
+
+static char last_event[1024];
+
+static void on_hub_event(int ev, int a, void *data, void *ud)
+{
+    (void)ev; (void)a; (void)ud;
+    snprintf(last_event, sizeof last_event, "%s", data ? (const char *)data : "");
+}
+
+REGISTER_TD("p31_event", td_p31_event);
+int td_p31_event(const char *td_args_)
+{
+    static int listening;
+    if (!listening) { app_listen(EV_PKG(16, 0), on_hub_event, NULL); listening = 1; }
+    if (!td_args_ || !*td_args_) { last_event[0] = 0; return 0; }
+    int none = !strcmp(td_args_, "none");
+    if (none ? last_event[0] != 0 : !strstr(last_event, td_args_)) {
+        td_fail("p31_event: %s, expected %s", last_event[0] ? last_event : "none", td_args_);
+        return 1;
+    }
+    td_log("p31_event: %s", last_event[0] ? last_event : "none");
+    return 0;
+}
+
 REGISTER_TD("p31_poll", td_p31_poll);
 int td_p31_poll(const char *td_args_)
 {
@@ -88,7 +165,10 @@ int td_p31_poll(const char *td_args_)
 REGISTER_TD("p31_fg", td_p31_fg);
 int td_p31_fg(const char *td_args_)
 {
-    app_emit(EV_FOREGROUND, atoi(td_args_) ? 1 : 0, NULL, NULL);
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = atoi(td_args_) ? SDL_APP_DIDENTERFOREGROUND : SDL_APP_WILLENTERBACKGROUND;
+    SDL_PushEvent(&e);
     return 0;
 }
 

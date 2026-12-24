@@ -22,10 +22,10 @@ starts signed in and answers every request from the recording, so it shows home 
 the real network: libcurl over mbedTLS is built from source too (android/curl/curl_config.h).
 
 Needs (outside the repo): the Android SDK with build-tools and a platform in %LOCALAPPDATA%\\Android\\Sdk (or
-ANDROID_HOME), NDK r30 below it in ndk/, the SDL2 2.32.10, SDL2_ttf 2.24.0, SDL2_image 2.8.12,
-curl 8.17.0 and mbedtls 3.6.5 sources in
-%LOCALAPPDATA%\\webos-sdk\\android, a JDK (Android Studio's jbr). The signing key is KEYSTORE, or the file
-in SHRUG_KEYSTORE with its password in SHRUG_KEYSTORE_PW.
+ANDROID_HOME), NDK r30 below it in ndk/, a JDK (Android Studio's jbr), and the sources of SDL2, SDL2_ttf, SDL2_image,
+curl and Mbed TLS, whose versions stand in third_party/libs.json ("python tools/libs.py fetch android" loads them into
+%LOCALAPPDATA%\\webos-sdk\\android). The signing key is KEYSTORE, or the file in SHRUG_KEYSTORE with its password in
+SHRUG_KEYSTORE_PW.
 ExoPlayer's libraries (LIBS, pinned by sha256) are fetched once from Google's and Maven Central's repositories into
 %LOCALAPPDATA%\\webos-sdk\\android\\libs.
 """
@@ -41,17 +41,14 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402  (tools/build.py: selection, generators, client id)
+import libs as listed  # noqa: E402  (tools/libs.py: the libraries' versions)
 
 ROOT = build.ROOT
 OUT = os.path.join(ROOT, 'build', 'android')
 DIST = os.path.join(ROOT, 'dist', 'android')
 SDK = os.environ.get('ANDROID_HOME') or os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Android', 'Sdk')
-SRC3 = os.path.join(build.SDK, 'android')          # SDL sources
-SDL = os.path.join(SRC3, 'SDL2-2.32.10')
-SDL_TTF = os.path.join(SRC3, 'SDL2_ttf-2.24.0')
-SDL_IMAGE = os.path.join(SRC3, 'SDL2_image-2.8.12')
-CURL = os.path.join(SRC3, 'curl-8.17.0')
-MBEDTLS = os.path.join(SRC3, 'mbedtls-3.6.5')
+SRC3 = os.path.join(build.SDK, 'android')
+SDL, SDL_TTF, SDL_IMAGE, CURL, MBEDTLS = (listed.folder(n, 'android') for n in ('SDL2', 'SDL2_ttf', 'SDL2_image', 'curl', 'Mbed TLS'))
 JDK = os.environ.get('JAVA_HOME') or r'C:\Program Files\Android\Android Studio\jbr'
 with open(os.path.join(ROOT, 'res_webos', 'edition.txt'), encoding='utf-8') as _f:
     PUBLIC = _f.read().strip() == 'oss'
@@ -151,7 +148,7 @@ def curl_modules():
         'include $(CLEAR_VARS)',
         'LOCAL_MODULE := curl',
         'LOCAL_SHORT_COMMANDS := true',
-        'LOCAL_SRC_FILES := ' + ' \\\n    '.join(srcs(CURL, 'lib', 'lib/curlx', 'lib/vauth', 'lib/vtls', 'lib/vquic', 'lib/vssh')),
+        'LOCAL_SRC_FILES := ' + ' \\\n    '.join(srcs(CURL, 'lib', 'lib/*')),
         'LOCAL_C_INCLUDES := %s %s %s' % (mk_path(os.path.join(ROOT, 'android', 'curl')),
                                           mk_path(os.path.join(CURL, 'include')), mk_path(os.path.join(CURL, 'lib'))),
         'LOCAL_CFLAGS := -O2 -w -DHAVE_CONFIG_H -DBUILDING_LIBCURL',
@@ -167,7 +164,7 @@ def write_makefiles(ctx, files, inc, abis, idh, cid, version):
     jni = os.path.join(OUT, 'jni')
     os.makedirs(jni, exist_ok=True)
     incs = [inc] + [d for d, _, _ in os.walk(ctx.src)] + [ctx.gen]
-    flags = ['-std=gnu11', '-O2', '-Wall', '-Werror=format', '-Wno-unused-function', '-DSHRUG_ANDROID',
+    flags = ['-std=gnu11', '-O2', *build.WARNINGS, '-DSHRUG_ANDROID',
              '-DSHRUG_CLIENT_ID=\\"%s\\"' % cid, '-DSHRUG_VERSION=\\"%s\\"' % version,
              '-include', mk_path(idh)]
     lines = [
@@ -316,6 +313,7 @@ def stage_assets(probe):
     ca = next((c for c in build.CA_BUNDLES if os.path.exists(c)), None)
     if ca:
         shutil.copyfile(ca, os.path.join(st, 'assets', 'cacert.pem'))
+        build.check_libs('all', [os.path.join(st, 'assets', 'cacert.pem')], ROOT)
     if probe:
         rec, data = PROBES[probe]
         shutil.copytree(os.path.join(ROOT, *rec), os.path.join(st, 'probe', 'replay'))
@@ -356,6 +354,8 @@ def package(jar, dex, assets, abis, version, code, debuggable=False):
         if text.count(old) != 1:
             sys.exit('AndroidManifest.xml: %s not found' % old)
         text = text.replace(old, new)
+    if not PUBLIC:                  # this edition never updates itself (update.c), so it asks for no right to install
+        text = re.sub(r'\n[^\n]*REQUEST_INSTALL_PACKAGES[^\n]*', '', text)
     with open(manifest, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
     run([tool('aapt2.exe'), 'link', '-I', jar, '--manifest', manifest,
@@ -388,6 +388,7 @@ def main(argv):
     probe = None if '--no-probe' in argv else argv[argv.index('--probe') + 1] if '--probe' in argv else 'home'
     if probe and probe not in PROBES:
         sys.exit('--probe: one of %s' % ', '.join(PROBES))
+    listed.need('android')
     os.makedirs(OUT, exist_ok=True)
     ctx = build.Ctx('tv', out=OUT)
     ctx.gen = os.path.join(OUT, 'gen')
@@ -403,6 +404,10 @@ def main(argv):
     write_makefiles(ctx, files + [idc], headers(), abis, idh, cid, version)
     print('sources: %d .c files, build %s, ABIs %s' % (len(files), bid, ' '.join(abis)))
     ndk_build(cid)
+    if os.path.exists(os.path.join(ROOT, 'tools', 'java_test.py')):      # not in the public repository
+        import java_test
+        if java_test.run():
+            sys.exit('a Java test failed')
     jar, dex = javac()
     assets, n = stage_assets(probe)
     apk = package(jar, dex, assets, abis, version, code, bool(probe) or '--debuggable' in argv)

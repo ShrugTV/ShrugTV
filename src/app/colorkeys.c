@@ -1,7 +1,9 @@
 /* The colour keys of the remote on the pages (the author's choice of 2026-12-15), the same on every
- * page: yellow opens the search, blue the settings, red toggles the favourite of the focused card. The player keeps its
+ * page: yellow opens the search, on the settings theirs,
+ * blue the settings, red toggles the favourite of the focused card. The player keeps its
  * own (yellow sound only, blue chat; pl_mini.c: green mini player); the mini player takes red and green first. Over the
- * tour and the "What's new" card (src/screens/tour) they do nothing: the page below is not the one in front. */
+ * tour and the "What's new" card (src/screens/tour) they do nothing: the page below is not the one in front.
+ * The key back to the channel before (0, on the keyboard Tab; pl_last.c) opens it from a page. */
 
 #include "player.h"
 #include "app.h"
@@ -27,6 +29,12 @@ static int top_is(const char *name)
 int colorkey(const KeyEv *k)
 {
     keyhints_key(k);                      /* sees every key the mini player leaves: fast scrolls, long OK (#606) */
+    Screen *t = nav_top();
+    if (last_channel_key(k) && nav_depth() > 0 && t->def && !(t->def->flags & SCR_MODAL) && !keys_text_focus() &&
+        !top_is("player") && !top_is("login") && !top_is("splash")) {
+        if (k->act == KA_DOWN) last_channel_open();
+        return 1;
+    }
     if (k->code != K_RED && k->code != K_YELLOW && k->code != K_BLUE) return 0;
     if (top_is("player") || nav_depth() == 0) return 0;   /* pages opened over the player take them too */
     if (top_is("login") || top_is("splash")) return 0;
@@ -34,10 +42,11 @@ int colorkey(const KeyEv *k)
     if (k->act != KA_DOWN) return 1;
     switch (k->code) {
     case K_YELLOW:
-        if (!top_is("search")) nav_go(NAV_SEARCH, NULL);
+        if (top_is("settings")) { NavArg a = { .key = "search" }; nav_go(NAV_SETTINGS_PAGE, &a); }
+        else if (!top_is("search") && !top_is("settings_search")) nav_go(NAV_SEARCH, NULL);
         return 1;
     case K_BLUE:
-        if (!top_is("settings")) nav_go(NAV_SETTINGS, NULL);
+        if (!top_is("settings") && !top_is("settings_search")) nav_go(NAV_SETTINGS, NULL);
         return 1;
     case K_RED: {
         Item it;

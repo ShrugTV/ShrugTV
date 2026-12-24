@@ -424,7 +424,8 @@ static void share_make(void)
     fprintf(stderr, "net: shared DNS cache%s\n", ssl ? " and TLS sessions" : " (TLS sessions refused)");
 }
 
-int net_init(const char *ca_file)
+/* Windows: where the DLLs lie, libcurl and all it needs as well as mpv's */
+static void dll_dir(void)
 {
 #ifdef _WIN32
     const char *dir = getenv("SHRUG_CURL_DIR");
@@ -437,6 +438,13 @@ int net_init(const char *ca_file)
     if (!dir) dir = own;
 #endif
     SetDllDirectoryA(dir ? dir : "C:\\Program Files\\Git\\mingw64\\bin");
+#endif
+}
+
+int net_init(const char *ca_file)
+{
+    dll_dir();
+#ifdef _WIN32
     static const char *names[] = { "libcurl-4.dll", "libcurl.dll", NULL };
 #else
     static const char *names[] = { "libcurl.so.4", "libcurl.so.5", "libcurl.so", NULL };
@@ -478,7 +486,58 @@ int net_init(const char *ca_file)
     return 0;
 }
 
-typedef struct { Buf *b; long max; int over; const volatile int *cancel; } Sink;
+/* Opening libcurl reads a dozen DLLs, OpenSSL among them: up to 0.2 s of a cold start on Windows during which no window
+ * could come up. starting is under start_lock. */
+static pthread_mutex_t start_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t start_cond = PTHREAD_COND_INITIALIZER;
+static int starting;
+
+static unsigned ms_since(unsigned long long t0);
+
+static void *start_thread(void *ca)
+{
+    unsigned long long t0 = mono_us();
+    net_init(ca);
+    fprintf(stderr, "net: ready in %u ms\n", ms_since(t0));
+    free(ca);
+    pthread_mutex_lock(&start_lock);
+    starting = 0;
+    pthread_cond_broadcast(&start_cond);
+    pthread_mutex_unlock(&start_lock);
+    return NULL;
+}
+
+void net_start(const char *ca_file)
+{
+    dll_dir();                      /* before anybody else looks for a DLL (mpv) */
+    char *ca = strdup(ca_file ? ca_file : "");
+    pthread_t t;
+    starting = 1;
+    if (ca && !pthread_create(&t, NULL, start_thread, ca)) { pthread_detach(t); return; }
+    starting = 0;
+    free(ca);
+    net_init(ca_file);
+}
+
+static void started(void)
+{
+    pthread_mutex_lock(&start_lock);
+    while (starting) pthread_cond_wait(&start_cond, &start_lock);
+    pthread_mutex_unlock(&start_lock);
+}
+
+typedef int (*Take)(void *ud, const char *p, size_t n);
+typedef struct {
+    Buf *b;
+    long max;
+    int over;
+    const volatile int *cancel;
+    size_t cap;
+    Take take;              /* net_request_stream */
+    void *ud;
+    CURL *c;
+    size_t taken;
+} Sink;
 
 static size_t on_data(char *p, size_t size, size_t n, void *user)
 {
@@ -486,17 +545,60 @@ static size_t on_data(char *p, size_t size, size_t n, void *user)
     Buf *b = s->b;
     size_t add = size * n;
     if (s->cancel && *s->cancel) return 0;   /* net_request_cancel: ends with CURLE_WRITE_ERROR */
-    if (s->max > 0 && b->len + add > (size_t)s->max) {
+    if (s->take) {
+        long status = 0;
+        C.easy_getinfo(s->c, CURLINFO_RESPONSE_CODE, &status);
+        if (status == 200) {
+            s->over = s->taken + add > (size_t)s->max;
+            if (s->over || s->take(s->ud, p, add)) return 0;
+            s->taken += add;
+            return add;
+        }
+    }
+    if (b->len + add > (size_t)s->max) {
         s->over = 1;
         return 0;                   /* curl ends the transfer with CURLE_WRITE_ERROR */
     }
-    char *grown = realloc(b->data, b->len + add + 1);
-    if (!grown) return 0;
-    b->data = grown;
+    if (b->len + add >= s->cap) {
+        /* half as much again: grown by every block of 16 KB, an answer of 16 MB was copied for 2 s on Windows */
+        size_t cap = b->len + add + (b->len + add) / 2 + 1;
+        char *grown = realloc(b->data, cap);
+        if (!grown) return 0;
+        b->data = grown;
+        s->cap = cap;
+    }
     memcpy(b->data + b->len, p, add);
     b->len += add;
     b->data[b->len] = 0;
     return add;
+}
+
+/* How long a 429 asks to wait, in seconds from now: "Ratelimit-Reset: <unix time>" (Helix) or
+ * "Retry-After: <seconds>"; 0 = any other header line. Test hook, not in net.h. */
+long net_wait_header(const char *line, size_t n, long long now_s)
+{
+    static const char *const names[] = { "ratelimit-reset:", "retry-after:" };
+    for (int i = 0; i < 2; i++) {
+        size_t l = strlen(names[i]), k = 0;
+        while (k < l && k < n && (line[k] | (line[k] >= 'A' && line[k] <= 'Z' ? 32 : 0)) == names[i][k]) k++;
+        if (k < l) continue;
+        while (k < n && line[k] == ' ') k++;
+        long long v = -1;
+        for (; k < n && line[k] >= '0' && line[k] <= '9' && v < 100000000000LL; k++) v = (v < 0 ? 0 : v) * 10 + (line[k] - '0');
+        if (v < 0) return 0;
+        if (i == 0) v -= now_s;
+        return v < 1 ? 1 : v > 3600 ? 3600 : (long)v;
+    }
+    return 0;
+}
+
+static size_t on_header(char *p, size_t size, size_t n, void *user)
+{
+    if (size * n > 12 && (*p | 32) == 'r') {
+        long s = net_wait_header(p, size * n, (long long)time(NULL));
+        if (s) ((Sink *)user)->b->wait_s = s;
+    }
+    return size * n;
 }
 
 /* net_request_cancel: libcurl asks about once a second while it waits, and on every block;
@@ -617,6 +719,7 @@ const char *net_err_name(NetErr e)
 
 static _Thread_local NetErr t_last;
 NetErr net_last_error(void) { return t_last; }
+void net_clear_error(void) { t_last = NETE_OK; }
 
 /* netreplay.c: the kind a request without a recording stands for (a scenario folder that does not exist simulates a
  * network outage: "offline", "dns", "timeout" by its name; a miss in a real recording is NETE_OTHER) */
@@ -630,14 +733,25 @@ static int ended(int ret, NetErr k, unsigned epoch)
     return ret;
 }
 
+/* Where a redirect may lead: a request that began on https stays there; one on http (a playlist proxy in the home
+ * network, proxy.c) may go to either, never to ftp, which libcurl would allow. Test hook, not in
+ * net.h. */
+const char *net_redirects(const char *url) { return strncmp(url, "http:", 5) ? "https" : "http,https"; }
+
 static int perform(const char *url, const NetOpts *o, long connect_ms, long total_ms, const volatile int *cancel,
-                   Buf *out)
+                   Take take, void *ud, Buf *out)
 {
     memset(out, 0, sizeof *out);
     unsigned epoch = netstat_epoch();
     /* PC test mode (netreplay.c): answer from a recording without touching the network or the gate */
-    if (netreplay_lookup(url, o, out))
+    if (netreplay_lookup(url, o, out)) {
+        if (take && out->status == 200) {
+            take(ud, out->data, out->len);
+            out->len = 0;
+        }
         return out->status ? ended(0, net_classify(0, out->status), epoch) : ended(-1, netreplay_miss_kind(), epoch);
+    }
+    started();
     if (!ready) {
         out->data = calloc(1, 1);
         t_last = NETE_OTHER;
@@ -670,14 +784,21 @@ static int perform(const char *url, const NetOpts *o, long connect_ms, long tota
     }
     struct curl_slist *list = NULL;
     for (int i = 0; o->headers && o->headers[i]; i++) list = C.slist_append(list, o->headers[i]);
-    Sink sink = { out, o->max_bytes, 0, cancel };
+    Sink sink = { out, o->max_bytes > 0 ? o->max_bytes : NET_MAX_BYTES, 0, cancel, 0, take, ud, c, 0 };
     /* again on every request: attaching restores the share's TLS session count that the reset set back */
     if (share) C.easy_setopt(c, CURLOPT_SHARE, share);
     C.easy_setopt(c, CURLOPT_URL, url);
     C.easy_setopt(c, CURLOPT_USERAGENT, "ShrugTV-webOS/0.3");
     C.easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data);
     C.easy_setopt(c, CURLOPT_WRITEDATA, &sink);
-    C.easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    C.easy_setopt(c, CURLOPT_HEADERFUNCTION, on_header);
+    C.easy_setopt(c, CURLOPT_HEADERDATA, &sink);
+    C.easy_setopt(c, CURLOPT_FOLLOWLOCATION, o->no_redirect ? 0L : 1L);
+    /* by number, older headers lack the first: CURLOPT_REDIR_PROTOCOLS_STR (libcurl 7.85), else the bit mask
+     * CURLOPT_REDIR_PROTOCOLS (http 1, https 2) */
+    const char *redir = net_redirects(url);
+    if (C.easy_setopt(c, (CURLoption)10319, redir) != CURLE_OK)
+        C.easy_setopt(c, (CURLoption)182, redir[4] == 's' ? 2L : 3L);
     C.easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, connect_ms);
     C.easy_setopt(c, CURLOPT_TIMEOUT_MS, total_ms);
     C.easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
@@ -711,14 +832,15 @@ static int perform(const char *url, const NetOpts *o, long connect_ms, long tota
     void *evict = net_pool_put(c, host, o->prio == NETP_PLAY || o->prio == NETP_PREFETCH);
     net_gate_leave(turn);
     if (evict) C.easy_cleanup((CURL *)evict);
-    log_request(url, (int)o->prio, gate_ms, ms_since(t_req), out->status, (int)rc, conns, ttfb_ms, out->len);
+    log_request(url, (int)o->prio, gate_ms, ms_since(t_req), out->status, (int)rc, conns, ttfb_ms, out->len + sink.taken);
     if (list) C.slist_free_all(list);
     app_perf_add(&app_perf_mut()->net_requests, 1);
-    if (!out->data) out->data = calloc(1, 1);
+    char *fit = out->data ? realloc(out->data, out->len + 1) : calloc(1, 1);
+    if (fit) out->data = fit;
     if (sink.over) {
         char u[64];
         net_log_url(url, u, sizeof u);
-        fprintf(stderr, "net: %s -> more than %ld bytes\n", u, o->max_bytes);
+        fprintf(stderr, "net: %s -> more than %ld bytes\n", u, sink.max);
         netstat_report(NETE_OK, epoch);   /* an answer came: the network works */
         t_last = NETE_OTHER;
         return -1;
@@ -731,7 +853,7 @@ static int perform(const char *url, const NetOpts *o, long connect_ms, long tota
         }
         return ended(-1, net_classify((int)rc, 0), epoch);   /* log_request wrote it */
     }
-    netreplay_store(url, o, out);
+    if (!sink.taken) netreplay_store(url, o, out);
     return ended(0, net_classify(0, out->status), epoch);
 }
 
@@ -742,17 +864,22 @@ int net_request_ex(const char *url, const NetOpts *o, Buf *out)
     d.prio = NETP_VISIBLE;
     if (!o) o = &d;
     long t = o->timeout_ms > 0 ? o->timeout_ms : 10000;
-    return perform(url, o, t, t, NULL, out);
+    return perform(url, o, t, t, NULL, NULL, NULL, out);
 }
 
 int net_request_cancel(const char *url, const NetOpts *o, const volatile int *cancel, Buf *out)
+{
+    return net_request_stream(url, o, cancel, NULL, NULL, out);
+}
+
+int net_request_stream(const char *url, const NetOpts *o, const volatile int *cancel, Take take, void *ud, Buf *out)
 {
     NetOpts d;
     memset(&d, 0, sizeof d);
     d.prio = NETP_VISIBLE;
     if (!o) o = &d;
     long t = o->timeout_ms > 0 ? o->timeout_ms : 10000;
-    return perform(url, o, t, t, cancel, out);
+    return perform(url, o, t, t, cancel, take, ud, out);
 }
 
 int net_request(const char *url, const char *const *headers, const char *body, Buf *out)
@@ -762,13 +889,13 @@ int net_request(const char *url, const char *const *headers, const char *body, B
     o.prio = NETP_VISIBLE;
     o.headers = headers;
     o.body = body;
-    return perform(url, &o, 10000, 20000, NULL, out);
+    return perform(url, &o, 10000, 20000, NULL, NULL, NULL, out);
 }
 
 /* Raw connections over the same libcurl (sevenws.c, P36; not part of net.h): a libcurl function by name, NULL
  * before net_init or when the library lacks it; and the CA bundle of net_init. */
-void *net_curl_fn(const char *name) { return curl_lib && name ? find(curl_lib, name) : NULL; }
-const char *net_ca_path(void) { return ca_path; }
+void *net_curl_fn(const char *name) { started(); return curl_lib && name ? find(curl_lib, name) : NULL; }
+const char *net_ca_path(void) { started(); return ca_path; }
 
 void buf_free(Buf *b)
 {

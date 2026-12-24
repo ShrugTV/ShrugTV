@@ -12,6 +12,7 @@
 
 #define CHATLINES_MAX 200          /* ChatViewModel.MAX_MESSAGES */
 #define CHATLINES_MERGE_LOOKBACK 30
+#define CHATLINES_HELD 500         /* while the reader holds the chat */
 
 typedef struct {
     long long id;          /* stable per line (list diff, row cache key) */
@@ -24,8 +25,9 @@ typedef struct {
 } ChatLine;
 
 typedef struct {
-    ChatLine *v;           /* v[0] oldest; n <= CHATLINES_MAX */
+    ChatLine *v;           /* v[0] oldest; n <= max */
     int n;
+    int max;               /* CHATLINES_MAX unless chatlines_set_max says otherwise */
     char seen[CHATLINES_MAX][40];   /* ring of the last ids */
     int nseen, seen_head;
     long long next_id;
@@ -36,6 +38,9 @@ typedef struct {
 
 int  chatlines_init(ChatLines *l, long long merge_window_ms);   /* 0 ok, -1 out of memory */
 void chatlines_free(ChatLines *l);
+/* How many lines stay (CHATLINES_MAX, CHATLINES_HELD). Fewer than before drops the oldest. 0 ok, -1 out of memory (as
+ * before then). Above CHATLINES_MAX a full list drops a tenth at once instead of moving every line for each new one. */
+int  chatlines_set_max(ChatLines *l, int max);
 void chatlines_clear(ChatLines *l);                             /* ChatViewModel.clear: lines, room, seen ids */
 
 /* ChatViewModel.addMessage: 0 = ignored (duplicate id), 1 = new line, 2 = merged into an earlier line. A history
@@ -54,9 +59,12 @@ int  chatlines_apply(ChatLines *l, const ChatEvent *e, const ChatFilter *f, long
  * (empty), else 1 with the key in out. */
 int  chat_merge_key(const char *text, char *out, size_t n);
 
-/* The text of a notice as LiveChatClient.dispatchNotice builds it: system + " " + user text when both are there,
- * else system, else the user text; 0 when both are empty (nothing is posted). */
+/* The text of a notice as LiveChatClient.dispatchNotice builds it (the filter reads it): system + " " + user text when
+ * both are there, else system, else the user text; 0 when both are empty (nothing is posted). */
 int  chatline_notice_text(const ChatMsg *m, char *out, size_t n);
+
+/* 1 = there is a user's message to show under a notice (not only spaces) */
+int  chatline_has_text(const ChatMsg *m);
 
 /* ChatMessageRenderer reply line body: "@name: body" with body cut to max(10, reply_chars - len(name)) code points,
  * longer -> take(room - 1).trimEnd() + U+2026. Writes the body part only; returns 1 when there is a reply. */

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">保存できません：ストレージがいっぱいか、ロックされています。ShrugTV は再試行を続けます。</string>
+    <string name="webos_backup_title">データの保存と復元</string>
+    <string name="webos_backup_summary">スマホにファイルとして保存：接続して、スマホで「設定」を開きます。設定、お気に入り、履歴、統計、オリジナルスキンが入り、サインインは含まれません。</string>
+    <string name="webos_privacy_h_copy">2つ目のコピー</string>
+    <string name="webos_privacy_copy">アプリはこのデータ（サインインを含む）の2つ目のコピーを持ち、ファイルがない、または壊れているときに使います。Windowsでは %LOCALAPPDATA%\\ShrugTV\\backup フォルダ（ポータブル版は data\\copy）、Android TVではほかのアプリが読めないアプリ専用の領域にあります。Windowsではアンインストール時にデータと一緒に、Androidではアプリと一緒に削除されます。</string>
+    <string name="webos_privacy_h_file">データのファイル</string>
+    <string name="webos_privacy_file">スマホのページの「データを保存」は、設定、お気に入り、視聴位置、履歴、統計、オリジナルスキンを、タップしたスマホやパソコンのファイルに書き出します。サインインは含まれません。ShrugTVがファイルをどこかに送ることはありません。</string>
+    <string name="webos_live_history_auto">見たチャンネルを記録</string>
+    <string name="webos_live_history_auto_summary">1分間見たライブ配信は、ここやチャンネルスイッチャーの先頭に表示されます。個別にはカードのメニューから、まとめては「履歴を消去」で削除できます。</string>
+    <string name="webos_past_broadcasts_week">過去7日間のみ</string>
+    <string name="webos_vods_seen_summary">90%以上視聴したもの、または半分以上をライブで見たもの。チャンネルページとホームの行に反映されます</string>
+</resources>

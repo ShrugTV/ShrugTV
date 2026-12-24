@@ -8,6 +8,8 @@
  * Gson's JsonElement.toString() is not HTML-safe ('<', '>', '\'' and '=' stay as they are), which is what jw.h writes,
  * so the templates ({{ value_json.channel if value_json.channel else 'none' }}) come out exactly as on Android.
  */
+#include "ha.h"
+
 #include "hub.h"
 #include "jw.h"
 #include "prefs_ids.h"
@@ -19,44 +21,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ---- shared with mqtt.c and tests/test_mqtt.c (P33 has no header of its own; cr_P33.md 1) ---- */
-enum { HA_INFO = 1, HA_AVATAR = 2, HA_PREVIEW = 4, HA_EVENTS = 8, HA_FOLLOWED = 16, HA_CONTROLS = 32, HA_ALL = 63 };
-
-typedef struct HaDisc {
-    char device_id[64], device_name[128], model[96], sw_version[40];
-    int commands;
-    char topic_prefix[72], discovery_prefix[72];
-    unsigned groups;
-    /* derived by ha_disc_init */
-    char base[144], node_id[80];
-    char owner_topic[160], discovery_root[176], availability_topic[176], state_topic[160], event_topic[160];
-    char followed_topic[160], command_wildcard[160];
-} HaDisc;
-
-typedef struct HaFollowItem {
-    const char *login, *name, *game, *title;
-    long long viewers;
-    int favorite;
-} HaFollowItem;
-
-typedef void (*HaConfigFn)(const char *topic, const char *payload, void *ud);
-
-void ha_normalise_url(const char *raw, char *out, size_t n);
-int  ha_url_usable(const char *url);
-void ha_topic_prefix(const char *raw, char *out, size_t n);
-void ha_discovery_prefix(const char *raw, char *out, size_t n);
-void ha_device_id_from(const char *name, const char *hash, char *out, size_t n);
-void ha_disc_init(HaDisc *d, const char *device_id, const char *device_name, const char *model, const char *sw_version,
-                  int commands, const char *topic_prefix, const char *discovery_prefix, unsigned groups);
-void ha_command_topic(const HaDisc *d, const char *name, char *out, size_t n);
-int  ha_disc_configs(const HaDisc *d, const char (*qualities)[40], int n_qualities, HaConfigFn fn, void *ud);
-void ha_disc_counts_json(const HaDisc *d, JsonW *w);
-int  ha_disc_count(const HaDisc *d, unsigned group);
-char *ha_followed_build(const HaFollowItem *live, int n_live, const HaFollowItem *followed, int n_followed,
-                        long long now_ms);
-int  ha_state_json(const HubState *s, long long now_ms, const char *app_version, JsonW *w);
-int  ha_state_active(const HubState *s);
-#define HA_FOLLOWED_MAX_BYTES 14000
 #define HA_DEFAULT_TOPIC_PREFIX "shrugtv"
 #define HA_DEFAULT_DISCOVERY_PREFIX "homeassistant"
 
@@ -347,6 +311,13 @@ static void build(Build *b, const char (*qualities)[40], int nq)
     jw_kstr(w, "icon", "mdi:timer-outline");
     end_entity(b, "sensor", "uptime");
 
+    /* on while only sound plays and nobody looks: an automation may switch the TV's picture off */
+    begin_entity(b, "screen_idle", "Screen not needed");
+    jw_kstr(w, "state_topic", d->state_topic);
+    jw_kstr(w, "value_template", "{{ 'ON' if value_json.screen_idle | default(false) else 'OFF' }}");
+    jw_kstr(w, "icon", "mdi:television-off");
+    end_entity(b, "binary_sensor", "screen_idle");
+
     b->group = HA_AVATAR;
     begin_entity(b, "avatar", "Channel picture");
     jw_kstr(w, "url_topic", d->state_topic);
@@ -362,7 +333,8 @@ static void build(Build *b, const char (*qualities)[40], int nq)
     b->group = HA_EVENTS;
     begin_entity(b, "events", "Events");
     jw_kstr(w, "state_topic", d->event_topic);
-    static const char *const EV[] = { "raid", "stream_ended", "followed_live" };
+    static const char *const EV[] = { "raid", "stream_ended", "followed_live", "followed_category",
+                                      "chat_not_sent" };
     kstrs(w, "event_types", EV, (int)(sizeof EV / sizeof *EV));
     jw_kstr(w, "icon", "mdi:bell-ring-outline");
     end_entity(b, "event", "events");
@@ -644,6 +616,7 @@ int ha_state_json(const HubState *s, long long now_ms, const char *app_version, 
     jw_kstr(w, "app_version", app_version ? app_version : "");
     /* the cause of a failure; absent while nothing failed, so the snapshot stays Android's */
     if (s->error[0]) jw_kstr(w, "error", s->error);
+    if (s->screen_idle) jw_kbool(w, "screen_idle", 1);     /* the binary sensor "Screen not needed", absent when off */
     jw_end(w);
     return w->oom ? -1 : 0;
 }

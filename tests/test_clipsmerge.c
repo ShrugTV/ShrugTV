@@ -2,7 +2,8 @@
 /* NEEDS-CONTRACT: model.h */
 /*
  * Unit test of the clips page's disk form (src/screens/clips/clipsmerge.c, P24): a pool packed
- * with its key comes back field by field, another key or a cut file is refused and leaves the list alone.
+ * with its key comes back field by field, another key or a cut file is refused and leaves the list alone. And the
+ * widths of the page's header menus (clips_fit_widths).
  * python tools/build.py test --only test_clipsmerge
  */
 #include "clips_int.h"
@@ -79,6 +80,15 @@ int main(void)
     CHECK(clips_pool_pack(key, &none, &data, &n) == 0);
     CHECK(clips_pool_unpack(data, n, key, &back) == 0 && back.n == 0);
     free(data);
+
+    /* the header's menus: enough room changes nothing, too little takes from the widest only */
+    float w[4] = { 180, 270, 400, 260 };
+    clips_fit_widths(w, 4, 1110);
+    CHECK(w[0] == 180 && w[1] == 270 && w[2] == 400 && w[3] == 260);
+    clips_fit_widths(w, 4, 1000);
+    CHECK(w[0] == 180 && w[1] == 270 && w[2] == 290 && w[3] == 260);
+    clips_fit_widths(w, 4, 700);
+    CHECK(w[0] > 174 && w[0] < 176 && w[1] == w[2] && w[2] == w[3] && w[0] + 3 * w[1] < 701);
 
     items_free(&pool);
     items_free(&back);

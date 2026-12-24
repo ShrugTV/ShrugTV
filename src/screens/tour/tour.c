@@ -11,19 +11,21 @@
  * itself: they start with a fresh data dir, so without this rule every script would meet the tour; the words of
  * dev_tour.c run the same rule on demand (SHRUG_TOUR=1 lets it run by itself under a script too).
  *
- * The tour: six full-screen cards over the dimmed home, each a drawn illustration on the left (a remote with the keys
+ * The tour: seven full-screen cards over the dimmed home, each a drawn illustration on the left (a remote with the keys
  * of the card lit, a player with chat and switcher, a demo home with the mini player, a phone with a pad and a
  * keyboard) and on the right "n of N", the title, an intro and the key lines. The key lines come from one table
  * (LINES): a key glyph and a text, so the cards and the glyphs stay consistent. OK or Right: next, Left: back, Back:
- * skip. Settings -> About -> "Tour" opens it again (infopages.c, settings_screen.c).
+ * skip. Settings -> App -> About -> "Tour" opens it again (infopages.c, settings_screen.c).
  * The input profile (keys.h) picks the platform's version: Android TV / Fire TV drop the colour
  * card and the colour-key lines; the Windows app (KP_KEYBOARD) draws a keyboard and a mouse instead of the remote, key
  * caps (Enter, Esc, F1, F2-F5, the space bar) instead of the remote's keys, turns the colour card into "Shortcut keys"
- * (F2-F5 and Space) and takes the PC texts of PC_TEXT where a remote text would name keys it does not have.
+ * (F2-F5, Space and F) and takes the PC texts of PC_TEXT where a remote text would name keys it does not have.
  * Everything is drawn with the app's primitives and the settings preview's sample picture (sp_sample_frame): no
  * picture file, no network. The illustration goes into one cached layer, drawn again only when the card, the theme or
  * the language changes; a steady card costs a texture copy plus its texts, and nothing is drawn while it stands still
  * (idle = 0 frames).
+ * The second card asks for the text size (tour_size.c): Up/Down go through its three steps, the
+ * illustration shows the focused one, OK takes it and goes on.
  *
  * "What's new": one card "New in version <v>" with the first sentence of at most 6 "New" bullets of every version
  * after the seen one up to the running one (newest first), from the changelog the Changes page shows
@@ -40,6 +42,7 @@
 #include "gfx.h"
 #include "icons.h"
 #include "keys.h"
+#include "picklist.h"
 #include "reg.h"
 #include "scr.h"
 #include "store.h"
@@ -78,10 +81,10 @@ const char *tour_version(void)
 
 typedef enum {
     G_ARROWS, G_LEFTRIGHT, G_UP, G_DOWN, G_OK, G_OK_HOLD, G_BACK, G_PLAY, G_RED, G_GREEN, G_YELLOW, G_BLUE,
-    G_VOLUME, G_STEP1, G_STEP2, G_STEP3, G_STEP4, G_DOT
+    G_VOLUME, G_LAST, G_FULL, G_STEP1, G_STEP2, G_STEP3, G_STEP4, G_DOT
 } Glyph;
 
-typedef enum { ILL_REMOTE_NAV, ILL_PLAYER, ILL_REMOTE_COLOURS, ILL_MINI, ILL_PHONE, ILL_DONE } Illus;
+typedef enum { ILL_REMOTE_NAV, ILL_PLAYER, ILL_REMOTE_COLOURS, ILL_MINI, ILL_PHONE, ILL_DONE, ILL_SIZE } Illus;
 
 typedef struct { StrId title, intro; Illus ill; } Card;
 typedef struct { int card; Glyph g; StrId text; StrId a1, a2; int signed_out, pc_only; } Line;   /* a1/a2: string
@@ -94,9 +97,12 @@ static const Card CARDS[] = {
     { S_webos_tour_mini_title, S_webos_tour_mini_intro, ILL_MINI },
     { S_webos_tour_phone_title, S_webos_tour_phone_intro, ILL_PHONE },
     { S_webos_tour_done_title, S_webos_tour_done_intro, ILL_DONE },
+    { S_theme_text_scale, S_webos_tour_size_intro, ILL_SIZE },
 };
 #define N_ALL COUNT_OF(CARDS)
 #define CARD_COLOURS 2
+#define CARD_SIZE 6
+static const int ORDER[] = { 0, CARD_SIZE, 1, CARD_COLOURS, 3, 4, 5 };
 /* Android TV / Fire TV: no colour card and no colour-key lines until a colour key has arrived on that device
  * (keys_has_colour_keys(), priv/input.json) */
 #define HAS_COLOUR_KEYS keys_has_colour_keys()
@@ -112,14 +118,16 @@ static const Line LINES[] = {
     { 0, G_BACK, S_webos_tour_key_back, -1, -1 },
     { 1, G_LEFTRIGHT, S_webos_tour_key_zap, -1, -1 },
     { 1, G_UP, S_webos_tour_key_switcher, -1, -1 },
+    { 1, G_LAST, S_webos_tour_key_last, -1, -1 },                  /* the channel before */
     { 1, G_DOWN, S_webos_tour_key_bar, -1, -1 },
     { 1, G_BLUE, S_webos_tour_key_chat, -1, -1 },
-    { 1, G_VOLUME, S_webos_tour_key_volume_pc, -1, -1, 0, 1 },     /* the Windows app's volume */
+    { 1, G_VOLUME, S_webos_tour_key_volume_keys_pc, -1, -1, 0, 1 },   /* the Windows app's volume */
     { 2, G_RED, S_webos_tour_key_red, -1, -1 },
     { 2, G_YELLOW, S_webos_tour_key_yellow, -1, -1 },
     { 2, G_BLUE, S_webos_tour_key_blue, -1, -1 },
     { 2, G_GREEN, S_webos_tour_key_green, -1, -1 },
-    { 2, G_PLAY, S_webos_tour_key_space_pc, -1, -1, 0, 1 },
+    { 2, G_PLAY, S_webos_tour_key_pause_pc, -1, -1, 0, 1 },
+    { 2, G_FULL, S_webos_tour_key_full_pc, -1, -1, 0, 1 },         /* F, K, M, C: player.c pc_letter (#669) */
     { 3, G_BACK, S_webos_tour_key_mini_back, -1, -1 },
     { 3, G_PLAY, S_webos_tour_key_mini_play, -1, -1 },
     { 3, G_RED, S_webos_tour_key_mini_close, -1, -1 },
@@ -129,6 +137,7 @@ static const Line LINES[] = {
     { 4, G_STEP4, S_webos_tour_phone_step3, -1, -1 },
     { 5, G_DOT, S_webos_tour_done_sign_in, S_home_sign_in, -1, 1 },
     { 5, G_DOT, S_webos_tour_done_again, S_info_title_about, S_webos_tour_again_title },
+    { CARD_SIZE, G_DOT, S_webos_tour_size_later, S_pref_title_appearance, S_theme_text_scale },
 };
 
 static int colour_glyph(Glyph g) { return g == G_RED || g == G_GREEN || g == G_YELLOW || g == G_BLUE; }
@@ -141,8 +150,9 @@ static const struct { StrId tv, pc; } PC_TEXT[] = {
     { S_webos_tour_key_ok, S_webos_tour_key_ok_pc },
     { S_webos_tour_key_ok_hold, S_webos_tour_key_ok_hold_pc },
     { S_webos_tour_key_back, S_webos_tour_key_back_pc },
+    { S_webos_tour_key_last, S_webos_tour_key_last_pc },
     { S_webos_tour_key_bar, S_webos_tour_key_bar_pc },
-    { S_webos_tour_key_chat, S_webos_tour_key_chat_pc },
+    { S_webos_tour_key_chat, S_webos_tour_key_chat_keys_pc },
     { S_webos_tour_colours_title, S_webos_tour_colours_title_pc },
     { S_webos_tour_colours_intro, S_webos_tour_colours_intro_pc },
     { S_webos_tour_key_mini_back, S_webos_tour_key_mini_back_pc },
@@ -157,14 +167,15 @@ static const char *pc_tr(StrId id)
     if (keyboard())
         for (int i = 0; i < COUNT_OF(PC_TEXT); i++)
             if (PC_TEXT[i].tv == id) return tr(PC_TEXT[i].pc);
+    if (id == S_webos_tour_key_last && !HAS_COLOUR_KEYS) return tr(S_webos_tour_key_last_pad);   /* nor digits */
     return tr(id);
 }
 
 static void cards_init(void)
 {
     n_shown = 0;
-    for (int i = 0; i < (int)N_ALL; i++)
-        if (HAS_COLOUR_KEYS || i != CARD_COLOURS) shown[n_shown++] = i;
+    for (int i = 0; i < COUNT_OF(ORDER); i++)
+        if (HAS_COLOUR_KEYS || ORDER[i] != CARD_COLOURS) shown[n_shown++] = ORDER[i];
 }
 
 static const char *line_text(const Line *l, char *buf, size_t n)
@@ -298,6 +309,8 @@ static void kb_glyph(Glyph g, float cx, float cy)
         keycap(cx - dp(12), cy, dp(22), dp(22), "+", 0);
         keycap(cx + dp(12), cy, dp(22), dp(22), "\xE2\x88\x92", 0);
         break;
+    case G_LAST: keycap(cx, cy, dp(34), h, "Tab", 0); break;
+    case G_FULL: keycap(cx, cy, dp(30), h, "F", 0); break;
     default: break;
     }
 }
@@ -344,6 +357,20 @@ static void glyph(Glyph g, float cx, float cy)
     case G_PLAY:
         gfx_circle(cx, cy, r, C_PAD);
         tri(cx + dp(1.5f), cy, dp(6), 1, C_MARK);
+        break;
+    case G_LAST:
+        if (HAS_COLOUR_KEYS) {
+            TextStyle s = st_font(12, FW_BOLD, 0);
+            TextMetrics m = text_measure("0", &s, NULL);
+            gfx_circle(cx, cy, r, C_KEY);
+            text_draw("0", &s, NULL, cx - m.w / 2, cy - m.h / 2, C_MARK);
+            break;
+        }
+        for (int i = 0; i < 2; i++) {     /* Up, then Left */
+            float x = cx + (i ? dp(12) : -dp(12));
+            gfx_circle(x, cy, dp(11), C_PAD);
+            tri(x, cy, dp(5), i ? 3 : 0, C_MARK);
+        }
         break;
     case G_RED: case G_GREEN: case G_YELLOW: case G_BLUE: {
         Argb c = g == G_RED ? C_RED : g == G_GREEN ? C_GREEN : g == G_YELLOW ? C_YELLOW : C_BLUE;
@@ -529,16 +556,17 @@ static void live_pill(float x, float y)
     const char *t = tr(S_home_live_badge);
     float w = ceilf(text_measure(t, &s, NULL).w) + 2 * dp(4), h = text_line_height(&s) + 2 * dp(1);
     gfx_rrect(rectf(x, y, w, h), rad(3), T.c.live);
-    text_draw(t, &s, NULL, x + dp(4), y + dp(1), 0xFFFFFFFFu);
+    text_draw(t, &s, NULL, x + dp(4), y + dp(1), T.on_live);
 }
 
 static void bar(float x, float y, float w, float h, Argb c) { gfx_rrect(rectf(x, y, w, h), h / 2, c); }
 
 /* the dim over home around a panel with corner radius r: four bands and the four corner squares, so the panel's own
  * pixels are not blended twice (a full-screen scrim under the panel cost about 4 ms a frame on the PC's software
- * renderer) */
-static void scrim_around(Rectf p, float r, Argb c)
+ * renderer). While it comes in (rise.h) the panel is still see-through and would show those squares: one full dim */
+static void scrim_around(const Screen *s, Rectf p, float r, Argb c)
 {
+    if (anim_rise(s->entered_at) < 1) { gfx_scrim(c); return; }
     gfx_fill(rectf(0, 0, SCREEN_W, p.y), c);
     gfx_fill(rectf(0, p.y + p.h, SCREEN_W, SCREEN_H - p.y - p.h), c);
     gfx_fill(rectf(0, p.y, p.x, p.h), c);
@@ -711,6 +739,8 @@ static void ill_done(Rectf a)
     gfx_line(cx - r * 0.12f, cy + r * 0.32f, cx + r * 0.44f, cy - r * 0.3f, dp(9), 1, T.c.onAccent);
 }
 
+static int ill_size;             /* the step the text size card shows, -1 = as the settings are */
+
 static void ill_paint(Illus ill, Rectf a)
 {
     gfx_rrect(a, rad(16), T.c.background);
@@ -721,19 +751,20 @@ static void ill_paint(Illus ill, Rectf a)
     case ILL_PLAYER: ill_player(in); break;
     case ILL_MINI: ill_home(in, 1); break;
     case ILL_PHONE: ill_phone(in); break;
+    case ILL_SIZE: tour_size_preview(ill_size, in); break;
     default: ill_done(in); break;
     }
 }
 
-/* the illustration from one cached layer (gfx_cached_*): drawn once per card, theme and language, then one texture copy
+/* the illustration from one cached layer each (gfx_cached_*): drawn once per theme and language, then one texture copy
  * per frame; without it a card frame took 32-45 ms on the PC's software renderer (stretched gradients and hills) */
 static void ill_draw(Illus ill, Rectf a)
 {
-    Layer *l = gfx_cached_layer(0x546F757200000000ULL, (int)a.w, (int)a.h);
+    Layer *l = gfx_cached_layer(0x546F757200000000ULL + (uint64_t)ill, (int)a.w, (int)a.h);
     if (!l) { ill_paint(ill, a); return; }
-    unsigned gen = ((unsigned)ill + 1u) * 2654435761u ^ theme_gen() * 40503u ^ theme_font_gen() * 7919u ^
-                   (unsigned)tr_lang() * 131u ^ (unsigned)keys_profile() * 977u;
-    if (gfx_cached_begin(l, gen)) {
+    unsigned gen = theme_gen() * 40503u ^ theme_font_gen() * 7919u ^ (unsigned)tr_lang() * 131u ^
+                   (unsigned)keys_profile() * 977u ^ (ill == ILL_SIZE ? tour_size_key(ill_size) : 0);
+    if (gfx_cached_panel(l, gen)) {
         ill_paint(ill, rectf(0, 0, a.w, a.h));
         gfx_cached_end();
     }
@@ -751,7 +782,8 @@ static void ill_draw(Illus ill, Rectf a)
 typedef struct {
     int card, dir;
     int fit_card, fit;            /* the column's Fit, measured once per card (fit_card = card + 1, 0 = not yet) */
-    Tween in, open;
+    int row;                      /* the text size card: the step with the focus, TOUR_SIZES = "Next" */
+    Tween in;
 } Tour;
 
 extern const ScreenDef tour_def;
@@ -774,18 +806,21 @@ static void t_enter(Screen *s, const void *arg)
     cards_init();
     t->card = 0;
     tween_set(&t->in, 1);
-    tween_set(&t->open, 0);
-    tween_to(&t->open, 1, 180, EASE_OUT_CUBIC);
     fprintf(stderr, "tour: open\n");
 }
+
+static int on_size(const Tour *t) { return CARD(t->card).ill == ILL_SIZE; }
+static int on_step(const Tour *t) { return on_size(t) && t->row < TOUR_SIZES; }
 
 static void go(Tour *t, int to)
 {
     if (to < 0 || to >= N_CARDS || to == t->card) return;
     t->dir = to > t->card ? 1 : -1;
     t->card = to;
+    t->row = tour_size_now();                       /* the step in effect; with own sizes "Next", so OK changes nothing */
+    if (t->row < 0) t->row = TOUR_SIZES;
     tween_set(&t->in, 0);
-    tween_to(&t->in, 1, 160, EASE_OUT_CUBIC);
+    tween_to(&t->in, 1, ANIM_FAST, EASE_COME);
     app_dirty();
 }
 
@@ -800,6 +835,7 @@ static int t_key(Screen *s, const KeyEv *k)
     Tour *t = s->st;
     if (k->code == K_BACK) { if (k->act == KA_DOWN) t_close(t, "skipped"); return 1; }
     if ((k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) {
+        if (on_step(t)) tour_size_set(t->row);
         if (t->card == N_CARDS - 1) t_close(t, "done");
         else go(t, t->card + 1);
         return 1;
@@ -807,6 +843,10 @@ static int t_key(Screen *s, const KeyEv *k)
     if (k->act != KA_DOWN) return 1;
     if (k->code == K_RIGHT) go(t, t->card + 1);
     else if (k->code == K_LEFT) go(t, t->card - 1);
+    else if (on_size(t) && (k->code == K_UP || k->code == K_DOWN)) {
+        int r = t->row + (k->code == K_DOWN ? 1 : -1);
+        if (r >= 0 && r <= TOUR_SIZES) { t->row = r; app_dirty(); }
+    }
     return 1;
 }
 
@@ -815,17 +855,19 @@ static int t_tick(Screen *s, Uint32 now)
     Tour *t = s->st;
     (void)now;
     if (s == nav_top()) focus_cover(tour_covers);       /* a dialog above took the probe */
-    return !tween_done(&t->in) || !tween_done(&t->open);
+    return !tween_done(&t->in);
 }
 
 /* how tightly the column is set: the loosest that fits above the footer wins (a long language or the four phone
- * steps must never run under Back/Next); measuring is text_measure only, no raster */
-typedef struct { float title_sp, line_sp, line_h_sp, intro_gap, line_gap, min_row; } Fit;
+ * steps must never run under Back/Next); measuring is text_measure only, no raster. The last one
+ * is for the larger text sizes (14.3 sp at 130 %). step: a row of the text size card */
+typedef struct { float title_sp, line_sp, line_h_sp, intro_gap, line_gap, min_row, step; } Fit;
 static const Fit FITS[] = {
-    { 26, 14, 20, 22, 14, 30 },
-    { 26, 14, 20, 14, 8, 26 },
-    { 24, 13, 18, 12, 6, 24 },
-    { 22, 12, 16, 10, 4, 22 },
+    { 26, 14, 20, 22, 14, 30, 48 },
+    { 26, 14, 20, 14, 8, 26, 44 },
+    { 24, 13, 18, 12, 6, 24, 40 },
+    { 22, 12, 16, 10, 4, 22, 36 },
+    { 20, 11, 14, 8, 3, 20, 36 },
 };
 
 static float column(const Tour *t, float x, float y, float w, const Fit *f, int draw)
@@ -840,6 +882,12 @@ static float column(const Tour *t, float x, float y, float w, const Fit *f, int 
     y += text_line_height(&cs) + dp(8);
     y += st_block(pc_tr(CARD(t->card).title), &ts, f->title_sp + 6, w, 2, x, y, T.c.text, draw) + dp(10);
     y += st_block(pc_tr(CARD(t->card).intro), &is, f->line_h_sp, w, 3, x, y, T.c.textMedium, draw) + dp(f->intro_gap);
+    if (on_size(t)) {
+        int now = draw ? tour_size_now() : -1;
+        for (int i = 0; i < TOUR_SIZES; i++, y += dp(f->step) + dp(2))
+            if (draw) pick_row(fid(t, 3, i), tour_size_name(i), IC_NONE, i == now, 0, rectf(x, y, w, dp(f->step)), i == t->row, 0);
+        y += dp(f->line_gap);
+    }
     TextStyle ls = st_font(f->line_sp, FW_REGULAR, 0.5f);
     float gw = dp(60), first = text_line_height(&ls);
     for (int i = 0; i < COUNT_OF(LINES); i++) {
@@ -849,37 +897,52 @@ static float column(const Tour *t, float x, float y, float w, const Fit *f, int 
         char lb[400];
         const char *txt = line_text(&LINES[i], lb, sizeof lb);
         float lh = st_block(txt, &ls, f->line_h_sp, w - gw, 3, x + gw, y, T.c.text, draw);
-        if (draw) glyph(LINES[i].g, x + gw / 2 - dp(6), y + first / 2);
+        if (draw) {
+            /* a glyph is up to 28 dp high: smaller where the lines stand closer */
+            float gx = x + gw / 2 - dp(6), gy = y + first / 2, k = (f->min_row + f->line_gap) / 28;
+            gfx_push_scale(gx, gy, k < 1 ? k : 1);
+            glyph(LINES[i].g, gx, gy);
+            gfx_pop_scale();
+        }
         y += (lh > dp(f->min_row) ? lh : dp(f->min_row)) + dp(f->line_gap);
     }
     return y;
+}
+
+/* the loosest Fit of the card in a column of w x h, the tightest when none is enough; over: px past h (<= 0 fits) */
+static int fit_of(const Tour *t, float w, float h, float *over)
+{
+    for (int i = 0;; i++) {
+        float o = column(t, 0, 0, w, &FITS[i], 0) - dp(FITS[i].line_gap) - h;
+        if (o > 0 && i < COUNT_OF(FITS) - 1) continue;
+        if (over) *over = o;
+        return i;
+    }
 }
 
 static void t_draw(Screen *s)
 {
     Tour *t = s->st;
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
-    float open = tween_value(&t->open), in = tween_value(&t->in);
+    float in = tween_value(&t->in);
+    ill_size = on_step(t) ? t->row : tour_size_now();
     gfx_tag("tour");
-    gfx_push_alpha(open);
     float px = (SCREEN_W - PANEL_W) / 2, py = (SCREEN_H - PANEL_H) / 2;
-    scrim_around(rectf(px, py, PANEL_W, PANEL_H), rad(24), 0xC0000000u);
+    scrim_around(s, rectf(px, py, PANEL_W, PANEL_H), rad(24), 0xC0000000u);
     gfx_rrect(rectf(px, py, PANEL_W, PANEL_H), rad(24), T.c.surface);
     /* the card's content slides in from the side it came from */
     float slide = (1 - in) * dp(24) * (float)t->dir;
     gfx_push_alpha(in);
     gfx_push_translate(slide, 0);
     Rectf ill = rectf(px + PAD, py + PAD, ILL_W, PANEL_H - 2 * PAD - FOOT_H - dp(18));
-    ill_draw(CARD(t->card).ill, ill);
     float cx = ill.x + ill.w + dp(36), cy = py + PAD + dp(4), cw = px + PANEL_W - PAD - cx;
     float limit = py + PANEL_H - PAD - FOOT_H - dp(8);       /* above the Back/Next buttons */
     if (t->fit_card != t->card + 1) {
-        int fi = 0;
-        while (fi < COUNT_OF(FITS) - 1 && column(t, cx, cy, cw, &FITS[fi], 0) - dp(FITS[fi].line_gap) > limit) fi++;
-        t->fit = fi;
+        t->fit = fit_of(t, cw, limit - cy, NULL);
         t->fit_card = t->card + 1;
     }
     column(t, cx, cy, cw, &FITS[t->fit], 1);
+    ill_draw(CARD(t->card).ill, ill);            /* after the texts: its many shapes take several frames (gfx_defer) */
     gfx_pop_translate();
     gfx_pop_alpha();
     /* footer: progress dots and the skip hint left, Back and Next right */
@@ -904,13 +967,17 @@ static void t_draw(Screen *s)
     float bh = dp(40), by = mid - bh / 2;
     float nx = px + PANEL_W - PAD - nw;
     w_button(fid(t, 1, 0), &back, nx - dp(12) - bw, by, 0, 0);
-    w_button(fid(t, 2, 0), &next, nx, by, 1, 0);
-    gfx_pop_alpha();
+    w_button(fid(t, 2, 0), &next, nx, by, !on_step(t), 0);
+    if (!last && st_rested()) {                  /* the next card's picture, ready before it is asked for */
+        gfx_warm_begin();
+        ill_draw(CARD(t->card + 1).ill, ill);
+        gfx_warm_end();
+    }
     gfx_tag(NULL);
 }
 
 const ScreenDef tour_def = {
-    "tour", sizeof(Tour), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "tour", sizeof(Tour), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     t_enter, NULL, NULL, NULL, t_key, NULL, t_tick, t_draw, NULL, NULL
 };
 REGISTER_SCREEN(tour_def);
@@ -929,7 +996,6 @@ typedef struct {
     char ver[32];
     char items[NEWS_MAX][400];
     int n, focus;                 /* focus 0 = "Close", 1 = "All changes" */
-    Tween open;
 } News;
 
 /* the first sentences of at most NEWS_MAX "New" bullets of the versions after seen up to cur, newest first */
@@ -954,8 +1020,6 @@ static void n_enter(Screen *s, const void *arg)
     snprintf(w->ver, sizeof w->ver, "%s", tour_version());
     w->n = news_collect(seen, w->ver, w->items, NEWS_MAX);
     w->focus = 0;
-    tween_set(&w->open, 0);
-    tween_to(&w->open, 1, 180, EASE_OUT_CUBIC);
     fprintf(stderr, "whatsnew: %s after %s, %d point(s)\n", w->ver, seen, w->n);
 }
 
@@ -987,10 +1051,9 @@ static int n_key(Screen *s, const KeyEv *k)
 
 static int n_tick(Screen *s, Uint32 now)
 {
-    News *w = s->st;
     (void)now;
     if (s == nav_top()) focus_cover(tour_covers);       /* a dialog above took the probe */
-    return !tween_done(&w->open);
+    return 0;
 }
 
 static float news_body(const News *w, int n, float x, float y, float cw, int draw)
@@ -1023,9 +1086,7 @@ static void n_draw(Screen *s)
 {
     News *w = s->st;
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
-    float open = tween_value(&w->open);
     gfx_tag("whatsnew");
-    gfx_push_alpha(open);
     float pw = dp(760), cw = pw - 2 * PAD;
     /* as many points as fit on the screen with a margin (long first sentences in a big text scale) */
     int n = w->n;
@@ -1033,7 +1094,7 @@ static void n_draw(Screen *s)
     while (n > 1 && PAD + body + foot + PAD > SCREEN_H - dp(60)) body = news_body(w, --n, 0, 0, cw, 0);
     float ph = PAD + body + foot + PAD;
     float px = floorf((SCREEN_W - pw) / 2), py = floorf((SCREEN_H - ph) / 2);
-    scrim_around(rectf(px, py, pw, ph), rad(24), 0xC0000000u);
+    scrim_around(s, rectf(px, py, pw, ph), rad(24), 0xC0000000u);
     gfx_rrect(rectf(px, py, pw, ph), rad(24), T.c.surface);
     news_body(w, n, px + PAD, py + PAD, cw, 1);
     ButtonSpec close = { 0 }, all = { 0 };
@@ -1048,12 +1109,11 @@ static void n_draw(Screen *s)
     float bx = px + pw - PAD - bw;
     w_button(fid(w, 1, 0), &all, bx - dp(12) - aw, by, w->focus == 1, 0);
     w_button(fid(w, 0, 0), &close, bx, by, w->focus == 0, 0);
-    gfx_pop_alpha();
     gfx_tag(NULL);
 }
 
 const ScreenDef whatsnew_def = {
-    "whatsnew", sizeof(News), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "whatsnew", sizeof(News), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     n_enter, NULL, NULL, NULL, n_key, NULL, n_tick, n_draw, NULL, NULL
 };
 REGISTER_SCREEN(whatsnew_def);
@@ -1136,6 +1196,22 @@ int tour_init(void)
 }
 
 #ifdef SHRUG_DESKTOP
+/* dev_tour.c "tour_fits": the px the fullest card runs past its room (<= 0: every card fits) in this language, text
+ * size and input profile; line_sp = the smallest line size a card needs for it, as it shows on the screen */
+float tour_overflow(float *line_sp)
+{
+    Tour t = { 0 };
+    float worst = -1e9f, w = PANEL_W - 2 * PAD - ILL_W - dp(36), h = PANEL_H - 2 * PAD - FOOT_H - dp(12);   /* t_draw's */
+    cards_init();
+    *line_sp = 99;
+    for (t.card = 0; t.card < N_CARDS; t.card++) {
+        float over, sp = FITS[fit_of(&t, w, h, &over)].line_sp * T.s.textScale;
+        if (over > worst) worst = over;
+        if (sp < *line_sp) *line_sp = sp;
+    }
+    return worst;
+}
+
 /* the state for dev_tour.c: "tour <card>", "whatsnew <points> <focus>" or "none" */
 int tour_state(char *out, size_t n)
 {

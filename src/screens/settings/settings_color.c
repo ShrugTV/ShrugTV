@@ -20,6 +20,7 @@
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
 #include "settings_model.h"
 #include "strings_ids.h"
@@ -310,7 +311,7 @@ static void cd_mode(Cd *d, int m)
         d->start = sc_token_color(d->key);
         to_hex(d->start, hex);
         osk_init(&d->osk, OSK_HEX, hex, 9);
-        d->kb = 1;
+        d->kb = keys_profile() != KP_KEYBOARD;       /* the PC types with its own keyboard */
     } else d->kb = 0;
     app_dirty();
 }
@@ -360,8 +361,6 @@ static void cd_leave(Screen *s)
     cd_open = 0;
 }
 
-int sc_color_open_now(void) { return cd_open; }
-
 static Argb cd_current(const Cd *d) { return sc_token_color(d->key); }
 
 static Argb cd_fine(const Cd *d) { return from_hsv(d->h, d->s, d->v); }
@@ -381,21 +380,35 @@ static void cd_code_changed(Cd *d)
     if (parse_hex(d->osk.text, &c) == 0 && (c & 0xFFFFFF) != (d->start & 0xFFFFFF)) cd_try(d, c | 0xFF000000u);
 }
 
+/* the typed code, when it is a colour */
+static int cd_save_code(Screen *s, Cd *d)
+{
+    Argb c;
+    char hex[10];
+    if (parse_hex(d->osk.text, &c) != 0) return 0;
+    to_hex(c, hex);
+    cd_save(s, d, hex);
+    return 1;
+}
+
 static int cd_key(Screen *s, const KeyEv *k)
 {
     Cd *d = s->st;
     if (d->closed) return 1;
+    if (d->mode == 2 && d->area == 0 && d->idx == 0 && osk_paste(&d->osk, k) == OSK_CHANGED) {
+        cd_code_changed(d);
+        app_dirty();
+        return 1;
+    }
     if (d->mode == 2 && d->kb && d->area == 0 && d->idx == 0) {
-        if (k->code == K_BACK) { if (k->act == KA_DOWN) { d->kb = 0; app_dirty(); } return 1; }
+        if (k->code == K_BACK || osk_click_beside(&d->osk, k)) {
+            if (k->act == KA_DOWN) { d->kb = 0; app_dirty(); }
+            return 1;
+        }
         int r = osk_key(&d->osk, k);
+        if (r == OSK_LEAVE_DOWN && keys_from_pointer(NULL, NULL)) r = OSK_NONE;
         if (r == OSK_SUBMIT) {
-            Argb c;
-            if (parse_hex(d->osk.text, &c) == 0) {        /* Done saves when the text is a colour */
-                char hex[10];
-                to_hex(c, hex);
-                cd_save(s, d, hex);
-                return 1;
-            }
+            if (cd_save_code(s, d)) return 1;             /* Done saves when the text is a colour */
             d->kb = 0;
         }
         if (r == OSK_CHANGED) cd_code_changed(d);
@@ -459,17 +472,16 @@ static int cd_key(Screen *s, const KeyEv *k)
         return 1;
     case 2:
         if (d->idx == 0) {
-            if (ok_click(k)) { d->kb = 1; app_dirty(); }
+            if (ok_click(k) && keys_profile() == KP_KEYBOARD) { if (!keys_from_pointer(NULL, NULL)) cd_save_code(s, d); }
+            else if (ok_click(k)) { d->kb = 1; app_dirty(); }
+            else if (k->code == K_DEL && osk_key(&d->osk, k) == OSK_CHANGED) { cd_code_changed(d); app_dirty(); }
             else if (k->code == K_RIGHT && arrow(k)) { d->idx = 1; app_dirty(); }
             else if (k->code == K_DOWN && arrow(k)) { d->area = 1; d->idx = 0; app_dirty(); }
             return 1;
         }
         if (k->code == K_LEFT && arrow(k)) { d->idx = 0; app_dirty(); }
         else if (k->code == K_DOWN && arrow(k)) { d->area = 1; d->idx = 0; app_dirty(); }
-        else if (ok_click(k)) {
-            Argb c;
-            if (parse_hex(d->osk.text, &c) == 0) { char hex[10]; to_hex(c, hex); cd_save(s, d, hex); }
-        }
+        else if (ok_click(k)) cd_save_code(s, d);
         return 1;
     }
     return 1;
@@ -614,7 +626,7 @@ static void slider(Screen *s, int i, const char *label, const char *value, float
     focus_fx(id, FX_LIST, focused, 0);
     focus_hit_rect(id, row, focused);
     int lit = focus_lit(id, focused);
-    if (lit) gfx_rrect(row, rad(8), T.c.ink);
+    if (lit) gfx_rrect(row, rad(RAD_S), T.c.ink);
     float cy = y + rowh / 2, tx = x + dp(10);
     text_draw(label, &ls, NULL, tx, cy - lh / 2, lit ? T.c.background : T.c.textMedium);
     float trx = tx + dp(96) + dp(12), trw = w - dp(10) * 2 - dp(96) - dp(52) - 2 * dp(12);
@@ -635,7 +647,7 @@ static void cd_draw(Screen *s)
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     Card c = cd_card(d);
     TextStyle hs = ts_head(), bt = ts_btn(), sb = st_font(14, FW_BOLD, 0.1f);
-    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(16), T.c.surfaceHigh);
+    gfx_rrect(rectf(c.x, c.y, c.w, c.h), rad(RAD_L), T.c.surfaceHigh);
     float x = c.x + c.pad, y = c.y + c.pad, iw = c.w - 2 * c.pad;
     float head = fmaxf(dp(26), text_line_height(&hs));
     w_color_dot(x + dp(13), y + head / 2, dp(13), cd_current(d));
@@ -691,6 +703,7 @@ static void cd_draw(Screen *s)
         gfx_rrect_stroke(sw, rad(8), dp(1), T.c.textMuted);
         Rectf fb = rectf(x + dp(40) + dp(12), y + (row - field) / 2, dp(200), field);
         gfx_rrect_stroke(fb, rad(8), dp(1), T.c.textMuted);
+        if (!d->kb) focus_hit_rect(fid(s->st, 24, 0), fb, d->area == 0 && d->idx == 0);
         float lh = text_line_height(&fs);
         gfx_push_clip(fb);
         float tw = text_measure(d->osk.text, &fs, NULL).w;
@@ -719,12 +732,12 @@ static void cd_draw(Screen *s)
 
 REGISTER_SCREEN(cd_side_def);
 const ScreenDef cd_side_def = {
-    "settings_color", sizeof(Cd), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "settings_color", sizeof(Cd), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     cd_enter, cd_leave, NULL, NULL, cd_key, cd_text, cd_tick, cd_draw, NULL, NULL
 };
 REGISTER_SCREEN(cd_dim_def);
 const ScreenDef cd_dim_def = {
-    "settings_color_dim", sizeof(Cd), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "settings_color_dim", sizeof(Cd), SCR_OVERLAY | SCR_MODAL | SCR_SCRIM | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     cd_enter, cd_leave, NULL, NULL, cd_key, cd_text, cd_tick, cd_draw, NULL, NULL
 };
 

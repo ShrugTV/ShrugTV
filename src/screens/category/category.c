@@ -15,8 +15,8 @@
  * (streams) or slug (clips); a failed later page ends paging on this tab silently; Retry (only with an empty list)
  * reloads page 1. Initial focus: the first card of a tab once it exists. Grid: 2-D moves, Up from the first row to the
  * nearest button. OK on a card opens it (Destinations; a stream takes the loaded list along as its zapping row,
- *), long OK / Menu the context menu, Back closes the page. No auto
- * refresh, nothing persisted on disk. Scrolling: TV bring-into-view, the focused card at 0.3 of the grid's viewport.
+ *), long OK / Menu the context menu, Back closes the page. "Use Auto refresh"
+ * (pref_autorefresh_parent): back after the set minutes, page 1 is asked anew. Nothing on disk. Scrolling: TV bring-into-view, the focused card at 0.3 of the grid's viewport.
  * Home's icon rail stays on the page (siderail.h,; Browse marked): Left from the first button,
  * the first grid column or "Try again" enters it, Right comes back.
  *
@@ -35,6 +35,7 @@
 #include "app.h"
 #include "cards.h"
 #include "category.h"
+#include "filter.h"
 #include "focus.h"
 #include "events.h"
 #include "gfx.h"
@@ -45,6 +46,7 @@
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
 #include "scroll.h"
 #include "siderail.h"
@@ -93,6 +95,7 @@ typedef struct {
     int pf_wait;                  /* page 1 comes from a prefetch job on its way (pf_done applies it) */
     int refreshing;               /* a cached page 1 is shown, the fresh one replaces it */
     Uint32 opened_ms;             /* SDL_GetTicks() of the tab's start: testdrive category_first_cards_ms */
+    Uint32 covered_at;            /* app_now() when a full-screen page covered this one */
     /* focus */
     int area, btn;
     GridNav grid;
@@ -380,7 +383,7 @@ static void pf_pictures(int tab, const ItemList *l)
         memset(&rq, 0, sizeof rq);
         rq.w = (int)lroundf(w);
         rq.h = (int)lroundf(hc);
-        rq.radius = rad(10);
+        rq.radius = rad(RAD_M);
         if (it->kind == IT_GAME) item_pic_url(it->box_art[0] ? it->box_art : it->thumb, 272, 380, url, sizeof url);
         else if (it->thumb[0]) item_card_pic_url(it->thumb, rq.w, rq.h, url, sizeof url);
         else continue;
@@ -412,7 +415,7 @@ static void apply(Screen *s, const CatJob *j)
             int dup = 0;
             for (int k = 0; k < c->list.n && !dup; k++)
                 dup = !strcmp(j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? c->list.v[k].id : c->list.v[k].login, key);
-            if (dup) continue;
+            if (dup || filter_hides_item(it)) continue;
             Item *dst = items_add(&c->list);
             if (!dst) break;
             *dst = *it;
@@ -441,7 +444,7 @@ static void apply(Screen *s, const CatJob *j)
         for (int k = 0; k < c->list.n && !dup; k++)
             dup = j->tab == TAB_CLIPS || j->tab == TAB_GAMES ? !strcmp(c->list.v[k].id, it->id)
                                                              : !strcmp(c->list.v[k].login, it->login);
-        if (dup) continue;
+        if (dup || filter_hides_item(it)) continue;      /* the cached page 1 and the clips come unfiltered */
         Item *dst = items_add(&c->list);
         if (dst) *dst = *it;
     }
@@ -738,6 +741,7 @@ static void cat_enter(Screen *s, const void *arg)
     c->card_clip.show_progress = 1;
     c->card_clip.dim = !strcmp(pref_str(PREF_pref_vods_seen), "dim");
     c->card_game = c->card_stream;
+    c->card_stream.stream_title = !c->browse;   /* the page's title names the category already */
     c->card_game.w_dp = 96;
     c->card_game.game_info = 1;
     pref_str_copy(PREF_prefs_languagerow, c->lang_code, sizeof c->lang_code);
@@ -752,6 +756,20 @@ static void cat_enter(Screen *s, const void *arg)
     /* a dwell still counting (OK within PF_DWELL_MS) would ask page 1 a second time beside the page's own request */
     pf_cancel();
     reset_tab(s, c->browse ? TAB_GAMES : c->lang_possible && pref_bool(PREF_pref_language_row_as_primary) ? TAB_LANGUAGE : TAB_ALL, 1);
+}
+
+static void cat_pause(Screen *s) { ((Cat *)s->st)->covered_at = app_now(); }
+
+/* back after the set minutes in a stream, a recording or a channel: a fresh page 1 replaces the list in place, as it
+ * does with a cached one (the focused card keeps the focus) */
+static void cat_resume(Screen *s)
+{
+    Cat *c = s->st;
+    if (!pref_bool(PREF_pref_autorefresh_parent) || c->loading || !c->list.n) return;
+    if ((Uint32)(app_now() - c->covered_at) < (Uint32)pref_int(PREF_prefs_autorefresh_minutes) * 60000u) return;
+    c->refreshing = 1;
+    c->has_cursor = 0;
+    submit_page(s);
 }
 
 static void cat_leave(Screen *s)
@@ -1017,7 +1035,8 @@ static void cat_draw(Screen *s)
         if (show) {
             /* centred empty/error state with symbol, heading, line and button (H8) */
             EmptyState e = { nk, c->tab == TAB_CLIPS ? IC_home_clips : IC_home_grid,
-                             tr(c->tab == TAB_CLIPS ? S_category_clips_empty : S_category_empty), NULL, NULL, 0 };
+                             tr(c->tab == TAB_CLIPS ? S_category_clips_empty :
+                                c->tab == TAB_LANGUAGE ? S_webos_category_empty_language : S_category_empty), NULL, NULL, 0 };
             float bottom = SCREEN_H - dp(60);
             w_empty_state(fid(c, 2, 0), &e, rectf(PAD_L, h.body_y, SCREEN_W - PAD_L - dp(48),
                                                   bottom > h.body_y ? bottom - h.body_y : 0),
@@ -1045,9 +1064,21 @@ static void cat_draw(Screen *s)
     gfx_tag(NULL);
 }
 
+/* hidden in the card menu: the card leaves the page at once, the next one takes its place */
+static void drop_hidden(Cat *c)
+{
+    if (!filter_apply(&c->list)) return;
+    sync_scroller(c);
+    if (c->area == FA_GRID) {
+        if (c->list.n) focus_card(c, c->grid.idx < c->list.n ? c->grid.idx : c->list.n - 1, 1);
+        else { c->area = FA_BUTTONS; ps_dwell_clear(); }
+    }
+    app_dirty();
+}
+
 static void cat_event(Screen *s, int ev, int a, void *data)
 {
-    (void)data;
+    if (ev == EV_PREFS && filter_pref(data)) drop_hidden(s->st);
     if (ev == EV_IMAGE && (unsigned)a == s->gen) app_dirty();
     if (w_net_retry(&((Cat *)s->st)->net, s, ev, a, retry_shown(s->st))) retry(s);
     if (ev == EV_UI_RESIZE) {         /* the Windows app's frame changed: columns for the new width */
@@ -1060,7 +1091,7 @@ static void cat_event(Screen *s, int ev, int a, void *data)
 
 const ScreenDef category_def = {
     "category", sizeof(Cat), SCR_OPAQUE, TRANS_FADE, TRANS_FADE,
-    cat_enter, cat_leave, NULL, NULL, cat_key, NULL, cat_tick, cat_draw, cat_event, NULL
+    cat_enter, cat_leave, cat_pause, cat_resume, cat_key, NULL, cat_tick, cat_draw, cat_event, NULL
 };
 REGISTER_SCREEN(category_def);
 

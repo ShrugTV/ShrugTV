@@ -31,7 +31,7 @@ char *fs_read_all(const char *path, size_t *n)
     if (n) *n = sizeof disk - 1;
     return _strdup(disk);
 }
-int fs_write_atomic(const char *path, const void *data, size_t n) { (void)path; (void)data; (void)n; return -1; }
+int fs_write_cache(const char *path, const void *data, size_t n) { (void)path; (void)data; (void)n; return -1; }
 
 
 static int checks, failures;
@@ -185,6 +185,8 @@ static void wait_for(volatile LONG *v, LONG want)
     for (int i = 0; i < 300 && *v < want; i++) Sleep(10);
 }
 
+static int starts(const char *name, const char *q) { return strncmp(name, q, strlen(q)) ? -1 : 0; }
+
 int main(void)
 {
     InitializeCriticalSection(&req_cs);
@@ -291,6 +293,13 @@ int main(void)
     put(&c[EMOTES_7TV], EMOTES_7TV, "KEKW", 0);
     emotes_use(0, g);
     emotes_use(1, c);
+    {   /* suggestions: both maps, the better rank, then the shorter name */
+        Emote sg[4];
+        CHECK(emotes_suggest("Hat", starts, 0, EMOTES_ALL, sg, 4) == 2 && !strcmp(sg[0].name, "Hat") && !strcmp(sg[1].name, "Hat2"));
+        CHECK(emotes_suggest("Glob", starts, 0, EMOTES_ALL, sg, 4) == 1);              /* in both, once */
+        CHECK(emotes_suggest("Only", starts, 0, EMOTES_MASK(EMOTES_7TV), sg, 4) == 0);  /* that service is off */
+        CHECK(emotes_suggest("", starts, 0, EMOTES_ALL, sg, 3) == 3 && strlen(sg[0].name) <= strlen(sg[2].name));
+    }
     emotes_counts(counts);
     CHECK(counts[0][EMOTES_BTTV] == 3 && counts[0][EMOTES_FFZ] == 1 && counts[0][EMOTES_7TV] == 4);
     CHECK(counts[1][EMOTES_BTTV] == 1 && counts[1][EMOTES_FFZ] == 1 && counts[1][EMOTES_7TV] == 1);
@@ -423,11 +432,17 @@ int main(void)
     CHECK(emotes_badge_url("vip", "1", url, sizeof url) && !strcmp(url, "g2"));
     LONG per_enter = fetches - f0;
     CHECK(per_enter >= 4);                          /* history + 3 channel providers (+ failed globals) */
-    /* the same channel again: nothing happens */
+    /* the same channel again (opened once more, another text size): only the history is loaded, the lists stay */
     f0 = fetches;
+    hist_n = 0;
     emotes_enter("1001", "Some_Chan", 1);
+    CHECK(emote_find("ChanB", &f) && emote_find("Chan7", &f));
+    wait_for(&hist_n, 1);
     Sleep(100);
-    CHECK(fetches == f0);
+    CHECK(fetches == f0 + 1 && hist_n == 1 && !strcmp(hist_login, "some_chan"));
+    emotes_enter("1001", "Some_Chan", 0);           /* a recording of the channel: no history */
+    Sleep(100);
+    CHECK(fetches == f0 + 1);
     /* another channel, then back within 10 minutes: the providers come from the cache, the history is loaded again */
     emotes_enter("1002", "other", 0);
     Sleep(300);

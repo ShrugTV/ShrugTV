@@ -33,14 +33,17 @@ int  pl_resolve(const char *base, const char *ref, char *out, size_t n);
  * muted, every segment and EXT-X-MAP URI absolute against base. Returns a malloc'd text (caller frees), NULL on OOM. */
 char *pl_vod_serveable(const char *playlist, const char *base);
 /* One segment of a recording for the bridge's remuxing VOD mode: absolute URL (unmuted ->
- * muted), start and length in s. */
-typedef struct { char *url; double start, dur; } PlSeg;
+ * muted), start and length in s; muted: Twitch took its sound out ("-unmuted" or "-muted" in its name). */
+typedef struct { char *url; double start, dur; int muted; } PlSeg;
 /* The segments of a media playlist in order. Returns their number (0 when there is none) and a malloc'd array in
  * *out (free with pl_segs_free); -1 on OOM. */
 int  pl_vod_segments(const char *playlist, const char *base, PlSeg **out);
 void pl_segs_free(PlSeg *segs, int n);
 /* The segment that holds t (s): clamped to the first and last; *skip = t - its start (0..its length). -1 when n = 0. */
 int  pl_seg_at(const PlSeg *segs, int n, double t, double *skip);
+/* The muted parts: neighbouring muted segments as one range, in ms. Returns how many (<= max). */
+typedef struct { long from_ms, to_ms; } PlRange;
+int  pl_muted_ranges(const PlSeg *segs, int n, PlRange *out, int max);
 
 /* ---- bridge internals (hlsbridge.c on the TV; not in the PC build, where hlsbridge_stub.c stands in) ---- */
 /* The slot whose local URL url is ("http://127.0.0.1:<port>/..."), -1 when url is no bridge URL. */
@@ -72,5 +75,8 @@ double bridge__vod_direct_total(const char *url);
  * playlist at its live end. */
 int    bridge__vod_direct_growing(const char *url);
 int    bridge__vod_reseek(int slot, long ms, char *out, int n);
+/* 1 = url is a TS stream the TV gets unpacked, because no FFmpeg was found, neither the app's nor its own
+ * */
+int    bridge__no_lib(const char *url);
 
 #endif

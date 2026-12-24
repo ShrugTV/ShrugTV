@@ -17,21 +17,19 @@
     <string name="pref_filter_words_summary">按关键词隐藏消息</string>
     <string name="pref_notification_font_size">字号</string>
     <string name="pref_notification_type_title">类型</string>
-    <string name="pref_summary_Notification">\"你可以在应用内将频道设为“收藏”。收藏的频道会显示在“已关注频道”之前,也可以只对这些收藏的频道发送通知。\"</string>
-    <string name="pref_summary_autorefresh">\"在直播、录像、分类或频道中停留达到设定的“X”分钟后,关闭时会刷新上一级页面(主页或分类页)。\"</string>
-    <string name="pref_summary_clear_vod_history">\"清除录像历史中的全部内容。不会影响各录像的续播位置。\"</string>
+    <string name="pref_summary_Notification">你可以在应用内将频道设为“收藏”。收藏的频道会显示在“已关注频道”之前,也可以只对这些收藏的频道发送通知。</string>
+    <string name="pref_summary_autorefresh">在直播、录像或频道中停留这么久后，返回时会重新加载下面的分类。主页则每次都会重新加载。</string>
+    <string name="pref_summary_clear_vod_history">清除录像历史中的全部内容。不会影响各录像的续播位置。</string>
     <string name="pref_summary_double_tap_back">防止误关</string>
-    <string name="pref_summary_filter_tip">\"“过滤分类”也会过滤掉该分类下的单个直播\"</string>
-    <string name="pref_summary_filtering_exclude">\"这些项目会被过滤,不会出现在任何列表中\"</string>
-    <string name="pref_summary_live_notification">ShrugTV 打开时,已关注的主播开播会通知你。</string>
-    <string name="pref_summary_live_notification3">\"如果“测试通知”没有任何显示(本应显示),请检查此应用的通知是否已开启。Android 设置 -> 应用 -> 已下载的应用 -> ShrugTV,通知应设为开启。\"</string>
+    <string name="pref_summary_filter_tip">“过滤分类”也会过滤掉该分类下的单个直播</string>
+    <string name="pref_summary_filtering_exclude">这些项目会被过滤,不会出现在任何列表中</string>
+    <string name="pref_summary_live_notification">ShrugTV 打开时,已关注的频道开播会显示简短通知。上方的卡片关闭时,观看中也会显示。</string>
     <string name="pref_tip">提示:</string>
     <string name="settings_guide">指南</string>
     <string name="settings_guide_show">显示指南</string>
     <string name="pref_title_Live_Notification">通知</string>
     <string name="pref_title_Notification">通知</string>
     <string name="pref_title_accent_color">强调色</string>
-    <string name="pref_title_auto_refresh">自动刷新</string>
     <string name="pref_title_chatsettings">聊天</string>
     <string name="pref_title_clear_vod_history">清除录像历史</string>
     <string name="pref_title_default_VOD_video_quality">录像默认画质</string>
@@ -41,7 +39,6 @@
     <string name="pref_title_filter_categories">过滤分类</string>
     <string name="pref_title_filter_channels">过滤频道</string>
     <string name="pref_title_filter_reruns">过滤重播</string>
-    <string name="pref_title_filtering">在主页隐藏</string>
     <string name="pref_title_filtering_exclude">排除</string>
     <string name="pref_title_appearance">外观</string>
     <string name="pref_title_languagestream">直播语言</string>
@@ -53,12 +50,11 @@
     <string name="pref_title_show_incoming_raid_notification">显示收到的突袭通知</string>
     <string name="pref_title_stream_preview_quality">预览画质</string>
     <string name="pref_title_use_filtering">使用过滤</string>
-    <string name="pref_title_vod_history">录像历史</string>
     <string name="settings_notification_type_detailed">详细</string>
     <string name="settings_notification_type_minimal">简洁</string>
     <string name="settings_summaryOFF_chat_show_subscriptions">订阅消息已隐藏</string>
     <string name="settings_summaryON_chat_show_subscriptions">订阅消息会显示在聊天中</string>
-    <string name="settings_summary_chat_recent_messages">\"通过第三方服务“https://recent-messages.robotty.de”加载你加入的各频道的历史消息。开启即表示你接受并选择启用此功能。\"</string>
+    <string name="settings_summary_chat_recent_messages">从第三方服务 https://recent-messages.robotty.de 加载频道的最近消息,该服务会得知频道名称。默认开启。</string>
     <string name="settings_summary_chat_show_timestamp">直播聊天显示时间（24 小时制），录像显示播放位置</string>
     <string name="settings_title_chat_background_opacity">聊天背景不透明度</string>
     <string name="settings_title_chat_default_position">聊天默认位置</string>
@@ -73,7 +69,7 @@
     <string name="settings_title_chat_font_size">字号</string>
     <string name="settings_title_chat_deleted_style">已删除的消息</string>
     <string name="settings_title_chat_join_chat">聊天（总开关）</string>
-    <string name="settings_title_chat_recent_messages">\"显示“最近消息”\"</string>
+    <string name="settings_title_chat_recent_messages">显示“最近消息”</string>
     <string name="settings_title_chat_show_chat_on_playback">开始播放时显示聊天</string>
     <string name="settings_title_chat_show_gif">显示动态 GIF</string>
     <string name="settings_title_chat_show_gifted_subs">在聊天中显示礼物订阅</string>
@@ -89,8 +85,8 @@
     <string name="settings_title_chat_show_prime">显示 Prime 订阅图标</string>
     <string name="settings_title_chat_show_subscriptions">在聊天中显示订阅消息</string>
     <string name="settings_title_chat_show_timestamp">显示时间戳</string>
-    <string name="summary_request_draw_over_permission">\"“时长”和“动画样式”需要额外权限才能使用\"</string>
-    <string name="summary_rowvisibilty_past_broadcast">\"仅显示“收藏 ⭐”频道的视频\"</string>
+    <string name="summary_request_draw_over_permission">“时长”和“动画样式”需要额外权限才能使用</string>
+    <string name="summary_rowvisibilty_past_broadcast">仅显示“收藏 ⭐”频道的视频</string>
     <string name="test_detailed_title">这是一条详细通知：这里显示直播标题，较长的标题会换到第二行。</string>
     <string name="title_request_draw_over_permission">申请悬浮窗权限</string>
     <string name="settings_player_keys_tip">确定键打开控制栏 · ≡(菜单)打开“更多” · ◀ ▶ 切换频道(直播)或跳转 10 秒(录像) · ▲ 频道切换器(再按 ▲ ▼ 切换列表) · 频道 ± 和 ⏮ ⏭ 同样可切换 · Info 键显示统计 · Captions 键开关聊天 · ⏩ 跳回直播 · 长按确定键不会重复操作。</string>
@@ -102,7 +98,7 @@
     <string name="settings_player_info_corner">左上角频道信息</string>
     <string name="settings_player_info_corner_summary">控制栏打开时显示头像、观众数、直播时长、分类和标题</string>
     <string name="settings_player_bar_labels">控制栏中的名称</string>
-    <string name="settings_player_bar_labels_highlighted">仅显示在选中按钮下方(可容纳更多按钮)</string>
+    <string name="settings_player_bar_labels_highlighted">仅选中的按钮(可容纳更多按钮)</string>
     <string name="settings_player_bar_labels_all">显示在每个按钮下方</string>
     <string name="settings_switcher_screen">频道切换器</string>
     <string name="settings_switcher_screen_summary">上/下键依次切换哪些列表</string>
@@ -130,7 +126,7 @@
     <string name="settings_player_end_suggest">仅推荐下一个频道(按确定键切换)</string>
     <string name="settings_player_end_off">不做任何事</string>
     <string name="settings_player_raid_summary">当频道突袭其他频道时,会弹出卡片提示是否跟随:确定键加入,返回键留下</string>
-    <string name="settings_chat_layout_tip">在 聊天 → 布局 → “聊天布局” 中选择聊天的位置:视频旁边(不遮挡画面)、覆盖在视频上或透明。在播放器中,控制栏的“聊天布局”按钮一键在视频旁边与覆盖视频之间切换;“更多” → “调整聊天”可用 ◀ ▶ 实时更改布局、宽度和侧边。</string>
+    <string name="settings_chat_layout_tip">聊天的位置:视频旁边(不遮挡画面)、覆盖在视频上或透明。在播放器中,控制栏的“聊天布局”按钮一键在视频旁边与覆盖视频之间切换;“更多” → “调整聊天”可用 ◀ ▶ 实时更改布局、宽度和侧边。</string>
     <string name="settings_chat_highlight_tip">关键词或用户名用逗号分隔,不区分大小写。关键词会加背景色;这些用户(以及开启后的主播、管理员或 VIP)的消息会有左侧竖条和浅色背景,均使用高亮色。提到你自己名字的消息始终会被标出。</string>
     <string name="settings_mqtt_category">Home Assistant (MQTT)</string>
     <string name="settings_mqtt_connection_category">连接</string>
@@ -162,7 +158,7 @@
     <string name="settings_mqtt_entities_category">Home Assistant 中的实体</string>
     <string name="settings_mqtt_entities_tip">选择 Home Assistant 获得哪些实体。关闭一组会将其实体从 Home Assistant 中干净移除,开启则恢复。在浏览器设置中,每组会显示它有多少个实体。</string>
     <string name="settings_mqtt_entities_info">正在播放的内容</string>
-    <string name="settings_mqtt_entities_info_summary">状态、频道、标题、分类、观众数、直播时长</string>
+    <string name="settings_mqtt_entities_info_summary">状态、频道、标题、分类、观众数、直播时长、无需屏幕</string>
     <string name="settings_mqtt_entities_avatar">频道头像</string>
     <string name="settings_mqtt_entities_avatar_summary">正在播放的频道的头像</string>
     <string name="settings_mqtt_entities_preview">直播预览</string>
@@ -170,14 +166,14 @@
     <string name="settings_mqtt_entities_followed">已关注的频道</string>
     <string name="settings_mqtt_entities_followed_summary">两个传感器，以属性形式提供您关注的频道以及谁正在直播（标题、游戏、观众数），用于动态仪表板；应用打开期间，主题每分钟更新一次</string>
     <string name="settings_mqtt_entities_events">事件</string>
-    <string name="settings_mqtt_entities_events_summary">突袭、直播结束、已关注频道开播 – 用于自动化</string>
+    <string name="settings_mqtt_entities_events_summary">突袭、直播结束、已关注频道开播、更换分类 – 用于自动化</string>
     <string name="settings_companion_category">手机和浏览器</string>
     <string name="settings_companion_tip">无需应用，把手机当遥控器和键盘：打开它，选择“连接手机”，在同一 Wi-Fi 下扫描二维码。手机可查看正在播放的内容、控制电视、在聊天中输入并发送频道。在电脑浏览器中（地址和 PIN 在二维码旁）可修改所有设置并查看实时日志。已配对设备会自动重连。</string>
-    <string name="settings_companion_enabled">手机连接</string>
+    <string name="settings_companion_enabled">手机和浏览器</string>
     <string name="settings_companion_pair">连接手机</string>
     <string name="settings_companion_pair_summary">显示供手机使用的二维码和 PIN</string>
     <string name="settings_companion_chat">允许用手机聊天</string>
-    <string name="settings_companion_chat_summary">消息通过这台电视的 Twitch 账号发送</string>
+    <string name="settings_companion_chat_summary">已配对的手机用这台电视的 Twitch 账号发言</string>
     <string name="settings_companion_settings">允许从浏览器更改设置</string>
     <string name="settings_companion_settings_summary">已连接的手机和电脑可以更改本应用的所有设置</string>
     <string name="settings_companion_skin">手机页面使用电视皮肤</string>
@@ -187,7 +183,7 @@
     <string name="settings_companion_disconnect">忘记所有设备</string>
     <string name="settings_companion_disconnect_summary">每部手机和电脑都需要重新扫描二维码或输入 PIN</string>
     <string name="settings_companion_require_pin">要求输入 PIN</string>
-    <string name="settings_companion_require_pin_summary">开启:手机或电脑必须先用二维码或 PIN 配对一次。关闭(默认):家庭网络中的每台设备直接打开该地址即可使用遥控器、使用这台电视的 Twitch 账号聊天,以及(若在下方允许)更改所有设置。绝不会从外网访问。</string>
+    <string name="settings_companion_require_pin_summary">开启:手机或电脑必须先用二维码或 PIN 配对一次。关闭(默认):家庭网络中的每台设备直接打开该地址即可使用遥控器、查看聊天,以及(若在下方允许)更改所有设置;只有已配对的设备才能在聊天中发言。绝不会从外网访问。</string>
     <string name="settings_companion_remember">记住已连接的设备</string>
     <string name="settings_companion_remember_summary">配对过一次的手机和电脑会自动重新连接,重启后也无需新验证码</string>
     <string name="settings_companion_devices_summary">已记住的手机和电脑及其上次使用时间;可移除单个设备</string>
@@ -199,9 +195,8 @@
     <string name="companion_devices_paired">配对于 %1$s</string>
     <string name="companion_devices_just_now">刚刚</string>
     <string name="companion_devices_confirm">再按一次确定键以移除此设备</string>
-    <string name="settings_chat_look_category">外观</string>
     <string name="settings_chat_look_tip">让聊天在沙发上也更易阅读(类似 7TV 浏览器扩展):名称颜色(按用户所选、优化为易读,或全部使用强调色)、交替的行背景、消息之间的细线、让屏幕显示更多消息的紧凑间距,以及徽章的开关。更改在下次打开的频道生效。</string>
-    <string name="settings_clock_summary">播放器控制栏打开时,在右上角显示时间。格式和日期见下方;世界时钟暂时无效。</string>
+    <string name="settings_clock_summary">播放器控制栏打开时显示在右上角。自动:24 小时制,英语为 12 小时制。</string>
     <string name="settings_vod_chapters">录像分类</string>
     <string name="settings_vod_chapters_summary">在时间轴上标出录像的分类(游戏),并增加按钮和按键(频道上/下、下一个/上一个)以跳到下一个或上一个分类。连续按左/右键时,跳转步长会逐渐增大。</string>
     <string name="settings_chat_vod_chat">录像聊天</string>
@@ -244,8 +239,6 @@
     <string name="settings_chat_highlight_vips_summary">VIP 的消息带竖条和背景</string>
     <string name="settings_chat_highlight_color">高亮颜色</string>
     <string name="settings_chat_highlight_color_summary">用于高亮的关键词、用户和角色</string>
-    <string name="settings_chat_history_category">聊天历史</string>
-    <string name="settings_chat_history_tip">显示你打开频道之前的最近消息,让聊天一开始不是空的。消息来自第三方服务 recent-messages.robotty.de,它保存公开 Twitch 频道的近期消息;开启期间会把频道名称发送到那里。默认开启。</string>
     <string name="clips_empty">没有找到剪辑。试试更长的时间范围或更多频道。</string>
     <string name="clips_empty_favorites">收藏的频道没有剪辑。请收藏频道,或切换为全部已关注频道。</string>
     <string name="clips_source_followed">全部已关注</string>
@@ -335,13 +328,13 @@
     <string name="info_privacy_intro">ShrugTV 没有自己的服务器,也不为自己收集数据。本页列出了保存在此设备上的内容,以及应用直接联系的服务。它们每一个都会收到你的 IP 地址和请求的技术细节。</string>
     <string name="info_privacy_h_controller">责任方</string>
     <string name="info_privacy_h_device">保存在此设备上的内容</string>
-    <string name="info_privacy_device">你的 Twitch 登录信息(访问令牌)、设置、收藏、视频观看进度、观看统计(你看了哪些频道、何时看、看了多久;保留 25 个月,存放在不属于备份的数据库中,可在统计页面删除)以及本地错误日志。这些内容都不会离开设备。退出登录会移除登录信息;在系统设置中清除应用数据会移除全部内容。</string>
+    <string name="info_privacy_device">你的 Twitch 登录信息(访问令牌)、设置、收藏、视频观看进度、观看统计(你看了哪些频道、何时看、看了多久;保留 25 个月,可在统计页面删除)以及本地错误日志。这些内容都不会离开设备。退出登录会移除登录信息;在系统设置中清除应用数据会移除全部内容。</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">直播、视频、聊天、频道数据、登录和实时事件直接来自 Twitch Interactive, Inc.(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net;录像及其拖动预览来自 Twitch 指定的 cloudfront.net 上的视频服务器)。Twitch 按其自身的隐私政策(twitch.tv/p/legal/privacy-notice)处理这些数据。法律依据:GDPR 第 6 条第 1 款 (b) 项,即你所请求的 Twitch 使用。</string>
+    <string name="info_privacy_twitch">直播、视频、剪辑、聊天、频道数据和登录直接来自 Twitch Interactive, Inc.(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc.chat.twitch.tv;图片来自 static-cdn.jtvnw.net 和 clips-media-assets2.twitch.tv;直播画面来自 Twitch 指定的 ttvnw.net 上的视频服务器;录像、拖动预览和剪辑来自 cloudfront.net 上的视频服务器)。应用读取聊天时不使用你的登录信息,并通过加密连接;只有在网络不允许加密连接时才不加密。Twitch 按其自身的隐私政策(twitch.tv/p/legal/privacy-notice)处理这些数据。法律依据:GDPR 第 6 条第 1 款 (b) 项,即你所请求的 Twitch 使用。</string>
     <string name="info_privacy_h_emotes">表情服务</string>
-    <string name="info_privacy_emotes">为了在聊天中显示第三方表情,应用会从 BetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)和 7TV(7tv.io、cdn.7tv.app、events.7tv.io)加载表情列表和图片。它们会得知你正在观看哪个频道。法律依据:GDPR 第 6 条第 1 款 (f) 项,即像在 Twitch 上一样显示聊天。</string>
+    <string name="info_privacy_emotes">为了在聊天中显示第三方表情,应用会从 BetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)和 7TV(7tv.io、cdn.7tv.app、events.7tv.io)加载表情列表和图片。它们会得知你正在观看哪个频道。聊天中发送的 GIF 来自 Giphy(giphy.com 及其子域名),Giphy 会因此看到你的 IP 地址;可在表情设置的“显示 GIF”中关闭。法律依据:GDPR 第 6 条第 1 款 (f) 项,即像在 Twitch 上一样显示聊天。</string>
     <string name="info_privacy_h_optional">其他服务</string>
-    <string name="info_privacy_optional">聊天历史:打开聊天时,recent-messages.robotty.de 提供该频道最近的消息,因此会知道是哪个频道。默认开启,可在聊天设置中关闭。检查更新(公开版):应用每天一次从 github.com 加载最新版本的列表,GitHub 会看到你的 IP 地址。默认开启,设置 → 应用 → 检查更新 可将其关闭。Home Assistant:应用连接到你输入的 MQTT 代理。手机页面:应用在你的家庭网络中开启一个小型网页。这两项在你于设置中启用之前均为关闭。聊天历史和检查更新的法律依据:GDPR 第 6 条第 1 款 (f) 项,即聊天一开始不为空以及提示新版本。</string>
+    <string name="info_privacy_optional">聊天历史:打开聊天时,recent-messages.robotty.de 提供该频道最近的消息,因此会知道是哪个频道。默认开启,可在聊天设置中关闭。检查更新(公开版):应用每天一次从 github.com 和 release-assets.githubusercontent.com 加载最新版本的列表,只有在你按下“立即安装”时才会加载新版本本身(Windows 和 Android),GitHub 会看到你的 IP 地址。默认开启,设置 → 应用 → 检查更新 可将其关闭。Home Assistant:应用连接到你输入的 MQTT 代理。手机页面:应用在你的家庭网络中开启一个小型网页。这两项在你于设置中启用之前均为关闭。聊天历史和检查更新的法律依据:GDPR 第 6 条第 1 款 (f) 项,即聊天一开始不为空以及提示新版本。</string>
     <string name="info_privacy_h_rights">你的权利</string>
     <string name="info_privacy_rights">你有权访问、更正、删除、限制处理和反对处理(GDPR 第 15 至 21 条),并有权向数据保护监管机构投诉。由于应用只在你的设备上保存数据,大部分权利你可以通过退出登录或清除应用数据自行行使。对于 Twitch 或表情服务所持有的数据,请联系它们。</string>
     <string name="info_licences_intro">ShrugTV 使用以下开源组件构建。感谢它们的作者。</string>
@@ -454,7 +447,7 @@
     <string name="companion_pair_step_3">或在浏览器中打开此地址并输入 PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">2 分钟内有效,仅限一部手机。按返回键关闭。</string>
-    <string name="companion_no_network">无网络:请将电视连接到 Wi-Fi 或以太网,并在设置中开启“手机连接”。</string>
+    <string name="companion_no_network">无网络:请将电视连接到 Wi-Fi 或以太网,并在设置中开启“手机和浏览器”。</string>
     <string name="companion_phone_connected">手机已连接:%1$s</string>
     <string name="player_more_phone">手机</string>
     <string name="player_btn_back10">−10 秒</string>
@@ -517,10 +510,8 @@
     <string name="dialog_menu_history_added">已添加到历史</string>
     <string name="dialog_menu_history_remove">从直播历史中移除</string>
     <string name="dialog_menu_history_removed">已从历史中移除</string>
-    <string name="dialog_menu_use_filters">使用过滤</string>
     <string name="dialog_menu_hide_channel">隐藏频道</string>
     <string name="dialog_menu_hide_category">隐藏分类</string>
-    <string name="dialog_menu_hide_reruns">隐藏重播</string>
     <string name="settings_account">账号</string>
     <string name="settings_signed_in">%1$s · 已登录</string>
     <string name="settings_not_signed_in">未登录</string>
@@ -554,22 +545,20 @@
     <string name="settings_pref_language_row_games">在游戏页使用“直播语言行”</string>
     <string name="settings_pref_language_row_primary">让语言行成为分类页内的第一行</string>
     <string name="settings_pref_select_language">选择语言</string>
-    <string name="settings_pref_live_history">直播历史</string>
     <string name="settings_pref_watch_stats_category">统计</string>
     <string name="settings_pref_watch_stats">记录观看统计</string>
     <string name="settings_pref_watch_stats_card">月初回顾</string>
     <string name="settings_pref_watch_stats_card_summary">每月最初几天,主屏幕会显示一张你最近 30 天的卡片,仅显示一次。</string>
-    <string name="settings_pref_watch_stats_summary">统计你观看了哪些频道以及多长时间,仅保存在此设备上,不含在备份中。主屏幕上的“统计”按钮可查看;删除也在那里进行。一次观看满一分钟才计入。</string>
+    <string name="settings_pref_watch_stats_summary">统计你观看了哪些频道以及多长时间,仅保存在此设备上。主屏幕上的“统计”按钮可查看;删除也在那里进行。一次观看满一分钟才计入。</string>
     <string name="settings_pref_start_last_channel">启动时打开上次的频道</string>
     <string name="settings_pref_start_last_channel_summary">应用启动时,如果你上次观看的直播仍在直播,会直接打开;否则进入主屏幕。从播放器返回会回到主屏幕。只会记住开启此项期间开始的直播,且仅保存在此设备上。</string>
     <string name="settings_pref_use_auto_refresh">使用自动刷新</string>
-    <string name="settings_pref_minutes">分钟</string>
-    <string name="settings_pref_auto_refresh_tip">长按卡片可手动刷新。适用于主页和分类页。唯一例外是“已关注频道”行,长按会将该频道设为收藏。</string>
+    <string name="settings_pref_minutes">刷新间隔（分钟）</string>
     <string name="settings_pref_video_card_size">视频卡片大小</string>
     <string name="settings_pref_stream_preview_category">直播预览</string>
     <string name="settings_pref_show_stream_preview">显示直播预览</string>
     <string name="settings_pref_show_stream_preview_summary">在主页、分类或搜索的卡片上,可以观看所选直播的预览</string>
-    <string name="settings_pref_clear_history">清除历史</string>
+    <string name="settings_pref_clear_history">清除直播历史</string>
     <string name="settings_pref_favorites_first">收藏频道排在已关注直播之前</string>
     <string name="settings_pref_favorites_first_summary">你“收藏”(⭐)的频道会排在已关注直播区域之前</string>
     <string name="settings_pref_filter_users">过滤用户</string>
@@ -577,15 +566,12 @@
     <string name="settings_pref_filter_words">过滤关键词</string>
     <string name="settings_pref_filter_words_dialog">不区分大小写,关键词之间用逗号分隔</string>
     <string name="settings_pref_filter_bots">隐藏机器人</string>
-    <string name="settings_pref_clock">时钟设置</string>
-    <string name="settings_pref_show_clock">显示时钟</string>
-    <string name="settings_pref_time_format">时钟格式</string>
+    <string name="settings_pref_clock">时钟</string>
+    <string name="settings_pref_time_format">时间</string>
     <string name="settings_pref_date_format">日期格式</string>
-    <string name="settings_pref_local_clock">本地时钟</string>
-    <string name="settings_pref_show_local_time">显示本地时间</string>
-    <string name="settings_pref_show_local_date">显示本地日期</string>
-    <string name="settings_pref_use_live_notification">使用开播通知</string>
-    <string name="settings_pref_live_card">播放器内的开播提示</string>
+    <string name="settings_pref_show_local_date">显示日期</string>
+    <string name="settings_pref_use_live_notification">其他页面:通知</string>
+    <string name="settings_pref_live_card">观看时:播放器内的卡片</string>
     <string name="settings_summary_live_card">观看时,已关注的频道开播会弹出卡片(最多每 2 分钟一次,持续 10 秒)。确定键切换,返回键留下。</string>
     <string name="settings_pref_favorites_only">仅显示我收藏的频道</string>
     <string name="settings_pref_tip_favorites">提示:收藏频道</string>
@@ -619,25 +605,18 @@
     <string name="preview_msg_4">此消息已被移除</string>
     <string name="preview_msg_5">第一次来,喜欢这个配置</string>
     <string name="preview_msg_6">谢谢大家的到来</string>
-    <string name="pref_title_home">主页</string>
-    <string name="pref_title_player">播放器</string>
-    <string name="pref_title_connections">连接</string>
     <string name="pref_title_advanced">高级</string>
     <string name="pref_title_about">应用</string>
     <string name="cat_home_start">启动</string>
     <string name="cat_home_content">主屏幕</string>
-    <string name="cat_language">语言</string>
-    <string name="cat_quality">画质与视频</string>
-    <string name="cat_controls">控制</string>
     <string name="cat_live">直播行为</string>
     <string name="cat_protection">屏幕保护</string>
     <string name="cat_layout">布局</string>
-    <string name="cat_events">事件与消息</string>
     <string name="settings_show_advanced">显示高级设置</string>
-    <string name="settings_show_advanced_summary">显示很少用到的设置(时间参数、7TV 细节、MQTT 主题、通知外观)以及“高级”页面。隐藏不会关闭任何功能。</string>
+    <string name="settings_show_advanced_summary">显示很少用到的设置：单个颜色、统计图表、时间参数、7TV 细节、MQTT 主题。隐藏不会关闭任何功能。</string>
     <string name="settings_verbose_log">详细日志</string>
     <string name="settings_verbose_log_summary">为排查问题，把页面、按键、播放器切换以及窗口和网络事件写入日志。绝不记录令牌、密码或你输入的内容。开启期间日志增长更快。</string>
-    <string name="settings_home_tip" formatted="false">主页包含你最先看到的内容：启动、各行、要隐藏的内容、刷新和卡片大小；右侧预览显示卡片和启动画面。看到 90 % 的录像会变暗或隐藏。菜单键（≡）打开卡片、频道或剪辑的菜单，与长按 OK 相同；其他地方则切换页面视图或在播放器中打开“更多”。</string>
+    <string name="settings_home_tip" formatted="false">主页显示什么、显示多大。菜单键（≡）打开卡片、频道或剪辑的菜单，与长按 OK 相同；其他地方则切换页面视图或在播放器中打开“更多”。</string>
     <string name="settings_quality_tip">直播和录像(VOD)的默认画质、低延迟和帧率匹配。在播放器中,画质按钮可更改当前观看的直播的画质。</string>
     <string name="settings_live_tip">播放器如何处理直播:“回到直播”按钮、直播回退、自动重启卡住的直播、重播按钮,以及直播结束或突袭开始时的行为。</string>
     <string name="pref_title_row_order">行顺序</string>
@@ -654,7 +633,7 @@
     <string name="settings_quiet_from">从</string>
     <string name="settings_quiet_to">到</string>
     <string name="settings_update_check">检查更新</string>
-    <string name="settings_update_check_summary">应用每天一次向 GitHub 上的 ShrugTV 发布页面询问是否有新版本并通知你。它不会下载或安装任何内容;GitHub 会看到你的 IP 地址。默认开启。</string>
+    <string name="settings_update_check_summary">应用每天一次向 GitHub 上的 ShrugTV 发布页面询问是否有新版本并通知你。它不会自行下载或安装任何内容;GitHub 会看到你的 IP 地址。默认开启。</string>
     <string name="settings_update_check_now">立即检查</string>
     <string name="settings_update_check_now_summary">立即询问,不受每日限制</string>
     <string name="update_available">版本 %1$s 可用:%2$s</string>
@@ -667,12 +646,12 @@
     <string name="update_install">立即安装</string>
     <string name="update_downloading">正在下载 … %1$d %%</string>
     <string name="update_verifying">正在校验下载 …</string>
-    <string name="update_need_permission">请在下一个画面允许 ShrugTV 安装应用,然后返回重试</string>
-    <string name="update_permission_unavailable">此电视没有该权限的设置界面。请在系统设置中为 ShrugTV 开启“安装未知应用”,或使用 Downloader 代码</string>
-    <string name="update_no_file">此版本没有应用的校验和或文件。请使用二维码或 Downloader 代码</string>
-    <string name="update_bad_checksum">下载内容与校验和不符,已删除</string>
+    <string name="update_need_permission">请在下一个画面允许 ShrugTV 安装应用,然后返回重试。</string>
+    <string name="update_permission_unavailable">此电视没有该权限的设置界面。请在系统设置中为 ShrugTV 开启“安装未知应用”,或使用 Downloader 代码。</string>
+    <string name="update_no_file">此版本没有应用的校验和或文件。请使用二维码或 Downloader 代码。</string>
+    <string name="update_bad_checksum">下载内容与校验和不符,已删除。</string>
     <string name="update_install_failed">安装失败:%1$s</string>
-    <string name="update_download_failed">下载失败,请稍后再试</string>
+    <string name="update_download_failed">下载失败,请稍后再试。</string>
     <string name="update_up_to_date">ShrugTV 已是最新版本</string>
     <string name="update_failed">无法检查更新,请稍后再试</string>
     <string name="settings_clear_caches">清除缓存</string>
@@ -686,7 +665,7 @@
     <string name="theme_preview">预览</string>
     <string name="theme_preview_line">你的设计,实时预览:每次更改都会立即显示在这里和整个应用中。</string>
     <string name="theme_skin">主题</string>
-    <string name="theme_skin_summary">主题会一次性设定所有颜色、圆角、焦点和字体。选择主题会清除下方你自己的更改;之后可以随意调整单个值。自定义主题、导出和导入:在手机浏览器中(设置 → 连接 → 手机和浏览器)。</string>
+    <string name="theme_skin_summary">主题会一次性设定所有颜色、圆角、焦点和字体。选择主题会清除下方你自己的更改;之后可以随意调整单个值。自定义主题、导出和导入:在手机浏览器中(设置 → 手机与 Home Assistant → 手机和浏览器)。</string>
     <string name="theme_group_colors">颜色</string>
     <string name="theme_group_shapes">圆角与焦点</string>
     <string name="theme_group_surfaces">表面</string>
@@ -719,11 +698,11 @@
     <string name="theme_background_style">页面背景</string>
     <string name="theme_background_style_summary">纯色、柔和渐变,或带一点强调色。</string>
     <string name="theme_font">字体</string>
-    <string name="theme_font_summary">Inter 随应用提供;其他字体来自设备。</string>
+    <string name="theme_font_summary">所有字体均随应用提供。</string>
     <string name="theme_text_scale">文字大小</string>
-    <string name="theme_text_scale_summary">应用中的所有文字,在设备所设大小的基础上调整。</string>
+    <string name="theme_text_scale_summary">应用文字的大小;聊天文字有单独的大小设置。</string>
     <string name="theme_animations">动画</string>
-    <string name="theme_animations_summary">关闭:图片、页面和启动画面不再淡入淡出。</string>
+    <string name="theme_animations_summary">减少：图片、页面和启动画面不再淡入淡出。关：一切静止，焦点和列表直接跳转，聊天表情也不再动。</string>
     <string name="theme_reset">全部恢复为主题设置</string>
     <string name="theme_reset_none">没有更改,一切均来自主题</string>
     <string name="theme_from_skin">来自主题</string>
@@ -752,15 +731,14 @@
     <string name="status_retry">重试</string>
     <string name="settings_vods_seen">我看过的录像</string>
     <string name="settings_vods_seen_summary">已看到 90 % 或以上;适用于频道页面和主页的各行</string>
-    <string name="settings_rows_tip">主页的每一行对应一个分组，顺序与主页相同。“在主屏幕显示”打开或关闭某一行；“上移”把它上移一位，第一行会移到末尾。“恢复内置顺序”撤销所有移动。剪辑行显示什么在 主页 → 剪辑 中设置。</string>
+    <string name="settings_rows_tip">OK 打开或关闭一行，◀ ▶ 移动它；在手机上用“上移”。“恢复内置顺序”撤销所有移动。剪辑行显示什么在“剪辑与统计”中设置。</string>
     <string name="settings_row_move_up">上移</string>
     <string name="settings_languages_tip">整个应用使用一种直播语言，在“选择语言”中设定。打开分类开关后，每个分类都会有一个只含该语言直播的标签页，下面的开关会直接在该标签页打开分类。设为“仅我的直播语言”的剪辑也使用它。</string>
-    <string name="settings_appearance_tip">主题决定整体外观；下面的颜色、形状、表面和文字修改其中的部分，“来自主题”重新跟随主题。预览会立即显示每项更改。“全部恢复为主题设置”会删除你的更改。更换应用语言会重启设置，让每个界面都切换。</string>
-    <string name="settings_clock_tip">播放器控制栏打开时右上角显示的时钟。“时钟格式”（24 或 12 小时）也用于休息屏，日期格式用于日期行。在“本地时钟”中开关时间和日期。</string>
+    <string name="settings_appearance_tip">主题决定整体外观；下面的颜色、形状、表面和文字修改其中的部分，“来自主题”重新跟随主题。预览会立即显示每项更改。“全部恢复为主题设置”会删除你的更改。</string>
     <string name="settings_chat_filter_tip">在聊天消息出现前将其隐藏：来自两个列表中的用户和词语、机器人或命令。“隐藏机器人”会拦截 Nightbot 等已知机器人、名字以“bot”结尾的版主以及所有命令；“隐藏聊天命令”只隐藏以“!”开头的消息。</string>
     <string name="settings_pref_filter_bots_summary">已知机器人（如 Nightbot）、名字以“bot”结尾的版主以及所有聊天命令（!…）</string>
     <string name="settings_developer_tip">仅用于排查问题。构建类型、构建变体和用户 ID（你账号的短哈希）有助于错误报告。在“构建类型”上按六次 OK 退出开发者模式，在“构建变体”上按三次打开调试页面。</string>
-    <string name="settings_about_tip">版本与维护：“显示高级设置”显示很少用到的设置和“高级”分组，“清除缓存”释放图片和保存的主页。如果此版本会检查更新，相关开关也在这里。在版本号上按六次 OK 打开开发者模式。</string>
+    <string name="settings_about_tip">很少用到的设置和排查故障的帮助。在版本号上按六次 OK 打开开发者模式。</string>
     <string name="settings_join_chat_summary">关闭：ShrugTV 不加入任何聊天，直播和录像都不加入，下面的聊天设置也不起作用</string>
     <string name="settings_show_chat_summary">关闭：聊天在后台运行，可在播放器中打开</string>
     <string name="stats_total_label">观看时长</string>
@@ -780,14 +758,10 @@
     <string name="stats_live_title">直播和录像</string>
     <string name="stats_legend_live">直播</string>
     <string name="stats_legend_recordings">录像</string>
-    <string name="settings_stats_screen">统计页面</string>
-    <string name="settings_stats_screen_summary">卡片、图表、时间格式和排行榜</string>
     <string name="settings_stats_tip">设置统计页面（主页上的按钮）：起始时段、显示哪些卡片、排行长度、图表和时长格式。“视图”从五种外观中选一种；在页面上用“视图”按钮或菜单键（≡）切换。“数据保留时间”会在下次启动时删除较旧的会话。</string>
-    <string name="settings_stats_cat_page">页面</string>
     <string name="settings_stats_cat_cards">卡片</string>
     <string name="settings_stats_cat_lists">排行榜</string>
     <string name="settings_stats_cat_charts">图表</string>
-    <string name="settings_stats_cat_data">数据</string>
     <string name="settings_stats_period">打开时显示</string>
     <string name="settings_stats_time_format">时长格式</string>
     <string name="settings_stats_compare">与上一时间段比较</string>
@@ -821,13 +795,13 @@
     <string name="stats_tab_30_days">最近 30 天</string>
     <string name="stats_tab_year">最近一年</string>
     <string name="stats_tab_month">月份</string>
-    <string name="stats_empty">此时间段尚无记录。记录自 1.21 版起开始;页面会随着你的观看逐渐充实(一次观看满一分钟才计入)。</string>
+    <string name="stats_empty">此时间段尚无记录。页面会随着你的观看逐渐充实(一次观看满一分钟才计入)。</string>
     <string name="stats_vs_before">与上一时间段相比 %1$s</string>
     <string name="stats_top_channels">观看最多的频道</string>
     <string name="stats_top_categories">观看最多的分类</string>
     <string name="stats_delete">删除统计</string>
     <string name="stats_delete_confirm">确定删除?再按一次确定键</string>
-    <string name="stats_hint">仅保存在此设备上,不含在备份中。可在设置中关闭。</string>
+    <string name="stats_hint">仅保存在此设备上。可在设置中关闭。</string>
     <string name="home_nav_stats">统计</string>
     <string name="home_stats_card_title">你最近 30 天:%1$s</string>
     <string name="home_stats_card_top">观看最多:%1$s</string>
@@ -1016,8 +990,10 @@
         <item>右下</item>
     </string-array>
     <string-array name="display_time_format">
-        <item>12 小时制</item>
+        <item>自动</item>
         <item>24 小时制</item>
+        <item>12 小时制</item>
+        <item>关闭</item>
     </string-array>
     <string-array name="display_video_card_size">
         <item>标准(100%)</item>
@@ -1122,6 +1098,7 @@
     <string-array name="display_theme_animations">
         <item>来自主题</item>
         <item>开</item>
+        <item>减少</item>
         <item>关</item>
     </string-array>
     <string-array name="display_player_replay_seconds">
@@ -1210,9 +1187,9 @@
         <item>月</item>
     </string-array>
     <string-array name="display_stats_time_format">
-        <item>1 h 35 min</item>
-        <item>1:35 h</item>
-        <item>1.6 h</item>
+        <item>1 小时 35 分钟</item>
+        <item>1:35 小时</item>
+        <item>1.6 小时</item>
     </string-array>
     <string-array name="display_stats_top_count">
         <item>3</item>

@@ -36,7 +36,6 @@ void accent_follow(unsigned owner, const char *login);
 Argb accent_for(const char *login, Argb fallback);
 
 Argb accent_primary(void);         /* the primary button's fill: the stream's colour or T.c.accent */
-Argb accent_on_primary(void);      /* its text colour (on_color of accent_primary) */
 Argb accent_ring(void);            /* the focus frame of buttons while a stream owns the accent, 0 = the theme's */
 /* 1 = c may stand in for the focus frame: built-in skin other than contrast, no own focus colour, >= 3:1 against
  * T.c.background. Cached per (c, theme_gen). */

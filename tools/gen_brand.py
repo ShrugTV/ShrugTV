@@ -12,7 +12,7 @@ r"""Launcher icons and the webOS start image from the Android app's vectors (doc
         the Android start window (res/values/styles_start.xml, res/drawable/splash_logo.xml): #0B0B0E with
         shrugtv_logo at 160 dp = 320 px, centred - the same spot as the in-app splash (theme.md 5.10), so the hand-over
         does not jump. appinfo.json names it as splashBackground (home-40). It sits in assets/ and not in pkg/ because
-        build.py copies only appinfo.json, icon.png and largeIcon.png from pkg/ (docs/arch/cr_P05.md 2).
+        build.py copies only appinfo.json, icon.png and largeIcon.png from pkg/ (docs/arch/archive/cr_P05.md 2).
 Rasterised with tools/gen_icons.py (same parser and anti-aliasing as the in-app icons); stdlib only.
 """
 import argparse

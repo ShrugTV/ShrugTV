@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 lub M: więcej dla zaznaczonej karty: strona kanału, historia, ukrycie</string>
     <string name="webos_tour_key_back_pc">Esc, Backspace lub prawy przycisk myszy w pustym miejscu: krok wstecz</string>
     <string name="webos_tour_key_bar_pc">W dół lub Enter: pasek sterowania</string>
-    <string name="webos_tour_key_chat_pc">F5: czat włącz/wyłącz</string>
     <string name="webos_tour_colours_title_pc">Skróty klawiszowe</string>
     <string name="webos_tour_colours_intro_pc">F2–F5 działają jak kolorowe przyciski pilota telewizora.</string>
-    <string name="webos_tour_key_space_pc">Pauza i wznowienie</string>
     <string name="webos_tour_key_mini_back_pc">Esc w transmisji na żywo pyta, czy oglądać dalej w rogu; Enter to tak</string>
     <string name="webos_tour_key_mini_play_pc">Spacja, F3 lub karta kanału: z powrotem na pełny ekran</string>
     <string name="webos_tour_key_mini_close_pc">F2 lub Esc na stronie głównej: zamknij okno</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">Czerwony lub Wstecz na stronie głównej: zamknij okno</string>
     <string name="webos_tour_phone_title">Telefon jako pilot</string>
     <string name="webos_tour_phone_intro">Bez aplikacji: telefon otwiera stronę, którą telewizor udostępnia w tej samej sieci Wi-Fi.</string>
-    <string name="webos_tour_phone_step1">Ustawienia → Połączenia → %1$s: włącz „%2$s”</string>
+    <string name="webos_tour_phone_step1">Ustawienia → Telefon i Home Assistant → %1$s: włącz „%2$s”</string>
     <string name="webos_tour_phone_step1b">Potem „%1$s”</string>
     <string name="webos_tour_phone_step2">Zeskanuj kod QR aparatem telefonu</string>
     <string name="webos_tour_phone_step3">Teraz telefon pokazuje, co leci, steruje telewizorem i wpisuje wyszukiwane hasła oraz wiadomości na czacie</string>
     <string name="webos_tour_done_title">Wszystko gotowe</string>
     <string name="webos_tour_done_intro">Miłego oglądania.</string>
     <string name="webos_tour_done_sign_in">Jeszcze niezalogowany? „%1$s” u góry strony głównej łączy twoje konto Twitch.</string>
-    <string name="webos_tour_done_again">Ten przewodnik ponownie: Ustawienia → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">Ten przewodnik ponownie: Ustawienia → Aplikacja → %1$s → %2$s</string>
     <string name="webos_tour_again_title">Przewodnik</string>
     <string name="webos_tour_again_text">OK pokazuje ponownie krótki przewodnik: pilot, odtwarzacz, miniodtwarzacz, telefon i, jeśli pilot je ma, kolorowe przyciski.</string>
     <string name="webos_whatsnew_title">Nowości w wersji %1$s</string>

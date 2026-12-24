@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_device">TV에서 이 방송을 재생할 수 없습니다.</string>
+    <string name="webos_last_channel">이전 채널</string>
+    <string name="webos_last_none">아직 이전 채널이 없습니다</string>
+    <string name="webos_tour_key_last">0 또는 위, 이어서 왼쪽: 직전에 보던 채널로 돌아가기</string>
+    <string name="webos_tour_key_last_pad">위, 이어서 왼쪽: 직전에 보던 채널로 돌아가기</string>
+    <string name="webos_tour_key_last_pc">Tab: 직전에 보던 채널로 돌아가기</string>
+</resources>

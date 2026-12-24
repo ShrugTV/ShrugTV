@@ -17,7 +17,7 @@ static void set_theme(FocusStyle st, float scale, float border)
     T.s.focusStyle = st;
     T.s.focusScale = scale;
     T.s.borderWidth = border;
-    T.s.animations = 0;   /* the switch must not stop the focus scale */
+    T.s.animations = 0;   /* "Reduced" must not stop the focus scale */
 }
 
 static float expect(float from, float to, int ms, int dur)
@@ -97,6 +97,21 @@ static void test_curve(void)
     f = focus_fx(id, FX_CARD, 1, 0);
     CHECK(f.scale == 1.0f);
     focus_gc();
+    /* a millisecond before the end of a focus out (1.0000002): what shape.c takes for no scale is none, so the shapes
+     * have the size they rest with */
+    id = fid(NULL, 3, 7);
+    focus_fx(id, FX_BUTTON, 1, 0);
+    focus_gc();
+    fake_now = 4000;
+    focus_fx(id, FX_BUTTON, 1, 0);
+    focus_gc();
+    focus_fx(id, FX_BUTTON, 0, 0);
+    focus_gc();
+    fake_now = 4499;
+    a0 = fake_animating;
+    f = focus_fx(id, FX_BUTTON, 0, 0);
+    CHECK(f.scale == 1.0f && fake_animating > a0);
+    focus_gc();
 }
 
 static void test_kinds(void)
@@ -108,6 +123,12 @@ static void test_kinds(void)
 #define SETTLED(kind, foc) (focus_fx(fid(NULL, kind, 9), kind, foc, 0), focus_gc(), fake_now += 1000, \
                             f = focus_fx(fid(NULL, kind, 9), kind, foc, 0), focus_gc(), f)
     f = SETTLED(FX_CARD, 1);
+    /* over video the frame takes TV's focus colour, its alpha stays */
+    TV.c.focus = 0xFFFFFFFF;
+    FocusLook ov = f;
+    ov.border = argb_fade(ov.border, 0.6f);
+    focus_over_video(&ov);
+    CHECK(ov.border == argb_fade(0xFFFFFFFF, 0.6f) && ov.glow == argb_fade(0xFFFFFFFF, 0.55f) && ov.border_w == f.border_w);
     CHECK(f.scale == 1.08f && f.border_w == 4 && f.border_inset == 0 && f.glow_blur == 0 && f.border == 0xFFABCDEF);
     /* buttons B: 1.10, no frame, a soft shadow instead */
     f = SETTLED(FX_BUTTON, 1);
@@ -179,11 +200,17 @@ static void test_cover(void)
     fake_covered = 1;
     f = focus_fx(page, FX_BUTTON, 1, 0);
     CHECK(f.t == 0 && f.shadow_blur == 0 && !focus_lit(page, 1) && focus_covered());
+    focus_hit_rect(page, rectf(0, 0, 100, 50), 1);
     focus_cover_drawn();
     f = focus_fx(dlg, FX_BUTTON, 1, 0);
     CHECK(f.t == 1 && focus_lit(dlg, 1) && !focus_covered());
+    focus_hit_rect(dlg, rectf(200, 0, 100, 50), 1);
     focus_gc();
     CHECK(focus_covered() && !focus_lit(page, 1));
+    /* the page under it is not clickable: a click there would send arrows into the overlay */
+    FocusId at = 0;
+    CHECK(!focus_hit_at(10, 10, NULL, NULL) && focus_hit_at(210, 10, &at, NULL) && at == dlg);
+    CHECK(focus_hit_focused(&at, NULL) && at == dlg);
     fake_covered = 0;
     focus_gc();
     CHECK(!focus_covered() && focus_lit(page, 1));
@@ -251,6 +278,15 @@ static void test_hits(void)
     CHECK(focus_hit_focused(&id, &r) && id == b && r.x == 120);
     focus_gc();                                 /* a frame without elements */
     CHECK(!focus_hit_at(10, 10, NULL, NULL) && !focus_hit_focused(NULL, NULL));
+    /* id 0 is a panel: it hides what lies beneath it, not what is drawn on it */
+    focus_hit_rect(a, rectf(0, 0, 100, 50), 1);
+    focus_hit_rect(0, rectf(50, 0, 200, 50), 0);
+    focus_hit_rect(b, rectf(120, 10, 20, 20), 0);
+    focus_gc();
+    CHECK(focus_hit_at(10, 10, &id, NULL) && id == a);
+    CHECK(!focus_hit_at(60, 10, NULL, NULL) && !focus_hit_at(200, 10, NULL, NULL));
+    CHECK(focus_hit_at(125, 15, &id, NULL) && id == b);
+    CHECK(focus_hit_focused(&id, NULL) && id == a);
 }
 
 /* desktop mouse mode: the hover gets half the focus scale and a thin frame, the focused element
@@ -288,9 +324,31 @@ static void test_mouse_mode(void)
     focus_gc();
 }
 
+/* "Animations: Off": the scale is there with the first frame and asks for no other */
+static void test_still(void)
+{
+    set_theme(FOCUS_BORDER, 1.08f, 2.0f);
+    T.s.still = 1;
+    FocusId id = fid(&T, 7, 7);
+    int a0 = fake_animating;
+    FocusLook f = focus_fx(id, FX_CARD, 0, 0);
+    CHECK(f.scale == 1.0f);
+    focus_gc();
+    f = focus_fx(id, FX_CARD, 1, 0);
+    CHECK(f.scale == 1.08f && f.border_w == 4.0f);
+    focus_gc();
+    f = focus_fx(id, FX_CARD, 1, 1);
+    CHECK(f.scale == 1.0f);
+    focus_gc();
+    f = focus_fx(id, FX_CARD, 0, 0);
+    CHECK(f.scale == 1.0f && fake_animating == a0);
+    focus_gc();
+}
+
 int main(void)
 {
     test_curve();
+    test_still();
     test_kinds();
     test_cover();
     test_ring_and_order();

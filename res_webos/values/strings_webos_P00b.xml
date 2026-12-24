@@ -8,7 +8,7 @@
     <string name="webos_keyhint_watch">Watch</string>
     <string name="webos_keyhint_open">Open</string>
     <string name="webos_keyhint_hold_menu">hold: Menu</string>
-    <string name="webos_keyhint_favorite">Favourite</string>
+    <string name="webos_keyhint_favorite">Favorite</string>
     <string name="webos_keyhint_search">Search</string>
     <string name="webos_keyhint_settings">Settings</string>
     <!-- key legend on the PC (keyhints.c, keyboard profile): the Enter key cap, the F1 chip's action -->

@@ -10,8 +10,10 @@
  */
 #include "gfx.h"
 #include "app.h"
+#include "text.h"
 #include "theme.h"
 #ifdef SHRUG_DESKTOP
+#include "reg.h"
 #include "testdrive.h"
 #endif
 
@@ -23,7 +25,7 @@
 
 /* ---- internal to src/gfx (gfx.c defines, shape.c and shade.c use); the package owns no private header, so this
  * block is repeated in each of the three files: keep the copies identical ---- */
-enum { GFXK_RRECT = 1, GFXK_RING, GFXK_GLOW, GFXK_POLY, GFXK_SHADE, GFXK_RADIAL };
+enum { GFXK_RRECT = 1, GFXK_RING, GFXK_GLOW, GFXK_POLY, GFXK_SHADE, GFXK_RADIAL, GFXK_ARC };
 typedef struct { SDL_Texture *tex; int w, h; } GfxBaked;
 const GfxBaked *gfxi_cache_get(int kind, const void *key, size_t n);
 const GfxBaked *gfxi_cache_put(int kind, const void *key, size_t n, SDL_Surface *s);   /* frees s */
@@ -35,8 +37,9 @@ void     gfxi_note(const char *kind, Rectf frame_r, Argb c);   /* draw log, fram
 SDL_Rect gfxi_dev(Rectf frame_r);                              /* rounded rect on the current target */
 void     gfxi_fill_dev(const SDL_Rect *d, Argb c);             /* c already faded */
 void     gfxi_copy_dev(SDL_Texture *t, const SDL_Rect *src, const SDL_Rect *dst, Argb c);   /* c already faded */
+void     gfxi_turn_dev(SDL_Texture *t, const SDL_Rect *dst, double deg, Argb c);   /* turned about its middle */
 int      gfxi_geom(SDL_Texture *t, const SDL_Vertex *v, int nv, const int *idx, int ni);   /* 1 = drawn */
-int      gfxi_defer(void);                                     /* 1: do not bake now, the next frame does (gfx_defer_begin) */
+int      gfxi_walking(void);                                   /* a panel is got ready, nothing is drawn (gfx_cached_panel) */
 /* ---- end of the internal block ---- */
 
 #define STACK 32
@@ -69,10 +72,25 @@ static const char *tag;
 static Uint32 frame_no = 1;
 static int depth;                /* open gfx_layer_begin calls, also those beyond LAYER_DEPTH */
 static float px_scale = 1;       /* gfx_px_scale */
+#ifdef SHRUG_WINDOWS
 static float px_x0, px_y0;       /* frame px of the window's top-left pixel (letterbox), for gfx_tex_px */
+#endif
 
 /* group layers: pooled render targets (gfx_layer_begin/end) */
 static struct { SDL_Texture *tex; int w, h; Uint32 used; int busy; } pool[POOL];
+
+/* ---- the budget for new things (gfx.h) ----
+ * Measured on the C3: a text 0.6 ms, a new letter 0.2 ms, a baked shape 0.2 to 5 ms, an icon or an emoji atlas 2 to
+ * 25 ms. With 8 ms a frame, whatever the first new thing costs on top, a page fills up in a few frames, most of them
+ * under the page transition. SHRUG_FRAME_BUDGET=<us> sets another time, 0 switches it off (A/B on the TV). */
+enum { FRAME_US = 8000 };
+static int bud_us;                       /* the open pass, 0 = no budget */
+static Uint64 bud_end;                   /* performance counter at which its time is over, 0 = nothing new yet */
+static int bud_left, bud_wait;           /* left out: for lack of time; still being loaded */
+static int bud_made;                     /* asked and made */
+static int bud_late;                     /* the last frame left something out: this one goes on with it */
+static int walking;                      /* a panel is run through without drawing (gfx_cached_panel) */
+static int frame_us = -1;
 
 static PerfStats *perf(void) { return app_perf_mut(); }
 
@@ -95,6 +113,7 @@ static void count_switch(void)
 float gfxi_scale(void) { return xf.a; }
 Rectf gfxi_apply(Rectf r) { return rectf(xf.a * r.x + xf.tx, xf.a * r.y + xf.ty, xf.a * r.w, xf.a * r.h); }
 int   gfxi_skip(void) { return clip_empty || alpha <= 0.0f; }
+int   gfxi_walking(void) { return walking; }
 Argb  gfxi_faded(Argb c) { return alpha >= 1.0f ? c : argb_fade(c, alpha); }
 
 void gfxi_note(const char *kind, Rectf r, Argb c)
@@ -121,7 +140,7 @@ static void set_color(Argb c) { SDL_SetRenderDrawColor(R, ARGB_R(c), ARGB_G(c), 
 
 void gfxi_fill_dev(const SDL_Rect *d, Argb c)
 {
-    if (d->w <= 0 || d->h <= 0 || ARGB_A(c) == 0) return;
+    if (walking || d->w <= 0 || d->h <= 0 || ARGB_A(c) == 0) return;
     set_color(c);
     /* opaque: the same pixels without blending (the software renderer blends every pixel in BLEND mode) */
     if (ARGB_A(c) == 255) SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
@@ -132,16 +151,32 @@ void gfxi_fill_dev(const SDL_Rect *d, Argb c)
 
 void gfxi_copy_dev(SDL_Texture *t, const SDL_Rect *src, const SDL_Rect *dst, Argb c)
 {
+    if (!t || walking || dst->w <= 0 || dst->h <= 0 || ARGB_A(c) == 0) return;
+    SDL_SetTextureColorMod(t, ARGB_R(c), ARGB_G(c), ARGB_B(c));
+    SDL_SetTextureAlphaMod(t, ARGB_A(c));
+    /* A texture without alpha (a photo, the page's gradient) has SDL_BLENDMODE_NONE: a copy, not a blend, so the GPU need
+     * not read what lies under a full-screen picture and the software renderer is faster. Only a fade blends it. */
+    SDL_BlendMode m = SDL_BLENDMODE_BLEND;
+    int fade = ARGB_A(c) < 255 && SDL_GetTextureBlendMode(t, &m) == 0 && m == SDL_BLENDMODE_NONE;
+    if (fade) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    SDL_RenderCopy(R, t, src, dst);
+    if (fade) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
+    count_call();
+}
+
+void gfxi_turn_dev(SDL_Texture *t, const SDL_Rect *dst, double deg, Argb c)
+{
     if (!t || dst->w <= 0 || dst->h <= 0 || ARGB_A(c) == 0) return;
     SDL_SetTextureColorMod(t, ARGB_R(c), ARGB_G(c), ARGB_B(c));
     SDL_SetTextureAlphaMod(t, ARGB_A(c));
-    SDL_RenderCopy(R, t, src, dst);
+    SDL_RenderCopyEx(R, t, NULL, dst, deg, NULL, SDL_FLIP_NONE);
     count_call();
 }
 
 int gfxi_geom(SDL_Texture *t, const SDL_Vertex *v, int nv, const int *idx, int ni)
 {
     if (!geom) return 0;
+    if (walking) return 1;
     if (t) {
         SDL_SetTextureColorMod(t, 255, 255, 255);
         SDL_SetTextureAlphaMod(t, 255);
@@ -306,6 +341,8 @@ void gfx_begin_frame(void)
     notes_off = 0;
     depth = 0;
     warm_n = 0;
+    if (frame_us < 0) { const char *v = getenv("SHRUG_FRAME_BUDGET"); frame_us = v && *v ? atoi(v) : FRAME_US; }
+    gfx_defer_begin(frame_us);
     for (int i = 0; i < POOL; i++) pool[i].busy = 0;
     SDL_RenderSetClipRect(R, NULL);
     SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
@@ -327,11 +364,30 @@ void gfx_begin_frame(void)
 float gfx_px_scale(void) { return px_scale; }
 
 static void layers_trim(void);
+static size_t shape_budget = BUDGET_SHAPE, layer_budget = BUDGET_LAYER;
+
+static struct { int left, frames, made; } bud_stat;      /* since the last testdrive word frame_budget */
 
 void gfx_end_frame(void)
 {
     ASSERT_MAIN();
-    cache_trim(BUDGET_SHAPE);
+    bud_late = gfx_defer_end() > 0;
+    if (bud_late) {                      /* what was left out comes in the next frame */
+        app_dirty();
+        bud_stat.left += bud_left;
+        bud_stat.frames++;
+    }
+    if (bud_made > bud_stat.made) bud_stat.made = bud_made;
+    cache_trim(shape_budget);
+    layers_trim();
+}
+
+void gfx_set_budget(size_t shapes, size_t layers)
+{
+    ASSERT_MAIN();
+    shape_budget = shapes;
+    layer_budget = layers;
+    cache_trim(shape_budget);
     layers_trim();
 }
 
@@ -349,11 +405,12 @@ static void apply_clip(void)
 {
     if (!clip_n) {
         clip_empty = 0;
-        SDL_RenderSetClipRect(R, NULL);
+        if (!walking) SDL_RenderSetClipRect(R, NULL);
         return;
     }
     SDL_Rect o = gfxi_dev(clip_stack[clip_n - 1]);
     clip_empty = o.w <= 0 || o.h <= 0;
+    if (walking) return;
     if (o.w < 0) o.w = 0;
     if (o.h < 0) o.h = 0;
     SDL_RenderSetClipRect(R, &o);
@@ -376,31 +433,49 @@ void gfx_warm_end(void)
 
 int gfx_warming(void) { return warm_n > 0; }
 
-static Uint64 defer_at;                  /* performance counter at which the pass is over its time, 0 = no such pass */
-static int defer_n;
-
 void gfx_defer_begin(int us)
 {
     ASSERT_MAIN();
-    defer_at = SDL_GetPerformanceCounter() + (Uint64)us * SDL_GetPerformanceFrequency() / 1000000;
-    defer_n = 0;
+    bud_us = us > 0 ? us : 0;
+    bud_end = 0;
+    bud_left = bud_wait = bud_made = 0;
 }
 
 int gfx_defer_end(void)
 {
-    defer_at = 0;
-    return defer_n;
+    bud_us = 0;
+    return bud_left;
 }
+
+static int budgeted(void);
 
 int gfx_deferring(void)
 {
-    return defer_at && SDL_GetPerformanceCounter() >= defer_at && !SDL_GetRenderTarget(R);
+    return bud_end && budgeted() && SDL_GetPerformanceCounter() >= bud_end;
 }
 
-int gfxi_defer(void)
+int gfx_defer(void)
 {
-    if (!gfx_deferring()) return 0;
-    defer_n++;
+    if (!budgeted()) return 0;
+    Uint64 now = SDL_GetPerformanceCounter();
+    if (!bud_end) bud_end = now + (Uint64)bud_us * SDL_GetPerformanceFrequency() / 1000000;
+    else if (now >= bud_end) { bud_left++; return 1; }
+    bud_made++;
+    return 0;
+}
+
+int gfx_catching_up(void) { return bud_late; }
+
+void gfx_defer_spent(int us)
+{
+    if (us >= bud_us) bud_end = 1;       /* nothing new in this frame */
+    else bud_us -= us;
+}
+
+int gfx_can_wait(void)
+{
+    if (!budgeted()) return 0;
+    bud_wait++;
     return 1;
 }
 
@@ -461,7 +536,7 @@ void gfx_pop_alpha(void) { if (alpha_n) alpha = alpha_stack[--alpha_n]; }
 /* Draws a texture whose colours are premultiplied (the content of a render target) with alpha a. */
 static void copy_premul(SDL_Texture *t, const SDL_Rect *src, const SDL_Rect *dst, float a)
 {
-    if (a <= 0) return;
+    if (a <= 0 || walking) return;
     Uint8 a8 = (Uint8)lroundf(255.0f * (a > 1 ? 1 : a));
     if (premul_ok < 0) premul_ok = SDL_SetTextureBlendMode(t, premul_mode) == 0;
     if (premul_ok) {
@@ -551,7 +626,7 @@ int gfx_layer_begin(Rectf bounds)
     memset(c, 0, sizeof *c);
     c->slot = -1;
     c->frame = gfxi_apply(bounds);
-    if (!has_targets || warm_n) return 0;      /* a warm pass draws nothing: no target switch for it */
+    if (!has_targets || warm_n || walking) return 0;      /* these passes draw nothing: no target switch for them */
     /* whole pixels around the bounds, so anti-aliased edges stay inside */
     int x0 = (int)floorf(c->frame.x), y0 = (int)floorf(c->frame.y);
     int x1 = (int)ceilf(c->frame.x + c->frame.w), y1 = (int)ceilf(c->frame.y + c->frame.h);
@@ -602,18 +677,25 @@ void gfx_layer_end(float a, float scale)
 }
 
 /* cached layers */
-struct Layer { uint64_t key; int w, h; SDL_Texture *tex; unsigned gen; int valid; Uint32 used; };
+struct Layer {
+    uint64_t key; int w, h; SDL_Texture *tex; unsigned gen; int valid; Uint32 used;
+    unsigned next; int turns, ready;     /* on the way to the content next: contents walked since it was drawn, all made */
+};
 #define LAYERS 16
 static struct Layer layers[LAYERS];
 
 typedef struct {
     struct Layer *l;
     Xf xf;
-    int xf_n, alpha_n, clip_n, notes_off;
+    int xf_n, alpha_n, clip_n, warm_n, notes_off;
     float alpha, org_x, org_y;
     SDL_Texture *prev;
+    int left;                            /* walking: what the pass had left out before */
 } CachedCtx;
 static CachedCtx cdraw;
+
+/* Not while a cached layer is really drawn: that happens once, a gap would stay */
+static int budgeted(void) { return bud_us && (!cdraw.l || walking); }
 
 static size_t layer_bytes_total(void)
 {
@@ -625,8 +707,8 @@ static size_t layer_bytes_total(void)
 
 static void layers_trim(void)
 {
-    /* pooled group targets and cached panels share BUDGET_LAYER; whatever this frame used stays */
-    while (layer_bytes_total() > BUDGET_LAYER) {
+    /* pooled group targets and cached panels share one budget; whatever this frame used stays */
+    while (layer_bytes_total() > layer_budget) {
         int pi = -1, li = -1;
         for (int i = 0; i < POOL; i++)
             if (pool[i].tex && !pool[i].busy && pool[i].used != frame_no && (pi < 0 || pool[i].used < pool[pi].used))
@@ -677,18 +759,42 @@ Layer *gfx_cached_layer(uint64_t key, int w, int h)
     return victim;
 }
 
-int gfx_cached_begin(Layer *l, unsigned content_gen)
+/* A panel is drawn when everything it needs exists, one of them in a frame and nothing else new after it: the
+ * settings' two previews at once took 36 to 44 ms on the C3 with every part made before (460 to 560 calls, two target
+ * switches), and the ring of the stats made 120 small shapes first (60 to 90 ms).
+ * PANEL_TURNS: content that changes faster than its parts are made is drawn all the same. */
+enum { PANEL_TURNS = 3 };
+
+static int cached_begin(Layer *l, unsigned content_gen, int panel)
 {
+    static Uint32 panel_frame;           /* the frame that drew a panel last */
     ASSERT_MAIN();
     if (!l || !l->tex || cdraw.l) return 0;
     l->used = frame_no;
+    content_gen ^= text_gen() * 0x9E3779B1u;     /* a fallback font arrived: characters may have been missing */
     if (l->valid && l->gen == content_gen) return 0;
-    l->gen = content_gen;
-    l->valid = 1;
+    if (panel && (!l->turns || l->next != content_gen)) {
+        l->next = content_gen;
+        l->ready = 0;
+        l->turns++;
+    }
+    walking = panel && !l->ready && l->turns <= PANEL_TURNS;
+    if (panel && !walking) {
+        if (panel_frame == frame_no || (l->ready && gfx_deferring())) { bud_left++; return 0; }
+        panel_frame = frame_no;
+        bud_end = 1;
+    }
+    cdraw.left = bud_left + bud_wait;
+    if (!walking) {
+        l->gen = content_gen;
+        l->valid = 1;
+        l->turns = 0;
+    }
     cdraw.l = l;
     cdraw.xf = xf; cdraw.xf_n = xf_n;
     cdraw.alpha = alpha; cdraw.alpha_n = alpha_n;
     cdraw.clip_n = clip_n;
+    cdraw.warm_n = warm_n;
     cdraw.org_x = org_x; cdraw.org_y = org_y;
     cdraw.notes_off = notes_off;
     cdraw.prev = SDL_GetRenderTarget(R);
@@ -696,23 +802,35 @@ int gfx_cached_begin(Layer *l, unsigned content_gen)
     alpha = 1;
     org_x = org_y = 0;
     clip_n = 0;
+    warm_n = 0;                  /* a warm pass gets the whole panel ready, texts too */
     notes_off = 1;               /* layer px are not frame px: the panel shows up once, as "layer", when drawn */
-    set_target(l->tex);
-    SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(R, 0, 0, 0, 0);
-    SDL_RenderClear(R);
+    if (!walking) {
+        set_target(l->tex);
+        SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(R, 0, 0, 0, 0);
+        SDL_RenderClear(R);
+    }
     apply_clip();
     return 1;
 }
+
+int gfx_cached_begin(Layer *l, unsigned content_gen) { return cached_begin(l, content_gen, 0); }
+int gfx_cached_panel(Layer *l, unsigned content_gen) { return cached_begin(l, content_gen, bud_us > 0); }
 
 void gfx_cached_end(void)
 {
     ASSERT_MAIN();
     if (!cdraw.l) return;
-    set_target(cdraw.prev);
+    if (!walking) set_target(cdraw.prev);
+    else if (bud_left + bud_wait == cdraw.left) {
+        cdraw.l->ready = 1;
+        bud_left++;              /* the next frame draws it */
+    }
+    walking = 0;
     xf = cdraw.xf; xf_n = cdraw.xf_n;
     alpha = cdraw.alpha; alpha_n = cdraw.alpha_n;
     clip_n = cdraw.clip_n;
+    warm_n = cdraw.warm_n;
     org_x = cdraw.org_x; org_y = cdraw.org_y;
     notes_off = cdraw.notes_off;
     cdraw.l = NULL;
@@ -724,6 +842,7 @@ void gfx_cached_draw(Layer *l, Rectf dst, float a)
     ASSERT_MAIN();
     if (!l || !l->tex) return;
     l->used = frame_no;
+    if (!l->valid) return;       /* a panel still on its way */
     Rectf s = gfxi_apply(dst);
     if (!gfxi_skip()) {
         SDL_Rect d = gfxi_dev(s);
@@ -750,7 +869,7 @@ void gfx_fill_rects(const Rectf *r, int n, Argb c)
     ASSERT_MAIN();
     if (!r || n <= 0) return;
     Argb f = gfxi_faded(c);
-    int skip = gfxi_skip() || ARGB_A(f) == 0;
+    int skip = walking || gfxi_skip() || ARGB_A(f) == 0;
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
     SDL_Rect d[256];
     int k = 0;
@@ -792,7 +911,7 @@ void gfx_punch(Rectf r)
 {
     ASSERT_MAIN();
     Rectf s = gfxi_apply(r);
-    if (!clip_empty) {
+    if (!clip_empty && !walking) {
         SDL_Rect o = gfxi_dev(s);
         SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(R, 0, 0, 0, 0);
@@ -822,7 +941,7 @@ void gfx_tex_px(SDL_Texture *t, Rectf dst, Argb tint)
 #ifdef SHRUG_WINDOWS
     ASSERT_MAIN();
     if (!t) return;
-    if (px_scale == 1 || depth || SDL_GetRenderTarget(R)) { gfx_tex(t, NULL, dst, tint); return; }
+    if (px_scale == 1 || depth || walking || SDL_GetRenderTarget(R)) { gfx_tex(t, NULL, dst, tint); return; }
     Rectf s = gfxi_apply(dst);
     if (!gfxi_skip()) {
         Argb c = gfxi_faded(tint);
@@ -842,20 +961,6 @@ void gfx_tex_px(SDL_Texture *t, Rectf dst, Argb tint)
 #else
     gfx_tex(t, NULL, dst, tint);
 #endif
-}
-
-void gfx_tex_crop(SDL_Texture *t, int tw, int th, Rectf dst, Argb tint)
-{
-    if (!t || tw <= 0 || th <= 0 || dst.w <= 0 || dst.h <= 0) return;
-    float sx = dst.w / tw, sy = dst.h / th, sc = sx > sy ? sx : sy;
-    SDL_Rect src;
-    src.w = (int)lroundf(dst.w / sc);
-    src.h = (int)lroundf(dst.h / sc);
-    if (src.w > tw) src.w = tw;
-    if (src.h > th) src.h = th;
-    src.x = (tw - src.w) / 2;
-    src.y = (th - src.h) / 2;
-    gfx_tex(t, &src, dst, tint);
 }
 
 SDL_Texture *gfx_create_texture(SDL_Surface *s)
@@ -910,3 +1015,25 @@ Rectf gfx_frame_rect(Rectf r)
     }
     return f;
 }
+
+#ifdef SHRUG_DESKTOP
+/* frame_budget [us]: metrics new_max (most new things in one frame), left_out (things left out) and left_frames (frames
+ * that left something out) since the last call. With us it is the budget from now on (0 = none, 1 = one new thing a
+ * frame), and every shape, text and layer is made anew: a page must look the same in the end as without a budget. */
+REGISTER_TD("frame_budget", td_frame_budget);
+int td_frame_budget(const char *td_args_)
+{
+    td_metric("new_max", bud_stat.made);
+    td_metric("left_out", bud_stat.left);
+    td_metric("left_frames", bud_stat.frames);
+    memset(&bud_stat, 0, sizeof bud_stat);
+    if (td_args_ && *td_args_) {
+        frame_us = atoi(td_args_);
+        gfx_cache_clear();
+        text_cache_clear();
+        for (int i = 0; i < LAYERS; i++) layers[i].valid = layers[i].turns = 0;
+        app_dirty();
+    }
+    return 0;
+}
+#endif

@@ -55,11 +55,18 @@ void  w_glass(Rectf r, float radius_px, int video);
 Argb  w_glass_fill(int video);
 Argb  w_glass_edge(int video);
 Argb  w_row_dim_fill(void);       /* the fill of a focused disabled list row (ink at 0.3) */
+/* v1 append: the delete red as a text on a page or its panel. W_DANGER where it has 4.5 : 1 (the
+ * default skin: 4.6), else its hue lighter, on a light skin darker. On the W_DANGER fill the text is plain white. */
+Argb  w_danger_text(void);
+/* v1 append: `c` as a small text on the opaque `fill`: its hue darker or lighter until it has
+ * 4.5 : 1. The default skin draws `c` as it is. */
+Argb  w_text_on(Argb c, Argb fill);
 
 /* ---- badges, pills, progress, status ---- */
 float w_live_badge(float x, float y, int grey);            /* tr(S_home_live_badge) measured; grey = #5C5C66 when behind
                                                               live (PlayerStreamInfo.kt L133) */
-float w_pill(const char *text, IconId icon, float x, float y);   /* 8 sp SemiBold white on #A6000000, r 3 dp */
+float w_live_badge_h(void);                                /* its height, to centre it on a line */
+float w_pill(const char *text, IconId icon, float x, float y);   /* 10 sp SemiBold white on #A6000000, r 4 dp */
 void  w_progress(Rectf r, float frac, Argb track, Argb fill);
 typedef enum { NOTE_LOADING, NOTE_EMPTY, NOTE_ERROR } NoteKind;
 /* StatusNote: loading / empty (empty_text) / error (status_error) with "Try again" (focused when retry_focused).
@@ -76,6 +83,7 @@ typedef struct {
     int disabled;                       /* dependency off: greyed, still focusable */
     int selected;                       /* choice lists: check mark */
     int danger;                         /* deletes something: red title, red focus fill */
+    float room;                         /* px the texts leave free before the value or switch: the caller's own buttons */
 } ListRow;
 float w_list_row(FocusId id, const ListRow *r, Rectf box, int focused);   /* returns height used */
 void  w_switch(float x, float y, int on, int focused, int disabled);
@@ -91,12 +99,11 @@ void  w_qr(const char *text, float x, float y, float size_px);
  * line); box.x/y is the top-left. Returns the height. */
 float w_status_note_ex(FocusId retry_id, NoteKind kind, const char *empty_text, const char *error_text, int has_retry,
                        Rectf box, int retry_focused, int retry_pressed);
+float w_list_row_trail(const ListRow *r, float w);       /* the width of its value, switch, ... with the gap before them */
 float w_list_row_height(const ListRow *r, float w, int focused);   /* what w_list_row will use, for list layout */
 /* Settings -> Appearance colour row (settings.md 3.5): "● #RRGGBB" in accentLight (own_hex) or "From the skin", then
- * a 22 dp dot in `current`; the focused description shows 6 lines, an unfocused one its first line unellipsized. */
+ * a 22 dp dot in `current`; the focused description shows 6 lines, an unfocused one a line with an ellipsis like w_list_row. */
 float w_color_row(FocusId id, const ListRow *r, const char *own_hex, Argb current, Rectf box, int focused);
-/* An entry of a choice dialog (SettingsScreen.kt ChoiceDialog): selected accent + check, focused ink. Height. */
-float w_choice_row(FocusId id, const char *label, int selected, Rectf box, int focused);
 /* QrCode.generate(text, bitmap_px, margin) shown at size_px (login card: dp(150), 4; w_qr: 512, 1). */
 void  w_qr_ex(const char *text, float x, float y, float size_px, int bitmap_px, int margin);
 

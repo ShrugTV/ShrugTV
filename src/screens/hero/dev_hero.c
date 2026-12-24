@@ -1,5 +1,5 @@
 /*
- * PC-build only (dev_*.c): "hero_host", the reference embedding of the hero (hero.c, docs/arch/cr_P21.md) and the
+ * PC-build only (dev_*.c): "hero_host", the reference embedding of the hero (hero.c, docs/arch/archive/cr_P21.md), the
  * host of tests/drive/P21/hero.td. It does what the home screen (P20) does with the hero: looks the ScreenDef up by
  * name, keeps one embedded instance with its own gen, draws it under a row of fake cards, forwards keys while the hero
  * zone has the focus and passes state, rows, the focused card and the scroll state as the HERO_* events of
@@ -145,7 +145,7 @@ static int host_tick(Screen *s, Uint32 now)
 static void host_draw(Screen *s)
 {
     Host *h = s->st;
-    gfx_page_background(rectf(0, 680, SCREEN_W, SCREEN_H - 680));
+    gfx_page_part(rectf(0, 0, SCREEN_W, SCREEN_H), rectf(0, 680, SCREEN_W, SCREEN_H - 680));
     if (h->hd) h->hd->draw(&h->hs);
     /* a plain row of cards like home's first row: placeholder, name; the focused one framed */
     TextStyle ns = text_style(10, FW_BOLD);

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sign-in: expired, signed out, open sign-out. Translations other than English and German: review. -->
+<resources>
+    <!-- Twitch ended the sign-in (account.h acc_login_dead): home hero, dialog, settings -->
+    <string name="webos_signin_expired_title">La sesión ha caducado</string>
+    <string name="webos_signin_expired_text">Twitch ha cerrado la sesión. Inicia sesión de nuevo, tus ajustes y favoritos siguen aquí.</string>
+    <string name="webos_signin_again">Iniciar sesión de nuevo</string>
+    <!-- under the sign-in button of the home page, above the rows everybody sees -->
+    <string name="webos_signin_browse">O echa un vistazo sin cuenta</string>
+    <!-- clips page while signed out: heading, then the second sentence below it -->
+    <string name="webos_signin_clips">Inicia sesión para ver clips. Son de los canales que sigues.</string>
+    <!-- the same with an expired sign-in -->
+    <string name="webos_signin_clips_expired">La sesión ha caducado. Inicia sesión de nuevo para ver clips.</string>
+    <!-- one line in the side chat of a running stream -->
+    <string name="webos_signin_chat_expired">Twitch ha cerrado tu sesión. Inicia sesión de nuevo para escribir.</string>
+    <!-- after a sign-out Twitch could not be told about; sent again later -->
+    <string name="webos_signin_revoke_open">No se pudo contactar con Twitch. La sesión se cerrará allí más tarde.\nTambién puedes desconectar la app en los ajustes de Twitch.</string>
+</resources>

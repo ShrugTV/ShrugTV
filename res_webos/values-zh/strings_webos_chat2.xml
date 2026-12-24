@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the chat, part two (package chat2). -->
+<resources>
+    <!-- the bar button that holds the chat to read back (pl_bar.c) -->
+    <string name="webos_chat_read">阅读聊天</string>
+    <!-- the pill under the held chat; %1$d = lines that came since (chatpanel.c) -->
+    <string name="webos_chat_paused">已暂停</string>
+    <string name="webos_chat_paused_new">已暂停 · %1$d 条新消息</string>
+    <!-- what the keys do while reading, side by side in a narrow line; %1$s = the key -->
+    <string name="webos_chat_key_reply">%1$s：回复</string>
+    <string name="webos_chat_key_live">%1$s：继续</string>
+    <string name="webos_chat_key_back">返回</string>
+    <!-- over the text of an answer; %1$s = who it answers, the message follows after a colon (chatsend.c) -->
+    <string name="webos_chat_reply_to">回复 %1$s</string>
+    <!-- the head line of a message (chatview.c) -->
+    <string name="webos_chat_first">首条消息</string>
+    <string name="webos_set_chat_first_message">标记首条消息</string>
+    <string name="webos_set_chat_first_message_summary">有人第一次在此聊天中发言时会显示</string>
+    <!-- the GIFs Twitch lets people send -->
+    <string name="webos_set_chat_gifs">显示 GIF</string>
+    <string name="webos_set_chat_gifs_summary">消息中的 GIF 从 Giphy 加载。关闭后显示其文字</string>
+</resources>

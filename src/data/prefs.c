@@ -8,11 +8,14 @@
  *   "quality" of legacy-only values, foreign keys such as reset_token_beta_113) are loaded and written back unchanged.
  * - Writes: a change marks the store dirty and (re)starts a 300 ms timer on the main thread; the timer serialises the
  *   object and hands it to the io thread, which writes prefs.json.tmp + rename (fs_write_atomic). Every snapshot has a
- *   sequence number, so a late older snapshot never overwrites a newer file (prefs_flush writes synchronously).
+ *   sequence number, so a late older snapshot never overwrites a newer file (prefs_flush writes synchronously). A
+ *   write that failed (full disk) is tried again every minute and at the end.
  * - Threads: getters take a short spin lock (any thread). Setters are meant for the main thread (prefs.h); one called
  *   elsewhere still stores at once, and its listeners and EV_PREFS move to the main thread through app_post.
  * - Listeners and EV_PREFS fire only when a value really changed (as Android's commitToMemory), once per key; a batch
  *   (import) calls them once per changed key at its end and emits EV_PREFS "*" when more than one key changed.
+ * - A prefs.json that is missing or no JSON object is replaced by its second copy (datamirror.c); without a usable copy
+ *   the defaults hold. The unreadable file stays as prefs.json.bad.
  * - prefs.txt of 0.6.x is migrated once when there is no prefs.json yet (prefs_migrate.c); prefs.txt itself stays
  *   untouched, so a 0.6.x build still finds its settings (rollback).
  */
@@ -191,14 +194,21 @@ static char *serialise_locked(void)
 
 typedef struct { unsigned long long seq; char *text; char path[760]; } Snap;
 
+static void save_failed(void *ud);
+
 static void write_snap(Snap *s)
 {
+    int failed = 0;
     spin(&wlk);
     if (s->seq > written_seq) {
         if (fs_write_atomic(s->path, s->text, strlen(s->text)) == 0) written_seq = s->seq;
-        else fprintf(stderr, "prefs: could not write %s\n", s->path);
+        else failed = 1;
     }
     atomic_flag_clear_explicit(&wlk, memory_order_release);
+    if (failed) {
+        fprintf(stderr, "prefs: could not write %s\n", s->path);
+        app_post(save_failed, NULL);
+    }
 }
 
 static void io_write(void *ud)
@@ -232,6 +242,16 @@ static void save_due(void *ud)
     save_timer = 0;
     Snap *s = snapshot();
     if (s) io_submit(io_write, s);
+}
+
+/* main thread: what could not be written is written again after a minute and at the end */
+static void save_failed(void *ud)
+{
+    (void)ud;
+    lock();
+    dirty = 1;
+    unlock();
+    if (!save_timer && json_path[0]) save_timer = app_timer(60000, save_due, NULL);
 }
 
 /* main thread: (re)start the 300 ms debounce */
@@ -416,6 +436,16 @@ static int load_object(const Sj *root)
     return n;
 }
 
+/* The text of prefs.json into the table; 0 = it is no JSON object */
+static int load_text(const char *text)
+{
+    Sj *root = text ? sj_parse(text) : NULL;
+    int ok = root && root->type == SJ_OBJ;
+    if (ok) load_object(root);
+    sj_free(root);
+    return ok;
+}
+
 int prefs_load(const char *dir)
 {
     if (save_timer) { app_timer_cancel(save_timer); save_timer = 0; }
@@ -429,20 +459,23 @@ int prefs_load(const char *dir)
     int write_now = 0;
     size_t len = 0;
     char *text = fs_read_all(json_path, &len);
-    if (text) {
-        Sj *root = sj_parse(text);
-        if (root && root->type == SJ_OBJ) load_object(root);
-        else {
-            /* never overwrite a file we cannot read: keep it next to the new one and start from the defaults */
-            char bad[800];
-            snprintf(bad, sizeof bad, "%s.bad", json_path);
-            fs_remove(bad);
-            rename(json_path, bad);
-            fprintf(stderr, "prefs: %s is not a JSON object, kept as prefs.json.bad\n", json_path);
-        }
-        sj_free(root);
+    int there = text != NULL, loaded = load_text(text);
+    free(text);
+    if (there && !loaded) {
+        /* never overwrite a file we cannot read: keep it next to the new one */
+        char bad[800];
+        snprintf(bad, sizeof bad, "%s.bad", json_path);
+        fs_rename(json_path, bad);
+        fprintf(stderr, "prefs: %s is not a JSON object, kept as prefs.json.bad\n", json_path);
+    }
+    if (!loaded) {
+        /* missing or damaged: the second copy (datamirror.c) before the defaults */
+        text = fs_read_copy(json_path, &len);
+        loaded = write_now = load_text(text);
         free(text);
-    } else {
+        if (loaded) fprintf(stderr, "prefs: prefs.json was %s, restored from its copy\n", there ? "damaged" : "missing");
+    }
+    if (!loaded && !there) {
         char txt[760];
         fs_join(txt, sizeof txt, dir_path, "prefs.txt");
         char *old = fs_read_all(txt, &len);

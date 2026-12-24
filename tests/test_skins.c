@@ -138,7 +138,8 @@ static void test_customskins_kt(void)
     CHECK(!custom_value_valid("pref_theme_text_scale", "3"));
     CHECK(!custom_value_valid("pref_theme_accent", "skin"));
     CHECK(custom_value_valid("pref_theme_focus_style", "glow"));
-    CHECK(!custom_value_valid("pref_skin", "nord") && !custom_value_valid("pref_theme_animations", "On"));
+    CHECK(!custom_value_valid("pref_skin", "nord") && !custom_value_valid("pref_theme_animations", "On") &&
+          custom_value_valid("pref_theme_animations", "none"));
 
     CHECK(custom_skins_valid(MINE, err, sizeof err) && custom_skins_valid("", err, sizeof err));
     CHECK(custom_skins_valid("{\"shrugtv_theme\":1,\"name\":\"x\",\"base\":\"oled\"}", err, sizeof err));

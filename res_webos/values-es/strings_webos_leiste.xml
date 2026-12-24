@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">Transparente</string>
+    <string name="webos_switcher_hold_multi">mantener: Multivista</string>
+    <string name="webos_vod_muted_note">Twitch ha quitado el sonido\nOK para saltar</string>
+    <string name="webos_vod_muted_plain">Twitch ha quitado el sonido</string>
+    <string name="webos_vod_muted_skip">Saltar la parte sin sonido</string>
+    <string name="webos_captions_on">Activar subtítulos</string>
+    <string name="webos_captions_off">Desactivar subtítulos</string>
+</resources>

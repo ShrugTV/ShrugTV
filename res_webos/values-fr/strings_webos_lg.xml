@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_device">Le téléviseur ne lit pas ce stream.</string>
+    <string name="webos_last_channel">Chaîne précédente</string>
+    <string name="webos_last_none">Pas encore de chaîne précédente</string>
+    <string name="webos_tour_key_last">0, ou Haut puis Gauche : revenir à la chaîne d\'avant</string>
+    <string name="webos_tour_key_last_pad">Haut puis Gauche : revenir à la chaîne d\'avant</string>
+    <string name="webos_tour_key_last_pc">Tab : revenir à la chaîne d\'avant</string>
+</resources>

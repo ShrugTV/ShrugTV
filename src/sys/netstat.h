@@ -26,6 +26,5 @@ const char *netstat_text(NetErr kind);
 
 /* test hooks (dev_netstat.c, tests): the probe's first delay and cap in ms; and forget everything */
 void netstat_set_probe_ms(unsigned first, unsigned cap);
-void netstat_reset(void);
 
 #endif

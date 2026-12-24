@@ -1,11 +1,13 @@
 /*
  * The Twitch request core (tapi.h, P13): Helix and GQL with the client ids, the user token, one
- * retry after a 401 (the authenticator of Http.kt, login_misc-8), timeouts and priorities, pagination, the parsers of
- * the shared types (HelixParser.kt) and the process-wide avatar cache (ChannelAvatarLoader.kt). Worker threads only.
+ * retry after a 401 (the authenticator of Http.kt, login_misc-8), a second try when Twitch stumbles (exchange below),
+ * timeouts and priorities, pagination, the parsers of the shared types (HelixParser.kt) and the process-wide avatar
+ * cache (ChannelAvatarLoader.kt). Worker threads only.
  */
 #include "tapi.h"
 #include "account.h"
 #include "clock.h"
+#include "jobs.h"
 #include "log.h"
 #include "twitch.h"
 
@@ -18,8 +20,8 @@
 
 static void cp(char *dst, size_t n, const char *src) { snprintf(dst, n, "%s", src ? src : ""); }
 
-/* testdrive tapi_401 in dev_tapi.c: Helix answers 401 so far, and Helix requests sent without a
- * token so far. The second one also counts in a net replay, where a request without a recording gets status 0. */
+/* testdrive tapi_401 in dev_tapi.c: Helix answers 401 so far, and Helix requests asked for
+ * without a token so far (answered here, nothing is sent). */
 static int helix_401, helix_no_token;
 
 int tapi__helix_401(void) { return __atomic_load_n(&helix_401, __ATOMIC_RELAXED); }
@@ -28,11 +30,60 @@ int tapi__helix_no_token(void) { return __atomic_load_n(&helix_no_token, __ATOMI
 static NetPrio prio_of(const TapiOpts *o) { return o ? o->prio : NETP_VISIBLE; }
 static long timeout_of(const TapiOpts *o) { return o && o->timeout_ms > 0 ? o->timeout_ms : 10000; }
 
+/* ---- Twitch stumbles ----
+ * A reading request gets one more try: 500 ms after a 500/502/503/504, and after a 429 once the time Twitch names in
+ * Ratelimit-Reset has passed (at most 10 s; 2 s when it names none). Background requests to the same service that come
+ * meanwhile wait too instead of using up the next minute's points. Sending (chat) is never repeated, and a stream start
+ * has its own retry (playstart.c), so it does not wait out a 429 here. The wait ends early when the page closes. */
+enum { AGAIN_MS = 500, LIMIT_DEFAULT_S = 2, LIMIT_MAX_S = 10 };
+enum { SV_HELIX, SV_GQL, SV__N };
+static Uint32 limited_until[SV__N];      /* SDL ticks, 0 = not limited; relaxed atomics, a late look costs one 429 */
+
+/* 1 = the whole time passed, 0 = the job's page closed meanwhile */
+static int pause_ms(Uint32 ms)
+{
+    Uint32 t0 = SDL_GetTicks();
+    while (SDL_GetTicks() - t0 < ms) {
+        if (jobs_cancelled()) return 0;
+        SDL_Delay(50);
+    }
+    return 1;
+}
+
+static void exchange(int sv, const char *url, const NetOpts *no, int reading, Buf *out)
+{
+    if (no->prio >= NETP_BACKGROUND) {
+        Uint32 until = __atomic_load_n(&limited_until[sv], __ATOMIC_RELAXED);
+        Sint32 left = (Sint32)(until - SDL_GetTicks());
+        if (until && left > 0 && left <= LIMIT_MAX_S * 1000) pause_ms((Uint32)left);
+    }
+    net_request_ex(url, no, out);
+    if (!reading) return;
+    long st = out->status;
+    Uint32 wait = st == 500 || st == 502 || st == 503 || st == 504 ? AGAIN_MS : 0;
+    if (st == 429) {
+        long s = out->wait_s > 0 ? out->wait_s : LIMIT_DEFAULT_S;
+        wait = (Uint32)(s < LIMIT_MAX_S ? s : LIMIT_MAX_S) * 1000;
+        Uint32 until = SDL_GetTicks() + wait;
+        __atomic_store_n(&limited_until[sv], until ? until : 1, __ATOMIC_RELAXED);
+        if (no->prio == NETP_PLAY) wait = 0;
+    }
+    if (!wait) return;
+    LOGI(TAG, "%s: HTTP %ld, once more in %u ms", sv == SV_GQL ? "gql" : "helix", st, (unsigned)wait);
+    if (!pause_ms(wait)) return;
+    Buf again;
+    net_request_ex(url, no, &again);
+    if (!again.status) { buf_free(&again); return; }     /* no answer at all: the first one says more */
+    buf_free(out);
+    *out = again;
+}
+
 /* One Helix exchange. Android: Authorization "Bearer <token>" and Client-ID on every Helix call (HelixApi.kt:21-27);
  * the authenticator retries a 401 once, only for api.twitch.tv requests that carried Authorization and were not
  * marked X-Twitch-Retry yet (Http.kt:30-44). Without a token no Authorization header is sent, so a 401 goes back.
  * A token whose known expiry has passed is refreshed before the first try: the round trip into
- * the 401 cost ~230 ms per request at a start after a long standby. */
+ * the 401 cost ~230 ms per request at a start after a long standby. Signed out, or with an expired sign-in
+ * (acc_login_dead), the 401 is given here without asking: Helix answers nothing without a user token. */
 int tapi__helix_raw(const void *opts, const char *method, const char *pq, const char *body, Buf *out)
 {
     const TapiOpts *o = opts;
@@ -42,11 +93,21 @@ int tapi__helix_raw(const void *opts, const char *method, const char *pq, const 
     if (!url) return -1;
     snprintf(url, ul, "https://api.twitch.tv/helix/%s", pq ? pq : "");
     char tok[256] = "", cid[96], auth[300];
+    static int told_out;                 /* once per signed-out phase, not per request */
+    const char *m = method && *method ? method : "GET";
     if (!(o && o->no_auth)) acc__refresh_if_expired();
     int with_auth = !(o && o->no_auth) && acc_token(tok, sizeof tok) == 0 && tok[0];
     if (!with_auth) __atomic_fetch_add(&helix_no_token, 1, __ATOMIC_RELAXED);
+    if (!with_auth && !(o && o->no_auth)) {
+        out->status = 401;
+        out->data = calloc(1, 1);
+        if (!__atomic_exchange_n(&told_out, 1, __ATOMIC_RELAXED))
+            LOGI(TAG, "helix %s %.80s not sent: %s", m, pq ? pq : "", acc_login_dead() ? "the sign-in has expired" : "signed out");
+        free(url);
+        return 0;
+    }
+    if (with_auth) __atomic_store_n(&told_out, 0, __ATOMIC_RELAXED);
     snprintf(cid, sizeof cid, "Client-ID: %s", acc__client_id());
-    const char *m = method && *method ? method : "GET";
     int is_send = !strcmp(m, "POST") || !strcmp(m, "PUT") || !strcmp(m, "PATCH");
     for (int attempt = 0; attempt < 2; attempt++) {
         const char *h[6];
@@ -60,7 +121,7 @@ int tapi__helix_raw(const void *opts, const char *method, const char *pq, const 
          * (Http.kt: ByteArray(0)) */
         NetOpts no = { prio_of(o), timeout_of(o), h, body ? body : is_send ? "" : NULL,
                        strcmp(m, "GET") && strcmp(m, "POST") ? m : NULL, 0 };
-        net_request_ex(url, &no, out);
+        exchange(SV_HELIX, url, &no, !strcmp(m, "GET"), out);
         if (out->status != 401 || !with_auth || attempt) break;
         char fresh[256];
         if (acc__refresh_on_401(tok, fresh, sizeof fresh) != 0 || !fresh[0]) break;
@@ -82,7 +143,7 @@ int tapi__gql_raw(const void *opts, const char *json_body, Buf *out)
     memset(out, 0, sizeof *out);
     static const char *const h[] = { "Client-ID: " TW_GQL_CLIENT_ID, "Content-Type: application/json", NULL };
     NetOpts no = { prio_of(o), timeout_of(o), h, json_body ? json_body : "", NULL, 0 };
-    net_request_ex("https://gql.twitch.tv/gql", &no, out);
+    exchange(SV_GQL, "https://gql.twitch.tv/gql", &no, 1, out);   /* the app sends queries only, no mutation */
     if (out->status != 200) LOGW(TAG, "gql -> HTTP %ld", out->status);
     return 0;
 }

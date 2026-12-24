@@ -2,7 +2,7 @@
 <resources>
     <string name="design_accent_source">Origine dell\'accento</string>
     <string name="design_from_stream">Dallo stream</string>
-    <string name="design_accent_source_summary">Dallo stream: il pulsante principale, la cornice di focus dei pulsanti in home e sul canale e la barra di avanzamento prendono un colore dall\'immagine dello stream.</string>
+    <string name="design_accent_source_summary">Dallo stream: la barra di avanzamento delle registrazioni e del riavvolgimento prende un colore dall\'immagine dello stream.</string>
     <string name="design_tint">Grigi tinti</string>
     <string name="design_tint_summary">Sfondo, superfici e testo secondario tendono leggermente al colore d\'accento.</string>
     <string name="design_placeholder_art">Segnaposto colorati</string>

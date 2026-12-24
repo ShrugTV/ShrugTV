@@ -58,6 +58,12 @@ object SettingsModel {
         "pref_player_replay_seconds", "pref_player_rest_after", "pref_player_self_heal", "pref_clock_date_format",
         "prefs_autorefresh_minutes", "pref_stream_preview_quality", "pref_mqtt_advanced", "pref_mqtt_interval",
         "pref_companion_log", "prefs_notification_font_size", "pref_notification_animation",
+        // the single colours and the charts of the statistics page,
+        "pref_theme_background", "pref_theme_surface", "pref_theme_text", "pref_theme_text_muted", "pref_theme_live",
+        "pref_theme_focus", "pref_stats_show_tiles", "pref_stats_show_activity", "pref_stats_show_hours",
+        "pref_stats_show_channels", "pref_stats_show_categories", "pref_stats_show_live", "pref_stats_show_clips",
+        "pref_stats_top_count", "pref_stats_rank_by", "pref_stats_activity_style", "pref_stats_highlight_busiest",
+        "pref_stats_hours_style", "pref_stats_live_style",
     )
 
     private fun isGuide(e: Entry) = e is Entry.Action && e.key == null && !e.selectable

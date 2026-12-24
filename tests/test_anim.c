@@ -1,7 +1,8 @@
 /*
  * Unit test of src/ui/anim.c (P08): Compose's cubic-bezier easings against a high-precision reference, tweens on the
  * frame clock, the critically damped spring against its closed form (player_live.md 0.4: stiffness 400 gives
- * 0.59 / 0.91 / 0.98 at 0.1 / 0.2 / 0.3 s), settling, retargeting and the redraw requests (app_animating).
+ * 0.59 / 0.91 / 0.98 at 0.1 / 0.2 / 0.3 s), settling, retargeting and the redraw requests (app_animating);
+ * "Animations: Off": both jump, with one frame asked for.
  */
 #define FAKE_THEME
 #include "fixtures/P08/fakes.h"
@@ -66,7 +67,7 @@ static void test_tween(void)
     /* duration 0 jumps */
     tween_to(&tw, 3.0f, 0, EASE_LINEAR);
     CHECK(tween_value(&tw) == 3.0f && tween_done(&tw));
-    /* "Animations" off does not stop a tween: it gates only the picture cross-fade and the splash (decision (b)) */
+    /* "Animations: Reduced" does not stop a tween: it gates only the picture cross-fade, the splash and the pages */
     T.s.animations = 0;
     CHECK(!anim_enabled());
     tween_to(&tw, 4.0f, 300, EASE_LINEAR);
@@ -80,6 +81,37 @@ static void test_tween(void)
     a0 = fake_animating;
     tween_to(&tw, 4.0f, 300, EASE_LINEAR);
     CHECK(tween_done(&tw) && fake_animating == a0);
+}
+
+/* how menus and dialogs come in */
+static void test_rise(void)
+{
+    T.s.animations = 1;
+    fake_now = 30000;
+    int a0 = fake_animating;
+    float first = anim_rise(fake_now);            /* the frame of the key */
+    CHECK(first > 0.2f && first < 0.6f && fake_animating > a0);
+    float last = first;
+    int frames = 1;
+    while (last < 1 && frames < 100) {
+        fake_now += 16;
+        float v = anim_rise(30000);
+        CHECK(v > last);
+        last = v;
+        frames++;
+    }
+    printf("  rise: %.0f %% in the first frame, in after %u ms\n", (double)first * 100, fake_now - 30000);
+    CHECK(fake_now - 30000 <= ANIM_FAST);
+    /* it is in: no more frames */
+    a0 = fake_animating;
+    fake_now += 16;
+    CHECK(anim_rise(30000) == 1.0f && fake_animating == a0 && !anim_active());
+    /* "Animations" off: there at once */
+    T.s.animations = 0;
+    CHECK(anim_rise(fake_now) == 1.0f && fake_animating == a0);
+    T.s.animations = 1;
+    /* what comes in is past the middle at half its time, what goes is not yet */
+    CHECK(ease(EASE_COME, 0.5f) > 0.75f && ease(EASE_GO, 0.5f) < 0.4f);
 }
 
 static void test_spring(void)
@@ -130,11 +162,42 @@ static void test_spring(void)
     CHECK(spring_done(&s));
 }
 
+static void test_still(void)
+{
+    Tween tw = { 0 };
+    Spring s = { 0 };
+    T.s.still = 1;
+    CHECK(anim_still());
+    fake_now = 30000;
+    tween_set(&tw, 0);
+    spring_snap(&s, 0);
+    int a0 = fake_animating, d0 = fake_dirty;
+    tween_to(&tw, 1, 300, EASE_LINEAR);
+    CHECK(tween_done(&tw) && tween_value(&tw) == 1 && fake_dirty == d0 + 1);
+    spring_to(&s, 500, 1500);
+    CHECK(spring_done(&s) && spring_value(&s) == 500 && fake_dirty == d0 + 2);
+    /* already there: no frame, or a caller that sets its target every tick would draw without end */
+    tween_to(&tw, 1, 300, EASE_LINEAR);
+    spring_to(&s, 500, 1500);
+    CHECK(fake_dirty == d0 + 2 && fake_animating == a0);
+    /* a spring under way when the switch flips jumps with the next target */
+    T.s.still = 0;
+    spring_to(&s, 0, 1500);
+    fake_now += 50;
+    CHECK(!spring_done(&s) && spring_value(&s) < 500 && s.x > 0);
+    T.s.still = 1;
+    spring_to(&s, 0, 1500);
+    CHECK(spring_done(&s) && s.x == 0 && s.v == 0);
+    T.s.still = 0;
+}
+
 int main(void)
 {
     test_easing();
     test_tween();
+    test_rise();
     test_spring();
+    test_still();
     if (failures) printf("test_anim: %d failure(s)\n", failures);
     else printf("test_anim: ok\n");
     return failures != 0;

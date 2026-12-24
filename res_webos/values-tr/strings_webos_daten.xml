@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">Kaydedilemedi: depolama alanı dolu veya kilitli. ShrugTV denemeye devam ediyor.</string>
+    <string name="webos_backup_title">Verileri kaydet ve geri yükle</string>
+    <string name="webos_backup_summary">Telefonda dosya olarak: telefonu bağla, orada “Ayarlar”ı aç. Dosyada ayarlar, favoriler, geçmiş, istatistikler ve kendi temaların bulunur, oturum bulunmaz.</string>
+    <string name="webos_privacy_h_copy">İkinci kopya</string>
+    <string name="webos_privacy_copy">Uygulama bu verilerin (oturum dahil) ikinci bir kopyasını tutar ve bir dosya eksik ya da bozuk olduğunda onu kullanır: Windows\'ta %LOCALAPPDATA%\\ShrugTV\\backup klasöründe (taşınabilir sürüm: data\\copy), Android TV\'de uygulamanın başka uygulamaların okuyamadığı kendi alanında. Windows kaldırıcısı onu verilerinle birlikte, Android ise uygulamayla birlikte siler.</string>
+    <string name="webos_privacy_h_file">Verilerinin dosyası</string>
+    <string name="webos_privacy_file">Telefon sayfasındaki “Verileri kaydet”, ayarları, favorileri, izleme konumunu, geçmişi, istatistikleri ve kendi temalarını dokunduğun telefon ya da bilgisayardaki bir dosyaya yazar. Oturum içinde değildir. ShrugTV dosyayı hiçbir yere göndermez.</string>
+    <string name="webos_live_history_auto">İzlenen kanalları hatırla</string>
+    <string name="webos_live_history_auto_summary">Bir dakika izlenen canlı yayın burada ve kanal değiştiricide başa geçer. Birini kartının menüsünden, hepsini “Geçmişi temizle” ile kaldırabilirsin.</string>
+    <string name="webos_past_broadcasts_week">Yalnızca son yedi gün</string>
+    <string name="webos_vods_seen_summary">%90 veya daha fazlası ya da en az yarısı canlı izlenmiş; kanal sayfasında ve ana ekran satırlarında</string>
+</resources>

@@ -9,6 +9,7 @@
 #include "anim.h"
 #include "menu.h"
 #include "model.h"
+#include "mutedparts.h"
 #include "player.h"
 #include "types.h"
 #include "vodnav.h"
@@ -70,7 +71,6 @@ typedef struct {
     /* speed (9) */
     float rate;
     Menu speed;
-    float speed_h;
     int ok_seen;
     PvOverlay ov, ov_drawn;       /* ov_drawn: still fading out */
     Tween ov_fade;
@@ -107,6 +107,7 @@ void pv_seek_flush(void);        /* a debounced seek series goes out now (key re
 extern int pv_dbg_bridged;      /* testdrive vod_debounce: treat the recording as remuxed (the PC has no bridge) */
 #endif
 void pv_seek_relative(long delta_ms);
+void pv_skip_to(long ms);        /* goes on there, without a HUD text */
 void pv_jump_chapter(int dir);
 void pv_toggle_pause(void);
 void pv_save_progress(void);
@@ -134,6 +135,18 @@ void pv_card_fire(void);
 long pv_position(void);
 extern const float PV_SPEEDS[6];
 extern const char *const PV_SPEED_LABELS[6];
+
+/* pv_muted.c: the parts Twitch muted */
+void pv_muted_reset(void);
+int  pv_muted_tick(Uint32 now);  /* 1 = needs a redraw */
+void pv_muted_draw(void);        /* the note, in the note stack */
+int  pv_muted_ok(void);          /* OK on the plain picture: 1 = the note took it */
+int  pv_muted_button(void);      /* 1 = the bar offers to skip */
+void pv_muted_skip(void);
+const PlRange *pv_muted_parts(int *n);   /* for the timeline */
+#ifdef SHRUG_DESKTOP
+int  pv_muted_dbg(void);         /* the note: 0 none, 1 without, 2 with "OK skips" */
+#endif
 
 /* pv_draw.c */
 void  pv_draw_overlays(void);

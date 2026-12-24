@@ -5,11 +5,12 @@
  * like Android it does not load helix/users itself. Look in px (LazyColumn padding start 160, top 120, end 96,
  * bottom 96, items 48 apart): header Row (centred, 40 apart) of the 192 px avatar circle and a column 0.75 x 1432 =
  * 1074 px wide (12 apart): name 28 sp ExtraBold + LIVE badge 20 px right of it; sub-line 12 sp textMedium ("<game> ·
- * <n viewers>" live, "Offline" once checked, nothing before); stream title (live) or description, 12 sp textMuted,
- * 3 lines. 32 px below: Watch live / Open channel (primary, play icon, Bold, initial focus), Follow / Unfollow (only
+ * <n viewers>" live, "Offline" once checked, nothing before; behind "Offline" the next planned stream, tw_schedule.h,
+ *); stream title (live) or description, 12 sp textMuted, 3 lines.
+ * 32 px below: Watch live / Open channel (primary, play icon, Bold, initial focus), Follow / Unfollow (only
  * signed in, opens the Follow QR dialog), ★/☆ Favorite (selected while a favourite), 20 px apart. Then the video rows
  * past broadcasts, highlights, uploads, popular clips (7 days) as card rows (VodCard 320 px), each only with entries
- * left after the VodSeen filter; a StatusNote ("No videos ...") when all four are empty.
+ * left after the VodSeen filter; the shared empty/error state (emptystate.h) under the header when all four are empty.
  * Banner (browse-22): Android draws it only when Movie.bannerUrl is set, which nothing in the app fills, so it never
  * shows; Item has no banner field either. Instead the page has a picture backdrop like the home hero
  *: the top 1920 x 680 px (scrolling with the header) show the live stream's preview picture,
@@ -33,7 +34,9 @@
 #include "backdrop.h"
 #include "cards.h"
 #include "channel.h"
+#include "emptystate.h"
 #include "events.h"
+#include "fmt.h"
 #include "focus.h"
 #include "gfx.h"
 #include "icons_ids.h"
@@ -45,16 +48,19 @@
 #include "preview.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
 #include "scroll.h"
 #include "siderail.h"
 #include "store.h"
 #include "strings_ids.h"
 #include "tapi.h"
+#include "clock.h"
 #include "text.h"
 #include "theme.h"
 #include "tr.h"
 #include "tw_browse.h"
+#include "tw_schedule.h"
 #include "twitch.h"
 #include "widgets.h"
 #ifdef SHRUG_DESKTOP
@@ -88,6 +94,8 @@ typedef struct {
     Item stream;
     int live, live_checked;
     unsigned live_ask;            /* the live answer shown: its request's number (later answers of older ones lose) */
+    int plan_asked;
+    char plan[256];               /* offline: "Next stream: Today, 20:00 · Just Chatting", "" = none planned */
     int follows;                  /* -1 unknown */
     int favorite;
     int vod_mode;
@@ -103,10 +111,11 @@ typedef struct {
 typedef struct {
     Screen *s;
     unsigned gen, seq;
-    int what;                     /* 0..3 rows, 4 live check, 5 follow check */
+    int what;                     /* 0..3 rows, 4 live check, 5 follow check, 6 next planned stream */
     char uid[24], cursor[160], avatar[320];
     ItemList got;
     Item stream;
+    SchedNext plan;
     int rc;
     int follows_before;
     unsigned ask;                 /* live check: the request's number, live_asks at its start */
@@ -121,8 +130,8 @@ static const StrId TITLES[ROWS] = { S_channel_past_broadcasts, S_channel_highlig
 #define PAD_T 120.0f
 #define GAP 48.0f
 
-static TextStyle st_name(void) { return text_style(28, FW_EXTRABOLD); }
-static TextStyle st_small(void) { return text_style(12, FW_REGULAR); }
+static TextStyle st_name(void) { return text_style(FS_HEADLINE, FW_EXTRABOLD); }
+static TextStyle st_small(void) { return text_style(FS_TEXT, FW_REGULAR); }
 
 #ifdef SHRUG_DESKTOP
 static int channel_td_signed_in = -1;   /* testdrive: replays run signed out */
@@ -150,7 +159,7 @@ static void subline(const Ch *c, char *out, size_t n)
         if (c->stream.game[0]) snprintf(out, n, "%s \xC2\xB7 %s", c->stream.game, v);
         else snprintf(out, n, "%s", v);
     } else if (c->live_checked) {
-        snprintf(out, n, "%s", tr(S_channel_offline));
+        snprintf(out, n, "%s%s%s", tr(S_channel_offline), c->plan[0] ? " \xC2\xB7 " : "", c->plan);
     }
 }
 
@@ -167,11 +176,12 @@ typedef struct { float row_h, col_h, name_y, sub_y, text_y, avatar_y, btn_y, h; 
 static void head_geo(const Ch *c, HeadGeo *g)
 {
     TextStyle ns = st_name(), ss = st_small();
-    char sub[256];
+    char sub[320];
     subline(c, sub, sizeof sub);
     float y = 0;
     g->name_y = y;
     y += text_line_height(&ns);
+    g->sub_y = g->text_y = 0;
     if (sub[0]) { y += dp(6); g->sub_y = y; y += text_line_height(&ss); }
     const char *t = body_text(c);
     int blank = 1;
@@ -273,17 +283,27 @@ static float row_y(const Ch *c, int r)
     return y;
 }
 
+/* No row to show: the shared state (symbol, heading, line, "Try again") in the middle of what the header leaves, as on
+ * the category page */
+static float note_state(const Ch *c, int kind, EmptyState *e)
+{
+    *e = (EmptyState){ (NoteKind)kind, IC_home_clips, tr(S_channel_no_videos), NULL, NULL, 0 };
+    float need = w_empty_state_height(e, SCREEN_W - PAD_L - dp(48)), room = SCREEN_H - dp(60) - row_y(c, ROWS);
+    return room > need ? room : need;
+}
+
 static float content_h(const Ch *c)
 {
     float y = row_y(c, ROWS);
     int k;
-    if (note_kind(c, &k)) y += dp(60);
+    EmptyState e;
+    if (note_kind(c, &k)) y += note_state(c, k, &e);
     return y - GAP + dp(48);
 }
 
 static float strip_y(const Ch *c, int r)
 {
-    TextStyle ts = text_style(14, FW_BOLD);
+    TextStyle ts = text_style(FS_SECTION, FW_BOLD);
     return row_y(c, r) + text_line_height(&ts) + dp(10);
 }
 
@@ -298,8 +318,9 @@ static void scroll_to_focus(Ch *c, int animate)
         pos = strip_y(c, c->row);
         size = hc;
     } else if (c->area == FA_RETRY) {
+        EmptyState e;
         pos = row_y(c, ROWS);
-        size = dp(60);
+        size = note_state(c, NOTE_ERROR, &e);
     } else {
         HeadGeo g;
         head_geo(c, &g);
@@ -371,6 +392,7 @@ static void job_run(void *ud)
     if (j->what < 3) j->rc = twb_channel_videos(j->uid, KINDS[j->what], j->cursor, j->avatar, &j->got);
     else if (j->what == 3) j->rc = twb_channel_clips(j->uid, j->cursor, j->avatar, &j->got);
     else if (j->what == 4) j->rc = twb_live_stream(j->uid, &j->stream);
+    else if (j->what == 6) j->rc = tw_schedule_next(j->uid, &j->plan);
     else if (j->follows_before == -2) {
         j->rc = tw_follows_cached(j->uid, NETP_VISIBLE, 3000);   /* on open: the followed list first (#516) */
     } else {
@@ -478,6 +500,32 @@ static void pf_store(const ChJob *j)
     e->at[j->what] = app_now() ? app_now() : 1;
 }
 
+static void job_done(void *ud, int dropped);
+static ChJob *new_job(Screen *s, int what);
+
+/* The channel is offline: when does it go on? The text is made once and again on a return, not per
+ * frame. One request per visit at most, behind the page's own ones. */
+static void show_plan(Screen *s)
+{
+    Ch *c = s->st;
+    SchedNext p;
+    int r = c->live ? 0 : tw_schedule_peek(c->ch.user_id, &p);
+    c->plan[0] = 0;
+    if (r == 1) {
+        char when[64], next[160];
+        const char *what = p.game[0] ? p.game : p.title;
+        fmt_when(p.start_ms, wall_ms(), pref_str(PREF_pref_clock_time_format), when, sizeof when);
+        TRF(next, sizeof next, S_webos_plan_next, TA_S(when));
+        snprintf(c->plan, sizeof c->plan, "%s%s%s", next, what[0] ? " \xC2\xB7 " : "", what);
+    }
+    if (r < 0 && !c->plan_asked) {
+        ChJob *j = new_job(s, 6);
+        c->plan_asked = 1;
+        if (j && !jobs_submit(JP_BACKGROUND, s->gen, NULL, job_run, job_done, j)) free(j);
+    }
+    app_dirty();
+}
+
 /* a row or live answer into an open page */
 static void apply(Screen *s, ChJob *j)
 {
@@ -494,7 +542,10 @@ static void apply(Screen *s, ChJob *j)
                 if (!d) break;
                 *d = j->got.v[i];
                 /* UiUtils.applySavedVodPositions: recordings only */
-                if (d->kind == IT_VOD) d->progress_pct = progress_percent(d->vod_id, d->duration_s);
+                if (d->kind == IT_VOD) {
+                    d->progress_pct = progress_percent(d->vod_id, d->duration_s);
+                    d->seen = d->progress_pct < 0 && stats_saw_live(d);     /* */
+                }
             }
             z->has_cursor = j->got.cursor[0] != 0;
             snprintf(z->videos.cursor, sizeof z->videos.cursor, "%s", j->got.cursor);
@@ -510,9 +561,12 @@ static void apply(Screen *s, ChJob *j)
             c->live_ask = j->ask;
             if (j->rc == 1) { c->stream = j->stream; c->live = 1; }
             else if (j->rc == 0 && c->live_checked) c->live = 0;   /* a newer answer: ended meanwhile */
-            c->live_checked = 1;
+            if (j->rc >= 0) c->live_checked = 1;   /* no answer: nobody knows, the page does not say "Offline" */
             dwell(c);
+            if (c->live_checked) show_plan(s);
             app_dirty();
+        } else if (j->what == 6) {
+            if (j->rc >= 0) show_plan(s);
         } else if (j->what == 5) {
             if (j->rc >= 0) c->follows = j->rc;
             if (j->follows_before != -2 && j->follows_before != c->follows) {
@@ -539,7 +593,7 @@ static void job_done(void *ud, int dropped)
 }
 
 /* The pictures of a prefetched row (step 1): its first PF_PICS cards in exactly the size and mask
- * the page's VodCard asks for (cards.c wide_card: w_dp 160, 16:9, rad(10), the 800x450 URL), so the image cache's key
+ * the page's VodCard asks for (cards.c wide_card: w_dp 160, 16:9, rad(RAD_M), the 800x450 URL), so the image cache's key
  * matches and the page shows them at once. Before, the JSON came from the prefetch and the page still waited for its
  * pictures (page channel ready 2890 ms on the C3, 13 pictures of 1.3-1.9 s each). Group 0: they are not the page's
  * yet and must survive the menu closing; no visible flag, so pictures on screen go first. */
@@ -559,7 +613,7 @@ static void pf_pictures(const ItemList *l)
         memset(&rq, 0, sizeof rq);
         rq.w = (int)lroundf(w);
         rq.h = (int)lroundf(hc);
-        rq.radius = rad(10);
+        rq.radius = rad(RAD_M);
         item_card_pic_url(it->thumb, rq.w, rq.h, url, sizeof url);
         img_preload(url, &rq);
         got++;
@@ -621,10 +675,19 @@ static void more(Screen *s, int r)
     submit(s, j);
 }
 
-/* "Try again" (OK, or the network's return): every row from its first page */
+static void ask_live(Screen *s)
+{
+    ChJob *j = new_job(s, 4);
+    if (j) j->ask = live_ask_next();
+    submit(s, j);
+}
+
+/* "Try again" (OK, or the network's return): every row from its first page, and the live check if it had no answer
+ * either (a live channel stayed "Offline" after an outage) */
 static void retry_rows(Screen *s)
 {
     Ch *c = s->st;
+    if (!c->live_checked) ask_live(s);
     for (int r = 0; r < ROWS; r++) {
         c->rows[r].has_cursor = 1;
         c->rows[r].videos.cursor[0] = 0;
@@ -664,8 +727,9 @@ static void ch_enter(Screen *s, const void *arg)
     c->ch = *it;
     if (!c->ch.user_id[0] && it->kind == IT_CHANNEL) snprintf(c->ch.user_id, sizeof c->ch.user_id, "%s", it->id);
     /* Movie.description: the users lookup puts it into a channel item's title; a search hit's title is its last
-     * stream title and a stream's title is not a description */
-    if (it->kind == IT_CHANNEL && it->row != ROW_SEARCH) snprintf(c->desc, sizeof c->desc, "%s", it->title);
+     * stream title, that of a planned one is what it plans, and a stream's title is not a description */
+    if (it->kind == IT_CHANNEL && it->row != ROW_SEARCH && it->row != ROW_UPCOMING)
+        snprintf(c->desc, sizeof c->desc, "%s", it->title);
     c->follows = -1;
     c->favorite = fav_has(c->ch.user_id);
     const char *vs = pref_str(PREF_pref_vods_seen);
@@ -700,11 +764,7 @@ static void ch_enter(Screen *s, const void *arg)
      * context menu's, a second before), is the fresh answer: raised above and applied by pf_done, or shown above
      * (both asked, and the later answer won even when it was the older question) */
     int live_fresh = e && e->at[ROWS] && (Uint32)(app_now() - e->at[ROWS]) < PF_LIVE_MS;
-    if (!(e && (e->asked & (1u << ROWS))) && !live_fresh) {
-        ChJob *lj = new_job(s, 4);
-        if (lj) lj->ask = live_ask_next();
-        submit(s, lj);
-    }
+    if (!(e && (e->asked & (1u << ROWS))) && !live_fresh) ask_live(s);
     load_follow(s, -2);               /* before the rows: the focused button row shows Follow/Unfollow, one short request */
     w_net_mark(&c->net);              /* a prefetch on its way counts as this load */
     for (int r = 0; r < ROWS; r++) {
@@ -776,7 +836,11 @@ static void ch_pause(Screen *s)
     ps_dwell_clear();
     preview_want(s->gen, NULL, rectf(0, 0, 0, 0), 1);
 }
-static void ch_resume(Screen *s) { dwell(s->st); }
+static void ch_resume(Screen *s)
+{
+    if (((Ch *)s->st)->live_checked) show_plan(s);     /* the day, the language or the clock format may be another now */
+    dwell(s->st);
+}
 
 static int arrow(const KeyEv *k) { return k->act == KA_DOWN || k->act == KA_REPEAT; }
 
@@ -956,9 +1020,11 @@ static void ch_draw(Screen *s)
 {
     Ch *c = s->st;
     gfx_tag("channel");
-    /* gfx_begin_frame already cleared to the solid background: one full-screen pass fewer (home does the same) */
-    if (T.s.background != BG_SOLID) gfx_page_background(rectf(0, 0, SCREEN_W, SCREEN_H));
     float off = scroller_offset(&c->vert);
+    /* gfx_begin_frame already cleared to the solid background: one full-screen pass fewer (home does the same). The
+     * page scrolls up with the backdrop, whose gradient ends in the page's colours */
+    if (T.s.background != BG_SOLID)
+        gfx_page_part(rectf(0, -(off < BACKDROP_H ? off : BACKDROP_H), SCREEN_W, SCREEN_H), rectf(0, 0, SCREEN_W, SCREEN_H));
     HeadGeo g;
     head_geo(c, &g);
     float top = PAD_T - off;
@@ -1010,11 +1076,10 @@ static void ch_draw(Screen *s)
         const char *name = c->ch.name[0] ? c->ch.name : c->ch.login;
         TextMetrics nm = text_draw(name, &ns, &nb, cx, top + g.name_y, T.c.text);
         if (c->live) {
-            TextStyle bs = text_style(8, FW_BOLD);
-            float bh = text_line_height(&bs) + dp(4);
+            float bh = w_live_badge_h();
             w_live_badge(cx + nm.w + dp(10), top + g.name_y + (float)lroundf((text_line_height(&ns) - bh) / 2), 0);
         }
-        char sub[256];
+        char sub[320];
         subline(c, sub, sizeof sub);
         TextBox one = { col_w(), 1, TXT_LEFT };
         if (sub[0]) text_draw(sub, &ss, &one, cx, top + g.sub_y, T.c.textMedium);
@@ -1044,9 +1109,13 @@ static void ch_draw(Screen *s)
         w_cardrow(c, &cr, y, on);
     }
     int kind;
-    if (note_kind(c, &kind))
-        w_status_note(fid(c, 2, 0), (NoteKind)kind, tr(S_channel_no_videos), PAD_L, row_y(c, ROWS) - off,
-                      c->area == FA_RETRY && !c->rail.on);
+    if (note_kind(c, &kind)) {
+        EmptyState e;
+        float h = note_state(c, kind, &e);
+        int on = c->area == FA_RETRY && !c->rail.on;
+        w_empty_state(fid(c, 2, 0), &e, rectf(PAD_L, row_y(c, ROWS) - off, SCREEN_W - PAD_L - dp(48), h), on,
+                      on && pressed, NULL);
+    }
     rail_draw_st(&c->rail, &c->rail, -1);
     gfx_tag(NULL);
 }
@@ -1084,7 +1153,7 @@ void channel_route(const struct NavArg *a)
 #ifdef SHRUG_DESKTOP
 /* testdrive: channel_signed_in <0|1|auto> - stands in for acc_profile_loaded (replays run signed out);
  * channel_is <what> <value> - focus (button:<n>|row:<r>:<col>|retry), live, follows, favorite, rows (visible count),
- * row<r> (loaded count), backdrop (none|live|opener|vod: the picture's source) */
+ * row<r> (loaded count), backdrop (none|live|opener|vod: the picture's source), plan (the text behind "Offline") */
 REGISTER_TD("channel_signed_in", td_channel_signed_in);
 int td_channel_signed_in(const char *args)
 {
@@ -1125,14 +1194,14 @@ int td_channel_offline(const char *args)
     c->live = 0;
     c->live_checked = 1;
     c->live_ask = ~0u;            /* a live answer still on its way loses */
-    app_dirty();
+    show_plan(s);
     return 0;
 }
 
 REGISTER_TD("channel_is", td_channel_is);
 int td_channel_is(const char *args)
 {
-    char *av[3], buf[200], got[64];
+    char *av[3], buf[300], got[256];
     Screen *s = nav_find(&channel_def);
     if (!s || td_args(args, av, 3, buf, sizeof buf) < 2) { td_fail("channel_is: no channel page / usage"); return 1; }
     Ch *c = s->st;
@@ -1142,8 +1211,10 @@ int td_channel_is(const char *args)
         else if (c->area == FA_RETRY) snprintf(got, sizeof got, "retry");
         else snprintf(got, sizeof got, "row:%d:%d", c->row, c->col[c->row]);
     } else if (!strcmp(av[0], "live")) snprintf(got, sizeof got, "%d", c->live);
+    else if (!strcmp(av[0], "checked")) snprintf(got, sizeof got, "%d", c->live_checked);
     else if (!strcmp(av[0], "follows")) snprintf(got, sizeof got, "%d", c->follows);
     else if (!strcmp(av[0], "favorite")) snprintf(got, sizeof got, "%d", c->favorite);
+    else if (!strcmp(av[0], "plan")) snprintf(got, sizeof got, "%s", c->plan);
     else if (!strcmp(av[0], "backdrop")) {
         static const char *const names[] = { "none", "live", "opener", "vod" };
         int src;

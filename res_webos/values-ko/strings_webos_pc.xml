@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the PC keyboard and mouse, shown with the keyboard profile (the
+     Windows app) only. The English file explains them. -->
+<resources>
+    <string name="webos_number_hint_pc">숫자를 입력하거나 왼쪽/오른쪽으로 %1$d씩 바꾸세요. Enter를 누르면 저장돼요.</string>
+    <string name="webos_follow_title_pc">Twitch에서 팔로우</string>
+    <string name="webos_follow_hint_pc">브라우저에서 페이지를 열거나 Twitch 앱으로 코드를 스캔해 팔로우하거나 언팔로우하세요. 그다음 Esc를 눌러 닫으세요.</string>
+    <string name="webos_tour_key_chat_keys_pc">F5 또는 C: 채팅 켜기/끄기</string>
+    <string name="webos_tour_key_volume_keys_pc">+ 와 −, Ctrl+화살표 또는 마우스 휠: 볼륨, 0 또는 M: 음소거</string>
+    <string name="webos_tour_key_pause_pc">스페이스 또는 K: 일시정지와 재생</string>
+    <string name="webos_tour_key_full_pc">F 또는 F11: 전체 화면 켜기/끄기</string>
+</resources>

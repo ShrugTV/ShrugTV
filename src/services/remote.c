@@ -5,14 +5,19 @@
  *    screen; "del" is the delete key, never Back; unknown names are ignored; nothing happens while the app is not in
  *    front (Android: no resumed activity).
  *  - "text": up to 200 UTF-16 units for the focused text field (the top screen's text()).
- *  - "cmd": the hub commands of HubCommandRouter.NAMES; "chat_message" only with pref_companion_chat; the payload is
- *    a JSON string (missing or null = "", a number or boolean as its text, an object or array drops the message).
+ *  - "cmd": the hub commands of HubCommandRouter.NAMES; the payload is a JSON string (missing or null = "", a number
+ *    or boolean as its text, an object or array drops the message).
+ *  - "cmd" chat_message goes out in the user's name, so only a paired phone may send one,
+ *    whatever the PIN switch says for the rest of the page, and only with pref_companion_chat. It carries the page's
+ *    number "n" and is always answered: "chat_sent" {"n","ok"[,"code","text"]}, code "pair" and "off" from here, the
+ *    rest from chatsend.c (chat_panel_send).
  * The handlers run on the httpd thread; the key layer queues to the main thread, the foreground check runs there.
  */
 #include "app.h"
 #include "events.h"
 #include "keys.h"
 #include "reg.h"
+#include "chatpanel.h"
 #include "hub.h"
 #include "httpd.h"
 #include "prefs.h"
@@ -129,19 +134,48 @@ void remote_ws_text(struct WsConn *conn_, const struct Sj *msg_)
     remote_type(s);
 }
 
+typedef struct { unsigned ws; int no; char text[]; } ChatMsgIn;
+
+static void chat_main(void *ud)
+{
+    ChatMsgIn *m = ud;
+    chat_panel_send(m->text, m->ws, m->no);
+    free(m);
+}
+
+static void chat_message(struct WsConn *conn, int no, const char *text)
+{
+    const char *code = !pref_bool(PREF_pref_companion_chat) ? "off" : !ws_device(conn)[0] ? "pair" : NULL;
+    if (code) {
+        char d[64];
+        snprintf(d, sizeof d, "{\"n\":%d,\"ok\":false,\"code\":\"%s\"}", no, code);
+        LOGI(TAG, "chat message from the phone refused: %s", code);
+        ws_send(conn, "chat_sent", d);
+        return;
+    }
+    ChatMsgIn *m = malloc(sizeof *m + strlen(text) + 1);
+    if (!m) return;
+    m->ws = ws_id(conn);
+    m->no = no;
+    strcpy(m->text, text);
+    app_post(chat_main, m);
+}
+
 REGISTER_WS("cmd", remote_ws_cmd);
 void remote_ws_cmd(struct WsConn *conn_, const struct Sj *msg_)
 {
-    (void)conn_;
     const char *name, *payload = "";
     if (!msg_ || g_str(sj_get(msg_, "name"), &name) != 0) return;
-    if (!strcmp(name, "chat_message") && !pref_bool(PREF_pref_companion_chat)) return;
     int known = 0;
     for (size_t i = 0; i < sizeof CMD_NAMES / sizeof *CMD_NAMES; i++) known |= !strcmp(name, CMD_NAMES[i]);
     if (!known) return;
     const Sj *p = sj_get(msg_, "payload");
     if (p && p->type != SJ_NULL && g_str(p, &payload) != 0) {
         LOGD(TAG, "message: payload of %s is not a string", name);
+        return;
+    }
+    if (!strcmp(name, "chat_message")) {
+        chat_message(conn_, (int)sj_ll(msg_, "n", 0), payload);
         return;
     }
     hub_dispatch(name, payload);

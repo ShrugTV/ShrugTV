@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the chat (package chat). -->
+<resources>
+    <!-- the chat falls back to a connection without encryption (chatnet.c) -->
+    <string name="webos_chat_unencrypted">채팅이 암호화되지 않았습니다. 여기서는 암호화된 연결을 할 수 없습니다</string>
+    <!-- why a chat message was not sent, after "Message not sent: " (chatsend.c) -->
+    <string name="webos_chat_err_sign_in">Twitch에 다시 로그인하세요</string>
+    <string name="webos_chat_err_forbidden">이 채팅에는 글을 쓸 수 없습니다</string>
+    <string name="webos_chat_err_banned">이 채팅에서 차단되었습니다</string>
+    <string name="webos_chat_err_timeout">이 채팅에서 잠시 채팅이 정지되었습니다</string>
+    <string name="webos_chat_err_too_fast">메시지가 너무 많습니다. 잠시 기다리세요</string>
+    <string name="webos_chat_err_too_long">메시지가 너무 깁니다</string>
+    <string name="webos_chat_err_duplicate">방금 같은 메시지를 보냈습니다</string>
+    <string name="webos_chat_err_held">관리자가 먼저 확인합니다</string>
+    <string name="webos_chat_err_blocked">채널 규칙에 따라 차단되었습니다</string>
+    <string name="webos_chat_err_verify">이 채널은 인증된 전화번호나 이메일이 필요합니다</string>
+    <!-- why a chat message from the phone page or Home Assistant was not sent (chatsend.c) -->
+    <string name="webos_chat_err_no_chat">열려 있는 라이브 채팅이 없습니다</string>
+    <string name="webos_chat_err_signed_out">ShrugTV가 Twitch에 로그인되어 있지 않습니다</string>
+    <!-- the head line of an announcement in the chat; %1$s = who made it (chatview.c) -->
+    <string name="webos_chat_announcement">%1$s님의 공지</string>
+</resources>

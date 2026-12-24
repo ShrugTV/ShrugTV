@@ -1,6 +1,7 @@
 /* Package header of P31 (notify and lifecycle; not a contract: only P31's own files include it).
  *   quiet.c      pure rules: quiet hours (QuietHours.kt), the live card gate (LiveCardGate.kt)
- *   notify.c     the live ticker (LiveNotificationTicker.kt): 60 s poll of the followed live streams while in front
+ *   notify.c     the live ticker (LiveNotificationTicker.kt): 60 s poll of the followed live streams while in front,
+ *                newly live channels and the category changes of the favorites
  *   livecard.c   the "X is live" card inside the player (a PlayerExt; PlayerCards.kt, PlayerCardsController.kt)
  *   startres.c   "Open the last channel on start" (StartResume.kt) and the 15 min player restore (PlayerRestore)
  *   lifecycle.c  foreground/background: ticker on/off, companion linger 120 s (login_misc-29)
@@ -22,6 +23,10 @@ enum {
 /* quiet.c */
 int  quiet_is_quiet(int enabled, long long from, long long to, int hour);
 int  livecard_gate(long long now_ms, long long last_ms, long long channel_id, long long current_id, int other_card_up);
+/* "Only for these categories": list = names separated by commas (or semicolons), "" = every
+ * category. An entry fits a name that has it at the start of a word, in any case: "dota" fits "Dota 2", "art" does not
+ * fit "Smart". */
+int  category_wanted(const char *list, const char *name);
 
 /* notify.c */
 void notify_start(void);              /* startTicker: no-op while running; first poll at once */
@@ -30,8 +35,12 @@ int  notify_running(void);
 /* One newly live channel of a poll (after the first): hub event, EV_NOTIFY, then card or toast by the settings. */
 void notify_newly_live(const Item *it);
 
-/* livecard.c: offers a channel to the open player's card; 1 = shown, 0 = refused by the gate (dropped, no toast) */
-int  livecard_offer(const Item *it);
+/* One poll answer: the first one only takes stock, later ones are compared with it (takes nothing out of l). */
+void notify_answer(ItemList *l);
+
+/* livecard.c: offers a channel to the open player's card, "is live" or, with category, "switched category"; 1 = shown,
+ * 0 = refused by the gate (dropped, no toast) */
+int  livecard_offer(const Item *it, int category);
 int  livecard_shown(Item *out);       /* 1 = a card is up (copied when out != NULL) */
 
 /* startres.c (pure parts, tests/test_startres.c) */

@@ -82,6 +82,34 @@ int main(void)
     CHECK_EQ(v.v[1].ms, 10000);
     CHECK_EQ(v.v[1].attempt, 1);
 
+    /* the TV swallowed the play after the buffer filled: reload after 4 s of the stall, not 10 */
+    health_init(&h);
+    run(&h, -1000, 1, 1, 0, 1, pos_0);
+    v = run(&h, 0, 3, 1, 1, 0, pos_0);
+    health_set_play_lost(&h, 1);
+    append(&v, run(&h, 3000, 2, 1, 1, 0, pos_0));
+    CHECK_EQ(count(&v, HV_RELOAD), 1);
+    for (int i = 0; i < v.n; i++) if (v.v[i].type == HV_RELOAD) CHECK_EQ(v.v[i].ms, 4000);
+    /* a frozen picture, a play that came through after all and a new item keep the 10 s */
+    health_init(&h);
+    run(&h, 0, 5, 1, 0, 1, pos_t);
+    health_set_play_lost(&h, 1);
+    v = run(&h, 5000, 8, 1, 0, 1, pos_4000);
+    CHECK_EQ(count(&v, HV_RELOAD), 0);
+    for (int k = 0; k < 2; k++) {
+        health_init(&h);
+        run(&h, -1000, 1, 1, 0, 1, pos_0);
+        health_set_play_lost(&h, 1);
+        if (k) {
+            health_reset(&h, 1);
+            run(&h, -500, 1, 1, 0, 1, pos_0);
+        } else {
+            health_set_play_lost(&h, 0);
+        }
+        v = run(&h, 0, 10, 1, 1, 0, pos_0);
+        CHECK_EQ(count(&v, HV_RELOAD), 0);
+    }
+
     /* frozenPictureCountsFromTheLastMovement */
     health_init(&h);
     run(&h, 0, 5, 1, 0, 1, pos_t);

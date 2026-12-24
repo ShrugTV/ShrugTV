@@ -28,6 +28,7 @@
 #define CURL_DISABLE_KERBEROS_AUTH 1
 #define CURL_DISABLE_NEGOTIATE_AUTH 1
 #define CURL_DISABLE_AWS 1
+#define CURL_DISABLE_HTTPSIG 1
 #define CURL_DISABLE_NETRC 1
 #define CURL_DISABLE_PROGRESS_METER 1
 
@@ -35,6 +36,10 @@
 #define USE_MBEDTLS 1
 #define USE_IPV6 1
 #define USE_THREADS_POSIX 1
+/* What newer versions (8.24) ask instead; without these two they look names up in the calling thread, where no timeout
+ * ends it */
+#define HAVE_THREADS_POSIX 1
+#define USE_RESOLV_THREADED 1
 #define USE_UNIX_SOCKETS 1
 
 /* headers */

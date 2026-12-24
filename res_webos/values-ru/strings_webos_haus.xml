@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Assistant connection and category change of favorites. -->
+<resources>
+    <string name="webos_mqtt_off">Выключено</string>
+    <string name="webos_mqtt_no_address">Адрес брокера ещё не указан</string>
+    <string name="webos_mqtt_connecting">Подключение …</string>
+    <string name="webos_mqtt_connected">Подключено к %1$s</string>
+    <string name="webos_mqtt_login">Вход отклонён – проверь пользователя и пароль</string>
+    <string name="webos_mqtt_refused">Брокер отклоняет подключение</string>
+    <string name="webos_mqtt_unreachable">Брокер недоступен: %1$s</string>
+    <string name="webos_mqtt_host">Адрес не найден: %1$s</string>
+    <string name="webos_mqtt_cert">Сертификат брокера не заслуживает доверия</string>
+    <string name="webos_mqtt_tls">Нет шифрованного подключения к брокеру</string>
+    <string name="webos_mqtt_lost">Связь потеряна, новая попытка …</string>
+    <string name="webos_mqtt_login_toast">Home Assistant: брокер отклоняет вход. Проверь пользователя и пароль в настройках.</string>
+    <string name="settings_category_change">Смена категории избранных каналов</string>
+    <string name="settings_category_change_summary">Показывает уведомление, когда избранный канал меняет категорию, не чаще раза в две минуты</string>
+    <string name="settings_category_only">Только для этих категорий</string>
+    <string name="settings_category_only_summary">Через запятую, например Minecraft, Dota 2. Пусто: любая смена</string>
+    <string name="webos_category_card">%1$s меняет категорию</string>
+    <string name="webos_category_toast">%1$s: теперь %2$s</string>
+</resources>

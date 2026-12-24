@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- error card on the LG: a TS stream and no FFmpeg -->
+    <string name="webos_perr_library">This TV lacks the library that unpacks this stream.</string>
+</resources>

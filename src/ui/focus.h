@@ -1,5 +1,6 @@
 /* CONTRACT v1 - owner: P00b, implemented by P08. Destination: src/ui/focus.h.
- * Animated focus effects per element (theme.md 4): 300 ms in, 500 ms out, 120 ms press shrink (EASE_LINEAR_OUT_SLOW_IN).
+ * Animated focus effects per element (theme.md 4): 300 ms in, 500 ms out, 120 ms press shrink (EASE_LINEAR_OUT_SLOW_IN),
+ * at once with "Animations: Off" (anim_still).
  * Scale per kind: cards T.s.focusScale, buttons 1.10 (1.0 when focusScale is 1.0), nav 1.1, list rows 1.0, library
  * buttons 1.1 without border (theme-v3), colour swatches 1.1 with a fixed 3 dp frame. Border/glow per T.s.focusStyle
  * (BORDER, GLOW, SCALE) on cards only; buttons, nav items and library buttons have no frame and a soft shadow, list
@@ -39,12 +40,16 @@ FocusLook focus_fx(FocusId id, FocusKind kind, int focused, int pressed);
 void focus_glow(Rectf r, float radius_px, const FocusLook *f);   /* before the content */
 void focus_ring(Rectf r, float radius_px, const FocusLook *f);   /* after the content */
 void focus_ring_circle(float cx, float cy, float r, const FocusLook *f);
+/* v1 append: the look for an element over video: frame and glow in the focus colour of TV; a light
+ * skin's own is dark and vanished on the player's scrims */
+void focus_over_video(FocusLook *f);
 /* Draw order helper: for i in 0..n-1 of a row returns the index to draw so that focus_i comes last. */
 int  focus_draw_order(int i, int focus_i, int n);
 void focus_gc(void);              /* end of frame: forget ids that were not drawn */
 /* v1 append (P08): pointer hit list. focus_glow/focus_ring/focus_ring_circle report the rect of
  * the element of the latest focus_fx; an element drawn without them calls focus_hit_rect itself. Queries answer from
- * the last finished frame (frame px, the topmost element wins). */
+ * the last finished frame (frame px, the topmost element wins). Id 0 is a panel: it hides the elements beneath it
+ * (the on-screen keyboard). Elements under a cover (focus_cover) are not in the list. */
 void   focus_hit_rect(FocusId id, Rectf r, int focused);      /* local px: current transform and clip apply */
 int    focus_hit_at(float x, float y, FocusId *id, Rectf *r); /* 1 = an element lies under the point */
 int    focus_hit_focused(FocusId *id, Rectf *r);              /* 1 = the focused element of the last frame */
@@ -68,8 +73,8 @@ void   focus_draw_tip(void);                     /* app.c, the last thing of a f
 
 /* v1 append: no focus under a dialog. A modal overlay names a probe that says whether it covers
  * the page now (dialog.c: dialog_open); while it does, every element drawn before the overlay's own draw called
- * focus_cover_drawn() in this frame looks unfocused and unhovered (focus_fx, focus_lit) and reports no focus in the
- * hit list, so the page beneath shows one focus place less. The overlay's elements light again from that call until
+ * focus_cover_drawn() in this frame looks unfocused and unhovered (focus_fx, focus_lit) and is missing in the hit
+ * list, so the page beneath shows no focus and takes no pointer. The overlay's elements light again from that call until
  * the frame ends (focus_gc). One probe at a time; NULL removes it. */
 void   focus_cover(int (*covers)(void));
 void   focus_cover_drawn(void);

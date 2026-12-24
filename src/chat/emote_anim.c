@@ -17,7 +17,8 @@
  * second) and ea_draw asks for the next frame with app_dirty_at at the next grid point where a drawn emote changes.
  * Nothing drawn, nothing asked: a hidden chat or a still chat draws 0 frames.
  * Memory: at most 2 MB per emote (frames dropped evenly beyond that, their delays added to the kept ones), 16 MB in
- * all (least recently drawn first out).
+ * all (least recently drawn first out; ea_set_budget has less on a small device and behind another app). The finished
+ * atlas also goes to the disk (emotedisk.c): an emote that comes again is neither loaded nor decoded.
  *
  * The frame meter of the statistics overlay (EmoteFrameMeter.kt, U5): every frame step of a drawn emote ticks it;
  * windows of 3 s give "n emotes x fps each = frames/s".
@@ -41,6 +42,12 @@
 /* The chat view laid out an emote picture (static_url = what it draws when not animated). animated =
  * pref_chat_usegifs of this chat; emote_px = the drawn height. Cheap; called for every placed emote. */
 void ea_bind(const char *static_url, const Emote *e, int animated, int emote_px);
+/* A GIF of a message, key and file are the same URL; px = the height it is drawn with. It may be
+ * bigger than an emote (ENTRY_GIF_BYTES). */
+void ea_bind_gif(const char *url, int animated, int px);
+/* Width by height of a loaded animation: 1 = known, 0 = still on its way, -1 = there is none (draw the still) */
+int  ea_aspect(const char *url, float *aspect);
+unsigned ea_changes(void);      /* counts every GIF that arrived or failed: a row can take its place now */
 /* Draws the animation's current frame into dst when static_url is bound to a loaded animation: 1 = drawn (or
  * nothing to draw yet for a Twitch emote), 0 = draw the still picture yourself. */
 int  ea_draw(const char *static_url, Rectf dst);
@@ -48,8 +55,11 @@ int  ea_draw(const char *static_url, Rectf dst);
 int  ea_meter(float *frames_per_s, int *emotes);
 /* Draws s with a 7TV paint at (x, y) (top of the line box, like text_draw); bold = the synthetic bold copy */
 void ea_paint_text(const char *s, const TextStyle *ts, float x, float y, const SwPaint *p, int bold);
-/* Frees every animation (settings "Clear caches") */
+/* Frees every animation, in memory and on disk (settings "Clear caches") */
 void ea_clear(void);
+/* What the animations may hold (16 MB at the start); trims at once: in front never one the last frames drew, behind
+ * another app the least recently drawn first, whatever it was (membudget.c). Main thread. */
+void ea_set_budget(size_t bytes);
 
 /* ---- pure (tests) ---- */
 #define EA_STEP_MS 40                       /* 25 frame steps a second at most */
@@ -220,7 +230,9 @@ void ea_meter_tick(EaMeter *m, unsigned id, Uint32 now)
 #ifndef EMOTE_ANIM_PURE
 
 #include "app.h"
+#include "emotedisk.h"
 #include "gfx.h"
+#include "imgcheck.h"
 #include "log.h"
 #include "net.h"
 #include "reg.h"
@@ -230,6 +242,8 @@ void ea_meter_tick(EaMeter *m, unsigned id, Uint32 now)
 
 #define MAX_ANIM 512
 #define ENTRY_MAX_BYTES (2u << 20)
+#define ENTRY_GIF_BYTES (4u << 20)
+#define URL_MAX 360              /* a GIF of Giphy carries a long query (ChatMsg.gif_url) */
 #define BUDGET_ANIM (16u << 20)
 #define MAX_FRAMES 256
 #define MAX_DOWNLOAD (6L << 20)
@@ -240,11 +254,12 @@ SDL_Surface *img_scale_crop(SDL_Surface *src, int w, int h);
 typedef enum { A_IDLE, A_QUEUED, A_LOADING, A_DECODED, A_READY, A_FAILED } AState;
 
 typedef struct {
-    char key[200];          /* the still picture's URL; "" = free slot */
-    char url[200];          /* the animated file */
+    char key[URL_MAX];      /* the still picture's URL; "" = free slot */
+    char url[URL_MAX];      /* the animated file */
     unsigned hash;
     int px;                 /* drawn height */
-    int twitch;
+    int twitch;             /* the still is the same download: draw nothing until this one is there */
+    int gif;                /* a GIF of a message: ENTRY_GIF_BYTES */
     int enabled;            /* animated emotes on in the chat that bound it */
     AState st;
     /* filled by the thread (DECODED), the atlas uploaded on the main thread (READY) */
@@ -263,11 +278,12 @@ static pthread_mutex_t A_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t A_work = PTHREAD_COND_INITIALIZER;
 static int thread_up;
 static unsigned long seq_no;
-static size_t total_bytes;
+static size_t total_bytes, budget = BUDGET_ANIM;
 static int max_tex = 2048;
 static int api = -1;
 static EaMeter meter;
 static int upload_posted;
+static unsigned gif_changes;            /* main thread, under the lock */
 
 typedef IMG_Animation *(SDLCALL *LoadAnimFn)(SDL_RWops *, int);
 typedef void (SDLCALL *FreeAnimFn)(IMG_Animation *);
@@ -347,15 +363,39 @@ static Anim *slot(void)
     return best;
 }
 
+static void bind(const char *url, const char *au, int same_file, int gif, int px);
+
 void ea_bind(const char *url, const Emote *e, int animated, int px)
 {
     if (!url || !*url || !e) return;
+    char au[200];
+    bind(url, animated && ea_anim_url(e, url, au, sizeof au) ? au : NULL, e->provider == EMOTES_TWITCH, 0, px);
+}
+
+void ea_bind_gif(const char *url, int animated, int px)
+{
+    if (url && *url && strlen(url) < URL_MAX) bind(url, animated ? url : NULL, 1, 1, px);
+}
+
+int ea_aspect(const char *url, float *aspect)
+{
+    pthread_mutex_lock(&A_lock);
+    Anim *a = find(url, str_hash(url));
+    int r = !a || !a->enabled || a->st == A_FAILED ? -1 : a->fw > 0 && a->fh > 0 ? 1 : 0;
+    if (r == 1) *aspect = (float)a->fw / (float)a->fh;
+    pthread_mutex_unlock(&A_lock);
+    return r;
+}
+
+unsigned ea_changes(void) { return gif_changes; }
+
+/* au = the animated file, NULL = none or not wanted */
+static void bind(const char *url, const char *au, int same_file, int gif, int px)
+{
     unsigned h = str_hash(url);
     pthread_mutex_lock(&A_lock);
     Anim *a = find(url, h);
-    char au[200];
-    int can = animated && ea_anim_url(e, url, au, sizeof au);
-    if (!can) {
+    if (!au) {
         if (a) a->enabled = 0;
         pthread_mutex_unlock(&A_lock);
         return;
@@ -372,7 +412,8 @@ void ea_bind(const char *url, const Emote *e, int animated, int px)
     }
     if (a) {
         snprintf(a->url, sizeof a->url, "%s", au);
-        a->twitch = e->provider == EMOTES_TWITCH;
+        a->twitch = same_file;
+        a->gif = gif;
         a->enabled = 1;
         a->used = frame_now();
         if (a->px != px && !busy(a)) {      /* another emote size (Adjust chat): decode again when drawn */
@@ -387,7 +428,7 @@ void ea_bind(const char *url, const Emote *e, int animated, int px)
 /* ---- the decode thread ---- */
 
 /* frames of the animation into one atlas of fh-high cells; NULL when it does not decode */
-static SDL_Surface *build_atlas(IMG_Animation *an, int px, int *fw, int *fh, int *cols, int *nout, int **ends_out)
+static SDL_Surface *build_atlas(IMG_Animation *an, int px, size_t most, int *fw, int *fh, int *cols, int *nout, int **ends_out)
 {
     if (!an || an->count < 1 || an->w <= 0 || an->h <= 0) return NULL;
     int h = px > 0 ? px : an->h;
@@ -396,7 +437,7 @@ static SDL_Surface *build_atlas(IMG_Animation *an, int px, int *fw, int *fh, int
     if (w > max_tex) w = max_tex;
     size_t per = (size_t)w * (size_t)h * 4;
     int keep = an->count;
-    int by_bytes = (int)(ENTRY_MAX_BYTES / (per ? per : 1));
+    int by_bytes = (int)(most / (per ? per : 1));
     if (by_bytes < 1) by_bytes = 1;
     if (keep > by_bytes) keep = by_bytes;
     if (keep > MAX_FRAMES) keep = MAX_FRAMES;
@@ -457,6 +498,24 @@ static Anim *next_job(void)            /* lock held: the oldest queued */
 
 static void upload_cb(void *ud);
 
+/* "emotes: <n> from disk (<ms> ms each), <n> loaded (<ms> ms each)" when the queue is empty, once a minute at most;
+ * decode thread */
+static struct { int disk, net, disk_all, net_all; Uint32 disk_ms, net_ms, at; } tally;
+
+static void tally_add(int disk, Uint32 ms, int queue_empty)
+{
+    if (disk) { tally.disk++; tally.disk_all++; tally.disk_ms += ms; }
+    else { tally.net++; tally.net_all++; tally.net_ms += ms; }
+    Uint32 now = SDL_GetTicks();
+    if (!queue_empty || (tally.at && now - tally.at < 60000)) return;
+    LOGI("anim", "emotes: %d from disk (%u ms each), %d loaded (%u ms each)", tally.disk,
+         (unsigned)(tally.disk ? tally.disk_ms / (Uint32)tally.disk : 0), tally.net,
+         (unsigned)(tally.net ? tally.net_ms / (Uint32)tally.net : 0));
+    tally.disk = tally.net = 0;
+    tally.disk_ms = tally.net_ms = 0;
+    tally.at = now ? now : 1;
+}
+
 static void *decode_thread(void *unused)
 {
     (void)unused;
@@ -468,9 +527,10 @@ static void *decode_thread(void *unused)
             continue;
         }
         a->st = A_LOADING;
-        char url[200];
+        char url[URL_MAX];
         snprintf(url, sizeof url, "%s", a->url);
         int px = a->px;
+        size_t most = a->gif ? ENTRY_GIF_BYTES : ENTRY_MAX_BYTES;
         pthread_mutex_unlock(&A_lock);
 
         NetOpts o;
@@ -478,15 +538,20 @@ static void *decode_thread(void *unused)
         o.prio = NETP_IMAGE;
         o.timeout_ms = 15000;
         o.max_bytes = MAX_DOWNLOAD;
-        Buf b;
-        SDL_Surface *atlas = NULL;
+        Buf b = { 0 };
         int fw = 0, fh = 0, cols = 0, n = 0, *ends = NULL;
-        if (net_request_ex(url, &o, &b) == 0 && b.status == 200 && b.len) {
+        Uint32 t0 = SDL_GetTicks();
+        SDL_Surface *atlas = emote_disk_get(url, px, max_tex, &fw, &fh, &cols, &n, &ends);
+        int disk = atlas != NULL;
+        /* imgcheck.c refuses a broken file and one too big when decoded: the emote stays still */
+        if (!disk && net_request_ex(url, &o, &b) == 0 && b.status == 200 &&
+            imgcheck_ok(b.data, b.len, 1)) {
             SDL_RWops *rw = SDL_RWFromConstMem(b.data, (int)b.len);
             IMG_Animation *an = rw ? load_anim(rw, 1) : NULL;
             if (an) {
-                atlas = build_atlas(an, px, &fw, &fh, &cols, &n, &ends);
+                atlas = build_atlas(an, px, most, &fw, &fh, &cols, &n, &ends);
                 free_anim(an);
+                if (atlas) emote_disk_put(url, px, atlas, fw, fh, cols, n, ends);
             }
             app_perf_add(&app_perf_mut()->img_decodes, 1);
         }
@@ -504,12 +569,13 @@ static void *decode_thread(void *unused)
             atlas = NULL;
             ends = NULL;
         }
-        int post = !upload_posted;
+        int post = !upload_posted, queue_empty = !next_job();
         upload_posted = 1;
         pthread_mutex_unlock(&A_lock);
         if (atlas) SDL_FreeSurface(atlas);
         free(ends);
         if (post) app_post(upload_cb, NULL);
+        tally_add(disk, SDL_GetTicks() - t0, queue_empty);
         pthread_mutex_lock(&A_lock);
     }
     return NULL;
@@ -519,10 +585,11 @@ static void *decode_thread(void *unused)
 static void trim(void)
 {
     Uint64 f = frame_now();
-    while (total_bytes > BUDGET_ANIM) {
+    int seen = app_foreground();           /* what the last frames drew stays, but not while nobody sees it */
+    while (total_bytes > budget) {
         Anim *old = NULL;
         for (int i = 0; i < MAX_ANIM; i++)
-            if (A[i].st == A_READY && A[i].used + 1 < f && (!old || A[i].used < old->used)) old = &A[i];
+            if (A[i].st == A_READY && (!seen || A[i].used + 1 < f) && (!old || A[i].used < old->used)) old = &A[i];
         if (!old) break;
         drop_frames(old);
         old->st = A_IDLE;
@@ -562,6 +629,14 @@ static void upload_cb(void *ud)
             a->st = A_FAILED;
         }
         redraw = a->used + 2 >= frame_now();      /* drawn lately: show it */
+    }
+    static int failed_seen;
+    int failed = 0;
+    for (int i = 0; i < MAX_ANIM; i++) failed += A[i].gif && A[i].st == A_FAILED;
+    if (failed != failed_seen || (a && a->gif)) {
+        failed_seen = failed;
+        gif_changes++;
+        redraw = 1;
     }
     if (more) upload_posted = 1;
     pthread_mutex_unlock(&A_lock);
@@ -628,6 +703,14 @@ int ea_meter(float *fps, int *emotes)
     return meter.emotes > 0;
 }
 
+void ea_set_budget(size_t bytes)
+{
+    pthread_mutex_lock(&A_lock);
+    budget = bytes;
+    trim();
+    pthread_mutex_unlock(&A_lock);
+}
+
 void ea_clear(void)
 {
     pthread_mutex_lock(&A_lock);
@@ -637,6 +720,7 @@ void ea_clear(void)
         memset(&A[i], 0, sizeof A[i]);
     }
     pthread_mutex_unlock(&A_lock);
+    emote_disk_clear();
 }
 
 /* ---- 7TV paints ---- */
@@ -686,8 +770,10 @@ void ea_paint_text(const char *s, const TextStyle *ts, float x, float y, const S
 #include "testdrive.h"
 
 /* "emote_anim report": metrics anim_api, anim_entries, anim_ready, anim_failed, anim_bytes (KB), anim_fps,
- * anim_emotes (the frame meter of the last full 3 s window). "emote_anim stills": every animation freed and the
- * API treated as missing (the still fallback, as SHRUG_NO_ANIM=1); "emote_anim auto": looked up again. */
+ * anim_emotes (the frame meter of the last full 3 s window), anim_disk and anim_net (emotes that came from the disk and
+ * from the server since the start). "emote_anim drop": every animation freed, the disk keeps them. "emote_anim stills":
+ * every animation freed and the API treated as missing (the still fallback, as SHRUG_NO_ANIM=1); "emote_anim auto":
+ * looked up again. */
 REGISTER_TD("emote_anim", td_emote_anim);
 int td_emote_anim(const char *td_args_)
 {
@@ -715,6 +801,16 @@ int td_emote_anim(const char *td_args_)
         td_metric("anim_bytes", (double)(bytes >> 10));
         td_metric("anim_fps", fps);
         td_metric("anim_emotes", em);
+        td_metric("anim_disk", tally.disk_all);
+        td_metric("anim_net", tally.net_all);
+        return 0;
+    }
+    if (!strcmp(argv[0], "drop")) {
+        pthread_mutex_lock(&A_lock);
+        for (int i = 0; i < MAX_ANIM; i++)
+            if (A[i].st == A_READY) { drop_frames(&A[i]); A[i].st = A_IDLE; }
+        pthread_mutex_unlock(&A_lock);
+        app_dirty();
         return 0;
     }
     if (!strcmp(argv[0], "stills")) {     /* as an SDL_image without the animation API (SHRUG_NO_ANIM=1) */

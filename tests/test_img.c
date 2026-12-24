@@ -17,6 +17,7 @@
 #include "app.h"
 #include "events.h"
 #include "gfx.h"
+#include "imgcheck.h"
 #include "imgdisk.h"
 #include "net.h"
 #include "scr.h"
@@ -54,6 +55,9 @@ static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 
 /* ---- fake SDL surfaces and SDL_image: a "picture" is "FAKE" w h + w*h ARGB words ---- */
+static SDL_PixelFormat fake_fmt;        /* Amask: the decoded file has an alpha channel */
+static int plain_copies;                /* surfaces marked as without alpha (SDL_BLENDMODE_NONE) */
+int SDL_SetSurfaceBlendMode(SDL_Surface *s, SDL_BlendMode m) { (void)s; plain_copies += m == SDL_BLENDMODE_NONE; return 0; }
 SDL_Surface *SDL_CreateRGBSurface(Uint32 flags, int w, int h, int depth, Uint32 r, Uint32 g, Uint32 b, Uint32 a)
 {
     (void)flags; (void)depth; (void)r; (void)g; (void)b; (void)a;
@@ -61,6 +65,7 @@ SDL_Surface *SDL_CreateRGBSurface(Uint32 flags, int w, int h, int depth, Uint32 
     s->w = w;
     s->h = h;
     s->pitch = w * 4;
+    s->format = &fake_fmt;
     s->pixels = calloc((size_t)w * h, 4);
     return s;
 }
@@ -80,11 +85,14 @@ SDL_RWops *SDL_RWFromConstMem(const void *mem, int size)
     r->n = size;
     return (SDL_RWops *)r;
 }
+/* the check before the decoder (its own test: test_imgcheck.c); IMG_Load_RW must never see what it refused */
+int imgcheck_ok(const void *data, size_t len, int anim) { return !anim && len >= 4 && !memcmp(data, "FAKE", 4); }
 SDL_Surface *IMG_Load_RW(SDL_RWops *src, int freesrc)
 {
     FakeRw *r = (FakeRw *)src;
     const unsigned char *p = r->p;
     SDL_Surface *s = NULL;
+    CHECK(imgcheck_ok(p, (size_t)r->n, 0));
     if (r->n >= 6 && !memcmp(p, "FAKE", 4) && r->n >= 6 + p[4] * p[5] * 4) {
         s = SDL_CreateRGBSurface(0, p[4], p[5], 32, 0, 0, 0, 0);
         memcpy(s->pixels, p + 6, (size_t)p[4] * p[5] * 4);
@@ -135,6 +143,8 @@ Uint32 app_now(void) { return now; }
 int64_t wall_ms(void) { return wall; }
 void app_dirty(void) { dirties++; }
 void app_animating(void) { animating++; }
+static Uint32 dirty_at;
+void app_dirty_at(Uint32 when_ms) { dirty_at = when_ms; }
 AppTimer app_every(Uint32 ms, void (*fn)(void *), void *ud) { (void)ms; (void)ud; timer_fn = fn; return 1; }
 void app_post(void (*fn)(void *), void *ud) { (void)fn; (void)ud; }
 void app_emit(int ev, int a, void *d, void (*f)(void *)) { (void)ev; (void)a; (void)d; (void)f; emits++; }
@@ -157,7 +167,7 @@ int td_args(const char *a, char *argv[], int max, char *buf, size_t n) { (void)a
 void net_replay_images(int ms, const char *fill) { (void)ms; (void)fill; }
 
 /* ---- fake network: answers by URL; "fail" in the URL fails; "slow" waits while slow_hold is set; "hold<k>" waits
- * while bit k of hold_mask is set ---- */
+ * while bit k of hold_mask is set; "moved" is a redirect (followed unless the request says no) ---- */
 static volatile int slow_hold;
 static volatile unsigned hold_mask;
 static pthread_mutex_t net_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -187,6 +197,11 @@ int net_request_ex(const char *url, const NetOpts *o, Buf *out)
     if (strstr(url, "fail")) {
         out->data = calloc(1, 1);
         return -1;
+    }
+    if (strstr(url, "moved") && o->no_redirect) {
+        out->data = calloc(1, 1);
+        out->status = 302;
+        return 0;
     }
     out->data = malloc(sizeof picture);
     memcpy(out->data, picture, sizeof picture);
@@ -220,7 +235,6 @@ void buf_free(Buf *b) { free(b->data); memset(b, 0, sizeof *b); }
 
 /* ---- internals of img.c under test ---- */
 int  img_init(void);
-int  img_is_live_preview(const char *url);
 void img_time_key(const char *url, const ImgReq *rq, int64_t now_wall_ms, int64_t live_minute, char *out, size_t n);
 void img_cache_key(const char *url, const ImgReq *rq, const char *time_key, char *out, size_t n, uint64_t *base);
 SDL_Surface *img_scale_crop(SDL_Surface *src, int w, int h);
@@ -269,6 +283,34 @@ static SDL_Surface *surf(int w, int h, const Uint32 *px)
     SDL_Surface *s = SDL_CreateRGBSurface(0, w, h, 32, 0, 0, 0, 0);
     memcpy(s->pixels, px, (size_t)w * h * 4);
     return s;
+}
+
+SDL_Surface *img_decode(const void *data, size_t len, int w, int h, float radius, int circle);
+
+/* a picture without alpha is copied, not blended; one with alpha, a mask or a palette is not */
+static void test_plain(void)
+{
+    static const unsigned char pic[6 + 16] = { 'F', 'A', 'K', 'E', 2, 2, 1, 2, 3, 255, 1, 2, 3, 255 };
+    SDL_Palette pal = { 0 };
+    static const struct { Uint32 alpha; int palette, circle; float radius; int plain; } T1[] = {
+        { 0, 0, 0, 0, 1 }, { 0xFF000000u, 0, 0, 0, 0 }, { 0, 1, 0, 0, 0 }, { 0, 0, 1, 0, 0 }, { 0, 0, 0, 1, 0 } };
+    for (int i = 0; i < 5; i++) {
+        plain_copies = 0;
+        fake_fmt.Amask = T1[i].alpha;
+        fake_fmt.palette = T1[i].palette ? &pal : NULL;
+        SDL_Surface *s = img_decode(pic, sizeof pic, 2, 2, T1[i].radius, T1[i].circle);
+        CHECK(s && plain_copies == T1[i].plain);
+        SDL_FreeSurface(s);
+    }
+    memset(&fake_fmt, 0, sizeof fake_fmt);
+}
+
+static void test_refused(void)      /*: the check of imgcheck.c comes before the decoder */
+{
+    SDL_Surface *s = img_decode(picture, sizeof picture, 4, 4, 0, 0);
+    CHECK(s && s->w == 4 && s->h == 4);
+    SDL_FreeSurface(s);
+    CHECK(!img_decode("GIF87a\x0a\0\x0a\0\0\0\0;", 14, 4, 4, 0, 0));
 }
 
 static void test_scale_mask(void)
@@ -880,8 +922,8 @@ static void test_crossfade(void)
     n_tex_draws = 0;
     img_draw("https://x.test/hero_b.jpg", &hero, rectf(0, 0, 8, 8), 0xFF333333, 1);
     CHECK(animating == 1 && n_tex_draws == 2 && last_tex[0] == a);
-    CHECK(ARGB_A(last_tint[0]) > 0 && ARGB_A(last_tint[0]) < 255 && ARGB_A(last_tint[1]) > 0);
-    CHECK(ARGB_A(last_tint[0]) + ARGB_A(last_tint[1]) >= 254 && ARGB_A(last_tint[0]) + ARGB_A(last_tint[1]) <= 256);
+    /* the old one whole, the new one over it: a true blend, the page never shows through */
+    CHECK(ARGB_A(last_tint[0]) == 255 && ARGB_A(last_tint[1]) > 0 && ARGB_A(last_tint[1]) < 255);
     now += 100;
     animating = 0;
     n_tex_draws = 0;
@@ -918,6 +960,122 @@ static void test_crossfade(void)
 
 /* A full entry table keeps what the frame just asked for: before, each new request took the
  * queued one before it (used_frame 0) as its victim, and only the frame's last picture survived. */
+/*: the hero's still picture loads its bigger version behind the shown one: asked without a
+ * cross-fade it leaves the shown picture's site alone, drawn with one it fades in from it; a redirect (Twitch has no
+ * such preview) is a failure where the request says so, and the small one stays. */
+static void test_bigger(void)
+{
+    ImgReq hero = { 8, 8, 0, 0, 150, IMG_TICK_NONE, 14, 1 }, ask = hero;
+    ask.crossfade_ms = 0;
+    ask.no_redirect = 1;
+    const char *small = "https://x.test/previews-ttv/live_user_s-800x450.jpg";
+    const char *big = "https://x.test/previews-ttv/live_user_s-slow-1280x720.jpg";
+    img_get(small, &hero);
+    settle();
+    now += 200;
+    ImgView v = img_get(small, &hero);
+    SDL_Texture *t = v.tex;
+    CHECK(v.state == IMG_READY);
+    frame();
+    slow_hold = 1;
+    CHECK(img_get(big, &ask).state == IMG_LOADING);
+    v = img_get(small, &hero);
+    CHECK(v.tex == t && !v.prev);
+    slow_hold = 0;
+    settle();
+    CHECK(img_get(big, &ask).state == IMG_READY);
+    v = img_get(big, &hero);
+    CHECK(v.tex && v.tex != t && v.prev == t && v.fade < 1);
+    now += 200;
+    v = img_get(big, &hero);
+    CHECK(v.fade == 1);
+    frame();
+    const char *moved = "https://x.test/previews-ttv/live_user_moved-1280x720.jpg";
+    img_get(moved, &ask);
+    settle();
+    CHECK(img_get(moved, &ask).state == IMG_FAILED);
+    ImgReq follow = ask;
+    follow.no_redirect = 0;
+    follow.w = 9;                                /* another entry */
+    img_get(moved, &follow);
+    settle();
+    CHECK(img_get(moved, &follow).state == IMG_READY);
+    frame();
+}
+
+/*: while a picture loads, a loaded one of the same channel in another size stands in: on a card
+ * at once, on a cross-fade site after 400 ms with the previous channel's picture; the real one then replaces it */
+static void test_stand_in(void)
+{
+    ImgReq card = { 32, 18, 2, 0, 0, IMG_TICK_NONE, 15, 1 }, grid = { 30, 17, 2, 0, 0, IMG_TICK_NONE, 15, 1 };
+    ImgReq face = { 10, 10, 0, 1, 0, IMG_TICK_NONE, 15, 1 }, hero = { 48, 17, 0, 0, 150, IMG_TICK_NONE, 16, 1 };
+    const char *p320 = "https://x.test/previews-ttv/live_user_slowanna-320x180.jpg";
+    const char *p440 = "https://x.test/previews-ttv/live_user_slowanna-440x248.jpg";
+    const char *p800 = "https://x.test/previews-ttv/live_user_slowanna-800x450.jpg";
+    const char *bob = "https://x.test/previews-ttv/live_user_bob-800x450.jpg";
+    img_get(p320, &card);
+    settle();
+    ImgView v = img_get(p320, &card);
+    SDL_Texture *t = v.tex;
+    CHECK(v.state == IMG_READY && t && v.src.w == 0);
+    frame();
+    slow_hold = 1;
+    v = img_get(p440, &grid);
+    CHECK(v.state == IMG_LOADING && v.tex == t && v.src.w == 0);
+    n_tex_draws = 0;
+    CHECK(img_draw(p440, &grid, rectf(0, 0, 30, 17), 0xFF333333, 1) == IMG_LOADING && n_tex_draws == 1 && last_tex[0] == t);
+    v = img_get(p440, &face);                    /* another mask */
+    CHECK(v.state == IMG_LOADING && !v.tex);
+    slow_hold = 0;
+    settle();
+    v = img_get(p440, &grid);
+    CHECK(v.state == IMG_READY && v.tex && v.tex != t);
+    frame();
+    /* the hero: a slice of the 16:9 card picture, its rounded corners cut off */
+    img_get(bob, &hero);
+    settle();
+    img_get(bob, &hero);
+    now += 200;
+    v = img_get(bob, &hero);
+    SDL_Texture *b = v.tex;
+    CHECK(v.state == IMG_READY && b && v.fade == 1);
+    frame();
+    slow_hold = 1;
+    dirty_at = 0;
+    v = img_get(p800, &hero);
+    CHECK(v.tex == b && v.src.w == 0 && v.fade == 1 && dirty_at == now + 400);
+    now += 399;
+    v = img_get(p800, &hero);
+    CHECK(v.tex == b);
+    now += 1;
+    v = img_get(p800, &hero);
+    CHECK(v.tex == t && v.src.w == 32 && v.src.h == 11 && v.src.y == 3 && v.prev == b && v.prev_src.w == 0 && v.fade == 0);
+    now += 200;
+    v = img_get(p800, &hero);
+    CHECK(v.tex == t && v.fade == 1 && !v.prev);
+    slow_hold = 0;
+    settle();
+    v = img_get(p800, &hero);
+    CHECK(v.tex && v.tex != t && v.src.w == 0 && v.prev == t && v.prev_src.h == 11);
+    now += 200;
+    /* a slice cannot stand in for the whole picture, and a failed one has no stand-in */
+    ImgReq whole = { 64, 36, 0, 0, 0, IMG_TICK_NONE, 15, 1 };
+    slow_hold = 1;
+    v = img_get(p800, &whole);
+    CHECK(v.state == IMG_LOADING && !v.tex);
+    slow_hold = 0;
+    img_get("https://x.test/previews-ttv/live_user_moved2-320x180.jpg", &card);
+    settle();
+    card.no_redirect = 1;
+    card.w = 64;
+    card.h = 36;
+    img_get("https://x.test/previews-ttv/live_user_moved2-640x360.jpg", &card);
+    settle();
+    v = img_get("https://x.test/previews-ttv/live_user_moved2-640x360.jpg", &card);
+    CHECK(v.state == IMG_FAILED && !v.tex);
+    frame();
+}
+
 static void test_full_table(void)
 {
     ImgReq rq = { 8, 8, 0, 0, 0, IMG_TICK_NONE, 15, 1 };
@@ -1026,6 +1184,30 @@ static void test_net_return(void)
     img_clear_cache();
 }
 
+/* The splash alone over home (PerfStats.cover_frames) is no change of screen: a failed picture that the next warm pass
+ * asks for again is not loaded again; after a frame of another page it is */
+static void test_failed_under_cover(void)
+{
+    ImgReq rq = { 8, 8, 0, 0, 0, IMG_TICK_NONE, 12, 1 };
+    img_get("https://x.test/fail_cover.jpg", &rq);
+    settle();
+    frame();
+    for (int i = 0; i < 3; i++) {
+        frame();                                       /* the splash alone */
+        perf.cover_frames++;
+        CHECK(img_get("https://x.test/fail_cover.jpg", &rq).state == IMG_FAILED);
+        settle();
+        frame();                                       /* the warm pass that asked */
+    }
+    CHECK(count_fetched("fail_cover") == 1);
+    frame();                                           /* another page */
+    img_get("https://x.test/fail_cover.jpg", &rq);
+    settle();
+    CHECK(count_fetched("fail_cover") == 2);
+    frame();
+    img_clear_cache();
+}
+
 int main(void)
 {
     main_thread = pthread_self();
@@ -1033,6 +1215,8 @@ int main(void)
     for (int i = 0; i < 64; i++) memcpy(picture + 6 + i * 4, "\x30\x20\x10\xff", 4);   /* ARGB 0xFF102030 */
     img_init();
     test_keys();
+    test_refused();
+    test_plain();
     test_scale_mask();
     test_scale_same();
     test_flow();
@@ -1045,8 +1229,11 @@ int main(void)
     test_lead();
     test_trim_heavy();
     test_crossfade();
+    test_bigger();
+    test_stand_in();
     test_full_table();
     test_net_return();
+    test_failed_under_cover();
     printf("test_img: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;
 }

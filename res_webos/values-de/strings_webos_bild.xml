@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the pages' empty states -->
+<resources>
+    <!-- a category's language tab without a stream (category.c) -->
+    <string name="webos_category_empty_language">Gerade streamt hier niemand in dieser Sprache.</string>
+</resources>

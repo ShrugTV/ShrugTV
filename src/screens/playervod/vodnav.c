@@ -6,6 +6,7 @@
  */
 #include "vodnav.h"
 
+#include "fmt.h"
 #include "sj.h"
 
 #include <stdio.h>
@@ -77,14 +78,7 @@ long vod_left_ms(long pos_ms, long dur_ms, float rate)
 
 void vod_clock_hm(int hour, int min, const char *fmt, char *out, size_t n)
 {
-    if (fmt && !strcmp(fmt, "h:mm a")) {
-        int h = hour % 12;
-        snprintf(out, n, "%d:%02d %s", h ? h : 12, min, hour < 12 ? "AM" : "PM");
-    } else if (fmt && !strcmp(fmt, "HH:mm")) {
-        snprintf(out, n, "%02d:%02d", hour, min);
-    } else {
-        snprintf(out, n, "%d:%02d", hour, min);
-    }
+    fmt_time_of_day(hour, min, fmt, out, n);
 }
 
 /* ---- chapters ---- */

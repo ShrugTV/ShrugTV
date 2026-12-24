@@ -164,7 +164,9 @@ static int load_pages(const TapiOpts *o, const char *uid, ItemList *all, int *co
             cp(it->login, sizeof it->login, sj_str(e, "broadcaster_login"));
             cp(it->name, sizeof it->name, sj_str(e, "broadcaster_name"));
             it->started_ms = 0;
-            len += snprintf(q + len, qn - (size_t)len, "%sid=%s", all->n - start == 1 ? "users?" : "&", it->user_id);
+            /* 100 were asked for; the channels of a longer page stay, without a picture */
+            if (all->n - start <= 100)
+                len += snprintf(q + len, qn - (size_t)len, "%sid=%s", all->n - start == 1 ? "users?" : "&", it->user_id);
         }
         sj_free(root);
         if (rc) break;

@@ -3,34 +3,71 @@
  * it every data file - resume points, seen clips and six days of statistics were lost, the rest came back from chance
  * copies. The app's jail sees /media/developer read-write (mountinfo of the running app, 2026-12-16), and that folder
  * is not part of the app, so an uninstall leaves it alone.
- * What: every successful write (and removal) of a file in MIRRORED inside the data dir is repeated in the mirror dir,
- * through the fsutil hook, on the thread that wrote (the io thread for prefs and stores). A write to the mirror goes
- * through fs_write_atomic too; its path is not in the data dir, so the hook ignores it.
- * Restore: at start, only when the data dir has no usable prefs.json (fresh install, wiped, or a file that is no JSON
- * object, which prefs_load would set aside as prefs.json.bad) and the mirror has one; the files are copied back
- * before prefs_load reads them, prefs.json last. A sign-out rewrites priv/auth.json without tokens, and the mirror
- * follows. A removed file is removed in the mirror too.
- * Cost: a mirrored write is written twice (file and folder fsync each), on the io thread; watch_stats.json (86 KB)
- * at most every 500 ms while watching.
- * Removing it: uninstalling keeps the folder; the privacy page and PRIVACY.md say so and name it.
- * Not mirrored: caches (home.bin, images, emotes, clips), logs, tv_locale.txt (asked again at start). */
+ * Writing: every successful write (and removal) of a file in MIRRORED inside the data dir is repeated in the mirror
+ * dir, through the fsutil hook, on the thread that wrote (the io thread for prefs and stores). A write to the mirror
+ * goes through fs_write_atomic too; its path is no listed file of the data dir, so the hook ignores it.
+ * Reading: a reader whose own file is missing or does not parse takes the copy (fs_read_copy: prefs_load, load_file and
+ * priv_read in store.c) and writes it back. File by file: one damaged file neither starts empty nor rolls the intact
+ * ones back to older copies. A copy that does not parse either is ignored by the same readers.
+ * datamirror_sync, on the io thread after the start: a copy that is missing (first start with a mirror) or differs (an
+ * earlier write to the mirror failed) is written again from a data file that parses. A damaged or missing data file
+ * never touches its copy.
+ * A sign-out rewrites priv/auth.json without tokens, and the mirror follows. A removed file is removed there too.
+ * Android: the copies lie in the app's data folder (copy/). From Android 11 on, those of files without secrets lie in
+ * the app's folder on the shared storage instead (Android/data/<package>/files/copy/): other apps cannot read it there,
+ * adb can, so tools/appdata.py saves them to the PC before an install. Both go with the app.
+ * Cost: a mirrored write is written twice (file and folder fsync each), on the io thread.
+ * Removing it: uninstalling keeps the folder on the LG; on Windows the uninstaller deletes it with the data when asked
+ * to. The privacy page and PRIVACY.md say so and name it.
+ * Not mirrored: caches (home.bin, images, emotes, clips), logs, tv_locale.txt (asked again at start), the running
+ * session's checkpoint (watch_session.json). */
 #include "datamirror.h"
 
 #include "fsutil.h"
+#include "jobs.h"
+#include "reg.h"
+#include "sj.h"
+#ifdef SHRUG_WINDOWS
+#include "winapp.h"
+#endif
+#ifdef SHRUG_ANDROID
+#include <SDL2/SDL.h>
+#endif
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sched.h>
+#endif
 
-/* prefs.json last: it is the restore's trigger, so it is written back only after every other file (a restore cut short
- * before it runs again at the next start instead of leaving the stores empty and then mirroring the empty state) */
 static const char *const MIRRORED[] = {
-    "favorites.json", "vod.json", "clips_seen.json", "watch_stats.json", "priv/mqtt.json", "priv/auth.json", "prefs.json",
+    "prefs.json", "favorites.json", "vod.json", "clips_seen.json", "watch_stats.json", "priv/auth.json",
+    "priv/companion_devices.json", "priv/hints.json", "priv/input.json", "priv/mqtt.json", "priv/tour.json",
 };
 #define N_MIRRORED (int)(sizeof MIRRORED / sizeof MIRRORED[0])
 
 static char data_dir[700], mirror_dir[700];
+static char open_dir[700];         /* copies of the files without secrets, "" = mirror_dir */
+static int open_known;
 static size_t data_len;
+
+/* one copy at a time: datamirror_sync on the io thread against a write on the main thread (prefs_flush) */
+static atomic_flag lk = ATOMIC_FLAG_INIT;
+static void lock(void)
+{
+    while (atomic_flag_test_and_set_explicit(&lk, memory_order_acquire)) {
+#ifdef _WIN32
+        SwitchToThread();
+#else
+        sched_yield();
+#endif
+    }
+}
+static void unlock(void) { atomic_flag_clear_explicit(&lk, memory_order_release); }
 
 static void with_slash(char *out, size_t n, const char *dir)
 {
@@ -53,74 +90,110 @@ static const char *mirrored_name(const char *path)
     return NULL;
 }
 
-static void hook(const char *path, const void *data, size_t n, int removed)
+/* asked for with the first copy that is read or written, not at the start: a call into Java */
+static void find_open_dir(void)
+{
+    if (open_known) return;
+    open_known = 1;
+#ifdef SHRUG_ANDROID
+    const char *ext = SDL_GetAndroidSDKVersion() >= 30 ? SDL_AndroidGetExternalStoragePath() : NULL;
+    if (!ext || snprintf(open_dir, sizeof open_dir, "%s/copy/", ext) >= (int)sizeof open_dir ||
+        (fs_mkdirs(open_dir) != 0 && !fs_exists(open_dir))) open_dir[0] = 0;
+#endif
+}
+
+static char *copy_path(const char *name, char out[1100])
+{
+    int priv = !strncmp(name, "priv/", 5);
+    if (!priv) find_open_dir();
+    snprintf(out, 1100, "%s%s", !priv && open_dir[0] ? open_dir : mirror_dir, name);
+    return out;
+}
+
+static int put_copy(const char *name, const void *data, size_t n)
+{
+    char dst[1100];
+    if (!strncmp(name, "priv/", 5)) {
+        snprintf(dst, sizeof dst, "%spriv/", mirror_dir);
+        fs_mkdirs(dst);
+    }
+    if (fs_write_atomic(copy_path(name, dst), data, n) == 0) return 0;
+    fprintf(stderr, "datamirror: could not write %s\n", dst);
+    return -1;
+}
+
+static void on_write(const char *path, const void *data, size_t n, int removed)
 {
     const char *name = path ? mirrored_name(path) : NULL;
     if (!name) return;
-    char dst[1100];
-    snprintf(dst, sizeof dst, "%s%s", mirror_dir, name);
+    lock();
     if (removed) {
-        fs_remove(dst);
-        return;
-    }
-    if (!strncmp(name, "priv/", 5)) {
-        char d[800];
-        snprintf(d, sizeof d, "%spriv/", mirror_dir);
-        fs_mkdirs(d);
-    }
-    if (fs_write_atomic(dst, data, n) != 0) fprintf(stderr, "datamirror: could not write %s\n", dst);
+        char dst[1100];
+        fs_remove(copy_path(name, dst));
+    } else put_copy(name, data, n);
+    unlock();
 }
 
-/* A prefs.json prefs_load can use: a JSON object (first and last non-space characters are braces). */
-static int usable_prefs(const char *path)
+static char *copy_of(const char *path, size_t *n)
 {
-    size_t n = 0;
-    char *b = fs_read_all(path, &n);
-    if (!b) return 0;
-    size_t i = 0, j = n;
-    while (i < n && (b[i] == ' ' || b[i] == '\n' || b[i] == '\r' || b[i] == '\t')) i++;
-    while (j > i && (b[j - 1] == ' ' || b[j - 1] == '\n' || b[j - 1] == '\r' || b[j - 1] == '\t')) j--;
-    int ok = j > i + 1 && b[i] == '{' && b[j - 1] == '}';
-    free(b);
+    const char *name = mirrored_name(path);
+    char src[1100];
+    if (!name) return NULL;
+    lock();
+    char *b = fs_read_all(copy_path(name, src), n);
+    unlock();
+    return b;
+}
+
+static int parses(const char *text)
+{
+    Sj *v = sj_parse(text);
+    int ok = v && (v->type == SJ_OBJ || v->type == SJ_ARR);
+    sj_free(v);
     return ok;
 }
 
-static int restore(void)
+int datamirror_sync(void)
 {
-    char p[1100], q[1100];
-    snprintf(p, sizeof p, "%sprefs.json", data_dir);
-    snprintf(q, sizeof q, "%sprefs.json", mirror_dir);
-    if (usable_prefs(p) || !usable_prefs(q)) return 0;
-    int got = 0, failed = 0;
-    for (int i = 0; i < N_MIRRORED; i++) {
-        snprintf(q, sizeof q, "%s%s", mirror_dir, MIRRORED[i]);
-        size_t n = 0;
-        char *b = fs_read_all(q, &n);
-        if (!b) continue;
-        if (!strcmp(MIRRORED[i], "prefs.json") && failed) { free(b); break; }   /* retried at the next start */
+    int written = 0;
+    for (int i = 0; data_len && i < N_MIRRORED; i++) {
+        char p[1100], q[1100];
+        size_t n = 0, qn = 0;
         snprintf(p, sizeof p, "%s%s", data_dir, MIRRORED[i]);
-        if (!strncmp(MIRRORED[i], "priv/", 5)) {
-            char d[800];
-            snprintf(d, sizeof d, "%spriv/", data_dir);
-            fs_mkdirs(d);
-        }
-        if (fs_write_atomic(p, b, n) == 0) got++;   /* the hook is not set yet: no write back into the mirror */
-        else failed++;
-        free(b);
+        lock();
+        copy_path(MIRRORED[i], q);
+        char *own = fs_read_all(p, &n), *copy = own ? fs_read_all(q, &qn) : NULL;
+        if (own && (!copy || qn != n || memcmp(own, copy, n) != 0) && parses(own))
+            written += put_copy(MIRRORED[i], own, n) == 0;
+        unlock();
+        free(own);
+        free(copy);
     }
-    fprintf(stderr, "datamirror: data folder was empty, %d file(s) restored from %s%s\n", got, mirror_dir,
-            failed ? " (some failed: prefs.json left out, retried at the next start)" : "");
-    return got;
+    if (written) fprintf(stderr, "datamirror: %d missing or older copies written to %s\n", written, mirror_dir);
+    return written;
+}
+
+void datamirror__open_dir(const char *dir);        /* tests: Android's folder */
+void datamirror__open_dir(const char *dir)
+{
+    snprintf(open_dir, sizeof open_dir, "%s", dir);
+    open_known = 1;
 }
 
 int datamirror_init(const char *data, const char *mirror)
 {
     datamirror_reset();
-#if !defined(SHRUG_DESKTOP) && !defined(SHRUG_ANDROID)
+    if (!data || !*data) return 0;
+    with_slash(data_dir, sizeof data_dir, data);
+#if defined(SHRUG_WINDOWS)
+    if (!mirror) mirror = winapp_backup_dir();
+#elif defined(SHRUG_ANDROID)
+    char own[700];
+    if (!mirror && snprintf(own, sizeof own, "%scopy/", data_dir) < (int)sizeof own) mirror = own;
+#elif !defined(SHRUG_DESKTOP)
     if (!mirror) mirror = "/media/developer/shrugtv-data/";
 #endif
-    if (!data || !*data || !mirror || !*mirror) return 0;
-    with_slash(data_dir, sizeof data_dir, data);
+    if (!mirror || !*mirror) { datamirror_reset(); return 0; }
     with_slash(mirror_dir, sizeof mirror_dir, mirror);
     if (!strcmp(data_dir, mirror_dir)) { datamirror_reset(); return 0; }
     /* the jail user may create it: /media/developer is drwxrwxrwx and mounted read-write in the app's jail (2026-12-16) */
@@ -129,26 +202,27 @@ int datamirror_init(const char *data, const char *mirror)
         datamirror_reset();
         return 0;
     }
-    int got = restore();
     data_len = strlen(data_dir);
-    fs_set_hook(hook);
-    /* the first start with a mirror: copy what is there now, so an uninstall before the next write loses nothing */
-    for (int i = 0; i < N_MIRRORED; i++) {
-        char p[1100], q[1100];
-        snprintf(p, sizeof p, "%s%s", data_dir, MIRRORED[i]);
-        snprintf(q, sizeof q, "%s%s", mirror_dir, MIRRORED[i]);
-        if (fs_exists(q) || !fs_exists(p)) continue;
-        size_t n = 0;
-        char *b = fs_read_all(p, &n);
-        if (b) hook(p, b, n, 0);
-        free(b);
-    }
-    return got;
+    fs_set_hook(on_write);
+    fs_set_copy(copy_of);
+    return 1;
 }
 
 void datamirror_reset(void)
 {
     fs_set_hook(NULL);
-    data_dir[0] = mirror_dir[0] = 0;
+    fs_set_copy(NULL);
+    data_dir[0] = mirror_dir[0] = open_dir[0] = 0;
     data_len = 0;
+    open_known = 0;
+}
+
+static void sync_io(void *ud) { (void)ud; datamirror_sync(); }
+
+/* after the stores took over what they needed from the mirror */
+REGISTER_INIT(datamirror_start, INIT_STORE + 1);
+int datamirror_start(void)
+{
+    if (data_len) io_submit(sync_io, NULL);
+    return 0;
 }

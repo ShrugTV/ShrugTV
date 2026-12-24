@@ -5,8 +5,9 @@
  * URLs (max_bytes, the reused handle, GET/POST options), the pool of warm handles (host key, same host first, else the
  * oldest that is not a kept playback handle, the cap; a request on a new thread takes the parked handle instead of a cold one),
  * net_request_cancel (an abort before the request and while a silent server keeps it waiting),
- * net_escape, and the failure kinds (net_classify, net_last_error, the report to the status service,
- *).
+ * net_escape, the failure kinds (net_classify, net_last_error, the report to the status service,
+ *), the wait a 429 asks for (net_wait_header, Buf.wait_s), the size limit
+ * without max_bytes and where a redirect may lead.
  */
 #define SDL_MAIN_HANDLED
 #include "net.h"
@@ -16,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -41,6 +43,8 @@ static unsigned long now_ms(void)
 #include "log_stub.h"   /* the area log as no-ops */
 
 static int failures;
+void *net_curl_fn(const char *name);      /* net.c, not in net.h */
+
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
 
 /* ---- fakes around net.c ---- */
@@ -80,6 +84,7 @@ void net_host_key(const char *url, char *out, size_t n);
 void *net_pool_take(const char *host);
 void *net_pool_put(void *h, const char *host, int play);
 int  net_pool_size(void);
+const char *net_redirects(const char *url);
 
 /* ---- gate order ---- */
 static pthread_mutex_t order_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -263,6 +268,65 @@ static void test_replay_hook(void)
     replay_on = 0;
 }
 
+/* ---- the wait of a 429 ---- */
+long net_wait_header(const char *line, size_t n, long long now_s);
+static long wait_of(const char *line) { return net_wait_header(line, strlen(line), 1796061851LL); }
+
+static void test_wait_header(void)
+{
+    CHECK(wait_of("Ratelimit-Reset: 1796061860\r\n") == 9);
+    CHECK(wait_of("ratelimit-reset:1796061860\r\n") == 9);
+    CHECK(wait_of("Ratelimit-Reset: 1796061800\r\n") == 1);      /* over already */
+    CHECK(wait_of("Ratelimit-Reset: 1796999999\r\n") == 3600);
+    CHECK(wait_of("Retry-After: 4\r\n") == 4);
+    CHECK(wait_of("Retry-After: Wed, 21 Oct 2026 07:28:00 GMT\r\n") == 0);
+    CHECK(wait_of("Ratelimit-Remaining: 799\r\n") == 0);
+    CHECK(wait_of("Ratelimit-Reset") == 0);
+    CHECK(wait_of("") == 0);
+}
+
+/* one connection, one 429 that resets in 7 s */
+static void *limited_server(void *p)
+{
+    SOCKET s = *(SOCKET *)p, c = accept(s, NULL, NULL);
+    char in[2048], out[256];
+    recv(c, in, sizeof in, 0);
+    snprintf(out, sizeof out, "HTTP/1.1 429 Too Many Requests\r\nRatelimit-Reset: %lld\r\nContent-Length: 2\r\n"
+             "Connection: close\r\n\r\nno", (long long)time(NULL) + 7);
+    send(c, out, (int)strlen(out), 0);
+    closesocket(c);
+    return NULL;
+}
+
+/* libcurl is loaded */
+static void test_limited(void)
+{
+    SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t al = sizeof a;
+    if (bind(s, (struct sockaddr *)&a, sizeof a) != 0 || listen(s, 4) != 0 ||
+        getsockname(s, (struct sockaddr *)&a, &al) != 0) {
+        printf("  skipped the 429 part: no local port\n");
+        closesocket(s);
+        return;
+    }
+    char url[64];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/helix/users", (int)ntohs(a.sin_port));
+    pthread_t th;
+    pthread_create(&th, NULL, limited_server, &s);
+    Buf b;
+    CHECK(net_request_ex(url, NULL, &b) == 0);
+    pthread_join(th, NULL);
+    CHECK(b.status == 429 && b.wait_s >= 5 && b.wait_s <= 7);
+    CHECK(b.data && !strcmp(b.data, "no"));
+    buf_free(&b);
+    CHECK(b.wait_s == 0);
+    closesocket(s);
+}
+
 /* ---- net_request_cancel ---- */
 static volatile int cancel_flag;
 
@@ -273,6 +337,18 @@ static void *cancel_later(void *p)
     cancel_flag = 1;
     return NULL;
 }
+
+/* net_request_stream */
+typedef struct { size_t n; char text[16]; int stop; } Taken;
+
+static int take_piece(void *ud, const char *p, size_t n)
+{
+    Taken *t = ud;
+    if (t->n + n < sizeof t->text) memcpy(t->text + t->n, p, n);
+    t->n += n;
+    return t->stop;
+}
+
 
 /* url: a readable file:// URL; libcurl is loaded */
 static void test_cancel(const char *url)
@@ -321,11 +397,94 @@ static void test_cancel(const char *url)
     CHECK(b.status == 0);
     buf_free(&b);
     closesocket(s);
+
+    /* the body in pieces: file:// has no status 200, so it stays in one; the server of test_redirects gives one */
+    Taken t = { 0 };
+    CHECK(net_request_stream(url, &o, &cancel_flag, take_piece, &t, &b) == -1);     /* the flag is still set */
+    buf_free(&b);
+    cancel_flag = 0;
+    CHECK(net_request_stream(url, &o, &cancel_flag, take_piece, &t, &b) == 0 && b.len == 10000 && t.n == 0);
+    buf_free(&b);
     /* the gate slot went back and the thread's handle works on */
     CHECK(net_gate_waiting() == 0);
     cancel_flag = 0;
     CHECK(net_request_cancel(url, &o, &cancel_flag, &b) == 0 && b.len == 10000);
     buf_free(&b);
+}
+
+/* ---- redirects ----
+ * A server on this machine: /to/<url> answers 302 there, /quit ends it, every other path answers "here". */
+static SOCKET redir_srv;
+static volatile int redir_hits;
+
+static void *redir_main(void *p)
+{
+    (void)p;
+    for (int quit = 0; !quit;) {
+        SOCKET c = accept(redir_srv, NULL, NULL);
+        char q[1024] = "", a[1200];
+        int n = 0, k;
+        redir_hits++;
+        while (!strstr(q, "\r\n\r\n") && n < (int)sizeof q - 1 && (k = recv(c, q + n, (int)sizeof q - 1 - n, 0)) > 0) q[n += k] = 0;
+        quit = !strncmp(q, "GET /quit", 9);
+        if (!strncmp(q, "GET /to/", 8))
+            snprintf(a, sizeof a, "HTTP/1.1 302 Found\r\nLocation: %.*s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                     (int)strcspn(q + 8, " "), q + 8);
+        else
+            snprintf(a, sizeof a, "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhere");
+        send(c, a, (int)strlen(a), 0);
+        closesocket(c);
+    }
+    return NULL;
+}
+
+static void test_redirects(void)
+{
+    CHECK(!strcmp(net_redirects("https://gql.twitch.tv/gql"), "https"));
+    CHECK(!strcmp(net_redirects("http://192.168.1.5:9000/live/x.m3u8"), "http,https"));
+    redir_srv = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t al = sizeof a;
+    if (bind(redir_srv, (struct sockaddr *)&a, sizeof a) != 0 || listen(redir_srv, 4) != 0 ||
+        getsockname(redir_srv, (struct sockaddr *)&a, &al) != 0) {
+        printf("  skipped redirect part: no local port\n");
+        closesocket(redir_srv);
+        return;
+    }
+    int port = ntohs(a.sin_port);
+    pthread_t th;
+    pthread_create(&th, NULL, redir_main, NULL);
+    char url[160];
+    Buf b;
+    NetOpts o = { NETP_VISIBLE, 3000, NULL, NULL, NULL, 0 };
+    /* a playlist proxy that sends on */
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/to/http://127.0.0.1:%d/x.m3u8", port, port);
+    CHECK(net_request_ex(url, &o, &b) == 0 && b.status == 200 && b.len == 4 && !memcmp(b.data, "here", 4));
+    buf_free(&b);
+    CHECK(redir_hits == 2);
+    /* libcurl's own rule would follow to ftp */
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/to/ftp://127.0.0.1:%d/x", port, port);
+    unsigned long t0 = now_ms();
+    CHECK(net_request_ex(url, &o, &b) == -1 && now_ms() - t0 < 2000);
+    buf_free(&b);
+    CHECK(redir_hits == 3);
+    /* the body in pieces (net_request_stream): past a redirect, and take can end it */
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/to/http://127.0.0.1:%d/x.ts", port, port);
+    Taken t = { 0 };
+    CHECK(net_request_stream(url, &o, NULL, take_piece, &t, &b) == 0);
+    CHECK(b.status == 200 && b.len == 0 && t.n == 4 && !strcmp(t.text, "here"));
+    buf_free(&b);
+    t.stop = 1;
+    CHECK(net_request_stream(url, &o, NULL, take_piece, &t, &b) == -1);
+    buf_free(&b);
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/quit", port);
+    CHECK(net_request_ex(url, &o, &b) == 0);
+    buf_free(&b);
+    pthread_join(th, NULL);
+    closesocket(redir_srv);
 }
 
 /* ---- the pool of warm handles (fake handles: the pool never looks inside) ---- */
@@ -468,7 +627,8 @@ static void test_curl_file(void)
     if (!f) { printf("  skipped curl part: no temp file\n"); return; }
     for (int i = 0; i < 1000; i++) fputs("0123456789", f);
     fclose(f);
-    if (net_init(NULL) != 0) {
+    net_start(NULL);                 /* on a thread; whoever needs libcurl waits for it */
+    if (!net_curl_fn("curl_easy_init")) {
         printf("  skipped curl part: no libcurl on this machine\n");
         remove(path);
         return;
@@ -493,6 +653,8 @@ static void test_curl_file(void)
     CHECK(net_request_ex("file:///no/such/file/here.txt", NULL, &b) == -1);
     buf_free(&b);
     CHECK(net_last_error() == NETE_OTHER);                  /* curl 37: no network kind */
+    net_clear_error();
+    CHECK(net_last_error() == NETE_OK);
     CHECK(last_report == NETE_OTHER);
     CHECK(perf.net_requests == before + 5);
     CHECK(stores - stores_before == 3);          /* only complete answers are recorded */
@@ -505,6 +667,18 @@ static void test_curl_file(void)
     buf_free(&thread_buf);
     CHECK(net_pool_size() == 1);
     test_cancel(url);
+    test_redirects();
+    /* without max_bytes at most NET_MAX_BYTES */
+    f = fopen(path, "wb");
+    if (f && fseek(f, NET_MAX_BYTES, SEEK_SET) == 0 && fputc('x', f) == 'x' && fclose(f) == 0) {
+        o.max_bytes = 0;
+        CHECK(net_request_ex(url, &o, &b) == -1 && b.len <= (size_t)NET_MAX_BYTES && net_last_error() == NETE_OTHER);
+        buf_free(&b);
+        o.max_bytes = NET_MAX_MEDIA;
+        CHECK(net_request_ex(url, &o, &b) == 0 && b.len == (size_t)NET_MAX_BYTES + 1);
+        buf_free(&b);
+    }
+    test_limited();
     remove(path);
 }
 
@@ -543,6 +717,7 @@ int main(void)
     test_pool();
     test_format();
     test_classify();
+    test_wait_header();
     test_curl_file();
     printf("test_net: %s\n", failures ? "FAILED" : "ok");
     return failures != 0;

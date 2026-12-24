@@ -18,20 +18,18 @@
     <string name="pref_notification_font_size">文字サイズ</string>
     <string name="pref_notification_type_title">種類</string>
     <string name="pref_summary_Notification">アプリ内でチャンネルを「お気に入り」に登録できます。お気に入りは「フォロー中のチャンネル」の先頭に表示され、通知も選んだお気に入りチャンネルだけに絞れます。</string>
-    <string name="pref_summary_autorefresh">配信・アーカイブ・カテゴリー・チャンネルを設定した「X」分以上見てから閉じると、元の画面(ホームまたはカテゴリー)を更新します。</string>
+    <string name="pref_summary_autorefresh">配信・アーカイブ・チャンネルをこの時間以上開いていた場合、戻ったときに下のカテゴリーを読み込み直します。ホーム画面は常に読み込み直します。</string>
     <string name="pref_summary_clear_vod_history">アーカイブの履歴をすべて消去します。各アーカイブの再開位置には影響しません。</string>
     <string name="pref_summary_double_tap_back">誤って閉じるのを防ぎます</string>
     <string name="pref_summary_filter_tip">「カテゴリーを除外」は、そのカテゴリーで配信中の個別の配信も除外します</string>
     <string name="pref_summary_filtering_exclude">これらの項目は除外され、どの一覧にも表示されません</string>
-    <string name="pref_summary_live_notification">フォロー中の配信者が配信を開始すると、ShrugTVの起動中に通知します。</string>
-    <string name="pref_summary_live_notification3">「テスト通知」で何も表示されない場合は、このアプリの通知がオンか確認してください。Androidの設定 → アプリ → ダウンロードしたアプリ → ShrugTV で通知をオンにします。</string>
+    <string name="pref_summary_live_notification">ShrugTVの起動中に、フォロー中のチャンネルが配信を始めると短く通知します。上のカードがオフのときは視聴中にも通知します。</string>
     <string name="pref_tip">ヒント:</string>
     <string name="settings_guide">ガイド</string>
     <string name="settings_guide_show">ガイドを表示</string>
     <string name="pref_title_Live_Notification">通知</string>
     <string name="pref_title_Notification">通知</string>
     <string name="pref_title_accent_color">アクセントカラー</string>
-    <string name="pref_title_auto_refresh">自動更新</string>
     <string name="pref_title_chatsettings">チャット</string>
     <string name="pref_title_clear_vod_history">アーカイブ履歴を消去</string>
     <string name="pref_title_default_VOD_video_quality">アーカイブの標準画質</string>
@@ -41,7 +39,6 @@
     <string name="pref_title_filter_categories">カテゴリーを除外</string>
     <string name="pref_title_filter_channels">チャンネルを除外</string>
     <string name="pref_title_filter_reruns">再放送を除外</string>
-    <string name="pref_title_filtering">ホームで非表示</string>
     <string name="pref_title_filtering_exclude">除外</string>
     <string name="pref_title_appearance">外観</string>
     <string name="pref_title_languagestream">配信言語</string>
@@ -53,12 +50,11 @@
     <string name="pref_title_show_incoming_raid_notification">レイドの通知を表示</string>
     <string name="pref_title_stream_preview_quality">プレビュー画質</string>
     <string name="pref_title_use_filtering">フィルターを使う</string>
-    <string name="pref_title_vod_history">アーカイブ履歴</string>
     <string name="settings_notification_type_detailed">詳細</string>
     <string name="settings_notification_type_minimal">簡易</string>
     <string name="settings_summaryOFF_chat_show_subscriptions">サブスクのメッセージは非表示です</string>
     <string name="settings_summaryON_chat_show_subscriptions">サブスクのメッセージがチャットに表示されます</string>
-    <string name="settings_summary_chat_recent_messages">参加するチャンネルの過去のメッセージを、外部サービス「https://recent-messages.robotty.de」から読み込みます。オンにすると、これに同意し機能を利用することになります。</string>
+    <string name="settings_summary_chat_recent_messages">チャンネルの最近のメッセージを外部サービス https://recent-messages.robotty.de から読み込みます。チャンネル名が送られます。初期設定はオンです。</string>
     <string name="settings_summary_chat_show_timestamp">ライブチャットでは時刻（24時間）、録画では再生位置</string>
     <string name="settings_title_chat_background_opacity">チャット背景の不透明度</string>
     <string name="settings_title_chat_default_position">チャットの標準の位置</string>
@@ -102,7 +98,7 @@
     <string name="settings_player_info_corner">左上にチャンネル情報</string>
     <string name="settings_player_info_corner_summary">コントロールバーを開いている間、プロフィール画像・視聴者数・配信時間・カテゴリー・タイトルを表示します</string>
     <string name="settings_player_bar_labels">コントロールバーのボタン名</string>
-    <string name="settings_player_bar_labels_highlighted">選択中のボタンの下のみ(ボタンを多く並べられます)</string>
+    <string name="settings_player_bar_labels_highlighted">選択中のみ(ボタンを多く並べられます)</string>
     <string name="settings_player_bar_labels_all">すべてのボタンの下</string>
     <string name="settings_switcher_screen">チャンネルスイッチャー</string>
     <string name="settings_switcher_screen_summary">上/下で切り替える一覧</string>
@@ -130,7 +126,7 @@
     <string name="settings_player_end_suggest">次のチャンネルを提案するだけ(OKで切替)</string>
     <string name="settings_player_end_off">何もしない</string>
     <string name="settings_player_raid_summary">チャンネルが他のチャンネルをレイドすると、フォローを促すカードを表示します。OKで参加、戻るでそのまま</string>
-    <string name="settings_chat_layout_tip">チャット → レイアウト → 「チャットのレイアウト」で、映像の横(何も隠れない)・映像の上・透明から選べます。プレーヤーではコントロールバーの「チャットのレイアウト」ボタンで、映像の横と映像の上をワンプッシュで切り替えられます。「その他」→「チャットを調整」では、◀ ▶ でレイアウト・幅・側をその場で変更できます。</string>
+    <string name="settings_chat_layout_tip">チャットの位置は、映像の横(何も隠れない)・映像の上・透明から選べます。プレーヤーではコントロールバーの「チャットのレイアウト」ボタンで、映像の横と映像の上をワンプッシュで切り替えられます。「その他」→「チャットを調整」では、◀ ▶ でレイアウト・幅・側をその場で変更できます。</string>
     <string name="settings_chat_highlight_tip">語やユーザー名はカンマで区切ります。大文字と小文字は区別しません。語には背景が付き、これらのユーザー(オンにすれば配信者・モデレーター・VIPも)のメッセージには左にバーと薄い背景が付きます。色はすべてハイライトカラーです。自分の名前への言及は常に目立たせます。</string>
     <string name="settings_mqtt_category">Home Assistant(MQTT)</string>
     <string name="settings_mqtt_connection_category">接続</string>
@@ -162,7 +158,7 @@
     <string name="settings_mqtt_entities_category">Home Assistantのエンティティ</string>
     <string name="settings_mqtt_entities_tip">Home Assistantに渡すエンティティを選びます。グループをオフにすると、そのエンティティはHome Assistantからきれいに削除され、オンにすると戻ります。ブラウザの設定では、各グループのエンティティ数が表示されます。</string>
     <string name="settings_mqtt_entities_info">再生中の内容</string>
-    <string name="settings_mqtt_entities_info_summary">状態、チャンネル、タイトル、カテゴリー、視聴者数、配信時間</string>
+    <string name="settings_mqtt_entities_info_summary">状態、チャンネル、タイトル、カテゴリー、視聴者数、配信時間、画面不要</string>
     <string name="settings_mqtt_entities_avatar">チャンネル画像</string>
     <string name="settings_mqtt_entities_avatar_summary">再生中のチャンネルのプロフィール画像</string>
     <string name="settings_mqtt_entities_preview">配信のプレビュー</string>
@@ -170,14 +166,14 @@
     <string name="settings_mqtt_entities_followed">フォロー中のチャンネル</string>
     <string name="settings_mqtt_entities_followed_summary">フォロー中のチャンネルと配信中の人（タイトル、ゲーム、視聴者数）を属性として持つ2つのセンサー。動的なダッシュボード用で、アプリを開いている間は毎分トピックが更新されます</string>
     <string name="settings_mqtt_entities_events">イベント</string>
-    <string name="settings_mqtt_entities_events_summary">レイド、配信終了、フォロー中チャンネルのライブ開始 - 自動化用</string>
+    <string name="settings_mqtt_entities_events_summary">レイド、配信終了、フォロー中チャンネルのライブ開始、カテゴリー変更 - 自動化用</string>
     <string name="settings_companion_category">スマホとブラウザ</string>
     <string name="settings_companion_tip">アプリ不要でスマホをリモコンとキーボードに：オンにして「スマホを接続」を選び、同じWi-FiでQRコードを読み取ります。スマホで再生中の内容を見て、TVを操作し、チャットに書き込み、チャンネルを送れます。パソコンのブラウザ（アドレスとPINはQRコードの横）ではすべての設定を変更し、ライブログを見られます。ペアリング済みの端末は自動で再接続します。</string>
-    <string name="settings_companion_enabled">スマホコンパニオン</string>
+    <string name="settings_companion_enabled">スマホとブラウザ</string>
     <string name="settings_companion_pair">スマホを接続</string>
     <string name="settings_companion_pair_summary">スマホ用のQRコードとPINを表示します</string>
     <string name="settings_companion_chat">スマホからのチャットを許可</string>
-    <string name="settings_companion_chat_summary">メッセージはこのテレビのTwitchアカウントで送信されます</string>
+    <string name="settings_companion_chat_summary">ペアリング済みのスマホから、このテレビのTwitchアカウントで書き込めます</string>
     <string name="settings_companion_settings">ブラウザからの設定変更を許可</string>
     <string name="settings_companion_settings_summary">接続中のスマホやパソコンから、このアプリのすべての設定を変更できます</string>
     <string name="settings_companion_skin">電話ページにテレビのスキンを使う</string>
@@ -187,7 +183,7 @@
     <string name="settings_companion_disconnect">すべてのデバイスを忘れる</string>
     <string name="settings_companion_disconnect_summary">すべてのスマホとパソコンで、QRコードの読み取りかPINの入力が再び必要になります</string>
     <string name="settings_companion_require_pin">PINを要求</string>
-    <string name="settings_companion_require_pin_summary">オン: スマホやパソコンは、QRコードまたはPINで一度ペアリングする必要があります。オフ(デフォルト): 家庭内ネットワークのすべての機器が、アドレスを開くだけですぐにページを開け、リモコン、このテレビのTwitchアカウントでのチャット、下で許可すればすべての設定を使えます。ネットワークの外からは一切アクセスできません。</string>
+    <string name="settings_companion_require_pin_summary">オン: スマホやパソコンは、QRコードまたはPINで一度ペアリングする必要があります。オフ(デフォルト): 家庭内ネットワークのすべての機器が、アドレスを開くだけですぐにページを開け、リモコンの操作、チャットの閲覧、下で許可すればすべての設定の変更ができます。チャットに書き込めるのはペアリング済みの機器だけです。ネットワークの外からは一切アクセスできません。</string>
     <string name="settings_companion_remember">接続したデバイスを記憶</string>
     <string name="settings_companion_remember_summary">一度ペアリングしたスマホとパソコンは、再起動後も新しいコードなしで自動的に再接続します</string>
     <string name="settings_companion_devices_summary">記憶されているスマホとパソコンと最後に使った日時。個別に削除できます</string>
@@ -199,9 +195,8 @@
     <string name="companion_devices_paired">ペアリング %1$s</string>
     <string name="companion_devices_just_now">たった今</string>
     <string name="companion_devices_confirm">このデバイスを削除するにはOKをもう一度押してください</string>
-    <string name="settings_chat_look_category">見た目</string>
     <string name="settings_chat_look_tip">ソファからでもチャットを読みやすくします(7TVのブラウザ拡張のように)。名前の色(ユーザー指定、読みやすく調整、すべてアクセントカラー)、行ごとに交互の背景、メッセージ間の細い線、より多く表示できるコンパクトな間隔、バッジのオン/オフ。変更は次に開くチャンネルから適用されます。</string>
-    <string name="settings_clock_summary">プレーヤーのコントロールバーを開いている間、右上に時刻を表示します。形式と日付は下で設定します。世界時計はまだ動作しません。</string>
+    <string name="settings_clock_summary">コントロールバーを開いている間、プレーヤーの右上に表示します。自動: 24時間制(英語では12時間制)。</string>
     <string name="settings_vod_chapters">アーカイブのカテゴリー</string>
     <string name="settings_vod_chapters_summary">アーカイブのカテゴリー(ゲーム)をタイムライン上に表示し、次または前のカテゴリーへジャンプするボタンとキー(チャンネル上/下、次へ/前へ)を追加します。左/右を押し続けると、シーク幅が徐々に大きくなります。</string>
     <string name="settings_chat_vod_chat">アーカイブのチャット</string>
@@ -244,8 +239,6 @@
     <string name="settings_chat_highlight_vips_summary">VIPのメッセージにバーと背景を付けます</string>
     <string name="settings_chat_highlight_color">ハイライトカラー</string>
     <string name="settings_chat_highlight_color_summary">ハイライトする語、ユーザー、役割に使います</string>
-    <string name="settings_chat_history_category">チャット履歴</string>
-    <string name="settings_chat_history_tip">チャンネルを開く前の直近のメッセージを表示し、開始時にチャットが空にならないようにします。公開Twitchチャンネルの最近のメッセージを保持する外部サービス recent-messages.robotty.de から取得し、オンの間はチャンネル名がそこへ送信されます。デフォルトはオンです。</string>
     <string name="clips_empty">クリップが見つかりません。期間を長くするか、チャンネルを増やしてください。</string>
     <string name="clips_empty_favorites">お気に入りのクリップはありません。チャンネルをお気に入りに登録するか、フォロー中すべてに切り替えてください。</string>
     <string name="clips_source_followed">フォロー中すべて</string>
@@ -335,13 +328,13 @@
     <string name="info_privacy_intro">ShrugTVは独自のサーバーを持たず、自身のためのデータを収集しません。このページでは、この端末に保存される内容と、アプリが直接通信するサービスを説明します。各サービスには、あなたのIPアドレスとリクエストの技術的な情報が届きます。</string>
     <string name="info_privacy_h_controller">責任者</string>
     <string name="info_privacy_h_device">この端末に保存される情報</string>
-    <string name="info_privacy_device">Twitchのサインイン情報(アクセストークン)、設定、お気に入り、動画の視聴位置、視聴統計(どのチャンネルをいつどれだけ見たか。25か月間保持され、バックアップに含まれないデータベースに保存され、統計ページで削除できます)、およびローカルのエラーログ。これらが端末の外に出ることはありません。サインアウトするとサインイン情報が削除され、システム設定でアプリのデータを消去するとすべて削除されます。</string>
+    <string name="info_privacy_device">Twitchのサインイン情報(アクセストークン)、設定、お気に入り、動画の視聴位置、視聴統計(どのチャンネルをいつどれだけ見たか。25か月間保持され、統計ページで削除できます)、およびローカルのエラーログ。これらが端末の外に出ることはありません。サインアウトするとサインイン情報が削除され、システム設定でアプリのデータを消去するとすべて削除されます。</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">配信、動画、チャット、チャンネルデータ、サインイン、ライブイベントは、Twitch Interactive, Inc.から直接届きます(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc-ws.chat.twitch.tv、eventsub.wss.twitch.tv、static-cdn.jtvnw.net。録画とそのシークプレビューは、Twitchが指定する cloudfront.net 上の動画サーバーから)。Twitchはこのデータを自社のプライバシーポリシー(twitch.tv/p/legal/privacy-notice)に基づいて処理します。法的根拠: GDPR第6条第1項(b)、ご希望のTwitchの利用。</string>
+    <string name="info_privacy_twitch">配信、動画、クリップ、チャット、チャンネルデータ、サインインは、Twitch Interactive, Inc.から直接届きます(id.twitch.tv、api.twitch.tv、gql.twitch.tv、usher.ttvnw.net、irc.chat.twitch.tv。画像は static-cdn.jtvnw.net と clips-media-assets2.twitch.tv から、ライブ映像は、Twitchが指定する ttvnw.net 上の動画サーバーから、録画とそのシークプレビュー、クリップは cloudfront.net 上の動画サーバーから)。チャットはサインイン情報を使わず、暗号化された接続で読み込みます。ネットワークが暗号化された接続を通さない場合だけ、暗号化せずに読み込みます。Twitchはこのデータを自社のプライバシーポリシー(twitch.tv/p/legal/privacy-notice)に基づいて処理します。法的根拠: GDPR第6条第1項(b)、ご希望のTwitchの利用。</string>
     <string name="info_privacy_h_emotes">エモートサービス</string>
-    <string name="info_privacy_emotes">チャットにサードパーティのエモートを表示するため、アプリはBetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)、7TV(7tv.io、cdn.7tv.app、events.7tv.io)からエモートの一覧と画像を読み込みます。これらのサービスは、あなたが視聴しているチャンネルを知ることになります。法的根拠: GDPR第6条第1項(f)、Twitchと同じチャット表示。</string>
+    <string name="info_privacy_emotes">チャットにサードパーティのエモートを表示するため、アプリはBetterTTV(api.betterttv.net、cdn.betterttv.net、sockets.betterttv.net)、FrankerFaceZ(api.frankerfacez.com、cdn.frankerfacez.com)、7TV(7tv.io、cdn.7tv.app、events.7tv.io)からエモートの一覧と画像を読み込みます。これらのサービスは、あなたが視聴しているチャンネルを知ることになります。チャットに投稿されたGIFはGiphy(giphy.comとそのサブドメイン)から読み込まれ、GiphyにIPアドレスが伝わります。エモート設定の「GIFを表示」でオフにできます。法的根拠: GDPR第6条第1項(f)、Twitchと同じチャット表示。</string>
     <string name="info_privacy_h_optional">その他のサービス</string>
-    <string name="info_privacy_optional">チャット履歴: チャットを開くと recent-messages.robotty.de がチャンネルの直近のメッセージを提供し、どのチャンネルかを知ることになります。デフォルトでオンで、チャット設定でオフにできます。アップデートの確認(公開版): 1日に1回、アプリが github.com から最新バージョンの一覧を読み込み、GitHub には IP アドレスが見えます。デフォルトでオンで、設定 → アプリ → アップデートを確認 でオフにできます。Home Assistant: アプリは入力したMQTTブローカーに接続します。スマホ用ページ: アプリは家庭内ネットワークで小さなウェブページを公開します。この2つは、設定で有効にするまでオフです。チャット履歴とアップデートの確認の法的根拠: GDPR第6条第1項(f)、開始時に空にならないチャットと新しいバージョンのお知らせ。</string>
+    <string name="info_privacy_optional">チャット履歴: チャットを開くと recent-messages.robotty.de がチャンネルの直近のメッセージを提供し、どのチャンネルかを知ることになります。デフォルトでオンで、チャット設定でオフにできます。アップデートの確認(公開版): 1日に1回、アプリが github.com と release-assets.githubusercontent.com から最新バージョンの一覧を読み込みます。新しいバージョンそのものは「今すぐインストール」を押したときだけ読み込みます(Windows と Android)。GitHub には IP アドレスが見えます。デフォルトでオンで、設定 → アプリ → アップデートを確認 でオフにできます。Home Assistant: アプリは入力したMQTTブローカーに接続します。スマホ用ページ: アプリは家庭内ネットワークで小さなウェブページを公開します。この2つは、設定で有効にするまでオフです。チャット履歴とアップデートの確認の法的根拠: GDPR第6条第1項(f)、開始時に空にならないチャットと新しいバージョンのお知らせ。</string>
     <string name="info_privacy_h_rights">あなたの権利</string>
     <string name="info_privacy_rights">あなたには、アクセス、訂正、削除、制限、異議申し立ての権利(GDPR第15条から第21条)と、データ保護監督機関に苦情を申し立てる権利があります。アプリはデータを端末内にのみ保持するため、これらの権利の多くは、サインアウトやアプリデータの消去でご自身で行使できます。Twitchやエモートサービスが保有するデータについては、各社にお問い合わせください。</string>
     <string name="info_licences_intro">ShrugTVは、以下のオープンソースコンポーネントで作られています。作者の皆さまに感謝します。</string>
@@ -454,7 +447,7 @@
     <string name="companion_pair_step_3">またはブラウザでこのアドレスを開き、PINを入力</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">2分間、スマホ1台のみ有効です。戻るで閉じます。</string>
-    <string name="companion_no_network">ネットワークに接続されていません。テレビをWi-FiまたはEthernetにつなぎ、設定で「スマホコンパニオン」をオンにしてください。</string>
+    <string name="companion_no_network">ネットワークに接続されていません。テレビをWi-FiまたはEthernetにつなぎ、設定で「スマホとブラウザ」をオンにしてください。</string>
     <string name="companion_phone_connected">スマホを接続しました: %1$s</string>
     <string name="player_more_phone">スマホ</string>
     <string name="player_btn_back10">−10秒</string>
@@ -517,10 +510,8 @@
     <string name="dialog_menu_history_added">履歴に追加しました</string>
     <string name="dialog_menu_history_remove">ライブ履歴から削除</string>
     <string name="dialog_menu_history_removed">履歴から削除しました</string>
-    <string name="dialog_menu_use_filters">フィルターを使う</string>
     <string name="dialog_menu_hide_channel">チャンネルを隠す</string>
     <string name="dialog_menu_hide_category">カテゴリーを隠す</string>
-    <string name="dialog_menu_hide_reruns">再放送を隠す</string>
     <string name="settings_account">アカウント</string>
     <string name="settings_signed_in">%1$s · サインイン中</string>
     <string name="settings_not_signed_in">未サインイン</string>
@@ -554,22 +545,20 @@
     <string name="settings_pref_language_row_games">ゲームで「配信言語の行」を使う</string>
     <string name="settings_pref_language_row_primary">カテゴリー内で言語の行を先頭にする</string>
     <string name="settings_pref_select_language">言語を選択</string>
-    <string name="settings_pref_live_history">ライブ配信の履歴</string>
     <string name="settings_pref_watch_stats_category">統計</string>
     <string name="settings_pref_watch_stats">視聴統計を記録</string>
     <string name="settings_pref_watch_stats_card">月初に振り返る</string>
     <string name="settings_pref_watch_stats_card_summary">月の最初の数日間、ホーム画面に直近30日間のカードを一度だけ表示します。</string>
-    <string name="settings_pref_watch_stats_summary">どのチャンネルをどれだけ見たかをこの端末のみで集計し、バックアップには含まれません。ホーム画面の「統計」ボタンで確認でき、削除もそこで行います。1分以上の視聴が1回として数えられます。</string>
+    <string name="settings_pref_watch_stats_summary">どのチャンネルをどれだけ見たかをこの端末のみで集計します。ホーム画面の「統計」ボタンで確認でき、削除もそこで行います。1分以上の視聴が1回として数えられます。</string>
     <string name="settings_pref_start_last_channel">起動時に前回のチャンネルを開く</string>
     <string name="settings_pref_start_last_channel_summary">アプリの起動時、前回見た配信がライブ中ならすぐに開き、そうでなければホーム画面に移ります。プレーヤーから戻るとホーム画面に移ります。オンの間に始めた配信のみ、この端末にだけ記憶されます。</string>
     <string name="settings_pref_use_auto_refresh">自動更新を使う</string>
-    <string name="settings_pref_minutes">分</string>
-    <string name="settings_pref_auto_refresh_tip">カードを長押しすると更新できます。ホームとカテゴリーで使えます。例外は「フォロー中のチャンネル」の行で、長押しするとそのチャンネルをお気に入りに設定します。</string>
+    <string name="settings_pref_minutes">更新するまでの時間（分）</string>
     <string name="settings_pref_video_card_size">動画カードのサイズ</string>
     <string name="settings_pref_stream_preview_category">配信プレビュー</string>
     <string name="settings_pref_show_stream_preview">配信プレビューを表示</string>
     <string name="settings_pref_show_stream_preview_summary">ホーム、カテゴリー、検索のカードで、選択中の配信のプレビューを見られます</string>
-    <string name="settings_pref_clear_history">履歴を消去</string>
+    <string name="settings_pref_clear_history">ライブ配信の履歴を消去</string>
     <string name="settings_pref_favorites_first">お気に入りをフォロー中の配信の前に表示</string>
     <string name="settings_pref_favorites_first_summary">「お気に入り」(⭐)のチャンネルを、フォロー中の配信の先頭に表示します</string>
     <string name="settings_pref_filter_users">ユーザーを除外</string>
@@ -577,15 +566,12 @@
     <string name="settings_pref_filter_words">語を除外</string>
     <string name="settings_pref_filter_words_dialog">大文字と小文字は区別しません。語はカンマで区切ってください</string>
     <string name="settings_pref_filter_bots">ボットを隠す</string>
-    <string name="settings_pref_clock">時計の設定</string>
-    <string name="settings_pref_show_clock">時計を表示</string>
-    <string name="settings_pref_time_format">時計の形式</string>
+    <string name="settings_pref_clock">時計</string>
+    <string name="settings_pref_time_format">時刻</string>
     <string name="settings_pref_date_format">日付の形式</string>
-    <string name="settings_pref_local_clock">現地時計</string>
-    <string name="settings_pref_show_local_time">現地の時刻を表示</string>
-    <string name="settings_pref_show_local_date">現地の日付を表示</string>
-    <string name="settings_pref_use_live_notification">ライブ通知を使う</string>
-    <string name="settings_pref_live_card">プレーヤー内のライブのお知らせ</string>
+    <string name="settings_pref_show_local_date">日付を表示</string>
+    <string name="settings_pref_use_live_notification">その他のページ: 通知</string>
+    <string name="settings_pref_live_card">視聴中: プレーヤーにカード</string>
     <string name="settings_summary_live_card">視聴中にフォロー中のチャンネルが配信を始めると、カードを10秒間表示します(最短2分おき)。OKで切替、戻るでそのまま。</string>
     <string name="settings_pref_favorites_only">お気に入りのチャンネルのみ表示</string>
     <string name="settings_pref_tip_favorites">ヒント: お気に入りのチャンネル</string>
@@ -619,25 +605,18 @@
     <string name="preview_msg_4">このメッセージは削除されました</string>
     <string name="preview_msg_5">初見です、セットアップ最高</string>
     <string name="preview_msg_6">みなさん来てくれてありがとう</string>
-    <string name="pref_title_home">ホーム</string>
-    <string name="pref_title_player">プレーヤー</string>
-    <string name="pref_title_connections">接続</string>
     <string name="pref_title_advanced">詳細設定</string>
     <string name="pref_title_about">アプリ</string>
     <string name="cat_home_start">スタート</string>
     <string name="cat_home_content">ホーム画面</string>
-    <string name="cat_language">言語</string>
-    <string name="cat_quality">画質と動画</string>
-    <string name="cat_controls">操作</string>
     <string name="cat_live">ライブの動作</string>
     <string name="cat_protection">画面の保護</string>
     <string name="cat_layout">レイアウト</string>
-    <string name="cat_events">イベントとメッセージ</string>
     <string name="settings_show_advanced">詳細設定を表示</string>
-    <string name="settings_show_advanced_summary">あまり使わない設定(タイミング、7TVの詳細、MQTTトピック、通知の見た目)と「詳細設定」ページを表示します。隠しても何もオフにはなりません。</string>
+    <string name="settings_show_advanced_summary">あまり使わない設定（個別の色、統計のグラフ、タイミング、7TVの詳細、MQTTトピック）を表示します。隠しても何もオフにはなりません。</string>
     <string name="settings_verbose_log">詳細ログ</string>
     <string name="settings_verbose_log_summary">トラブルシューティングのため、ページ、キー、プレーヤーの切り替え、ウィンドウとネットワークのイベントをログに書きます。トークン、パスワード、入力した内容は書きません。オンの間はログが早く大きくなります。</string>
-    <string name="settings_home_tip" formatted="false">ホームは最初に見るものをまとめます：起動、行、非表示にするもの、更新、カードの大きさ。右のプレビューにカードと起動画面が出ます。90 %まで見た録画は暗く表示されるか隠れます。メニューキー（≡）はカード・チャンネル・クリップのメニューを開き（OK長押しと同じ）、それ以外では表示を切り替えるかプレーヤーの「その他」を開きます。</string>
+    <string name="settings_home_tip" formatted="false">ホーム画面に表示する内容と大きさです。メニューキー（≡）はカード・チャンネル・クリップのメニューを開きます（OKの長押しと同じ）。それ以外では表示を切り替えるか、プレーヤーの「その他」を開きます。</string>
     <string name="settings_quality_tip">ライブ配信とアーカイブの標準画質、低遅延、フレームレートの調整です。プレーヤーでは、画質ボタンで視聴中の配信の画質を変更できます。</string>
     <string name="settings_live_tip">プレーヤーがライブ配信に対して行う動作です。ライブに戻るボタン、ライブ配信の巻き戻し、止まった配信の自動再開、リプレイボタン、配信終了時やレイド開始時の動作を設定します。</string>
     <string name="pref_title_row_order">行の順序</string>
@@ -654,7 +633,7 @@
     <string name="settings_quiet_from">開始</string>
     <string name="settings_quiet_to">終了</string>
     <string name="settings_update_check">アップデートを確認</string>
-    <string name="settings_update_check_summary">1日1回、ShrugTV の GitHub リリースページに新しいバージョンがあるか問い合わせて知らせます。ダウンロードやインストールは一切行いません。GitHub には IP アドレスが見えます。初期設定はオンです。</string>
+    <string name="settings_update_check_summary">1日1回、ShrugTV の GitHub リリースページに新しいバージョンがあるか問い合わせて知らせます。自動でダウンロードやインストールをすることはありません。GitHub には IP アドレスが見えます。初期設定はオンです。</string>
     <string name="settings_update_check_now">今すぐ確認</string>
     <string name="settings_update_check_now_summary">1日の制限なしですぐに問い合わせます</string>
     <string name="update_available">バージョン %1$s が利用できます: %2$s</string>
@@ -667,12 +646,12 @@
     <string name="update_install">今すぐインストール</string>
     <string name="update_downloading">ダウンロード中 … %1$d %%</string>
     <string name="update_verifying">ダウンロードを確認中 …</string>
-    <string name="update_need_permission">次の画面で ShrugTV にアプリのインストールを許可してから、戻ってもう一度お試しください</string>
-    <string name="update_permission_unavailable">このテレビにはその権限の画面がありません。システム設定で ShrugTV の「提供元不明のアプリのインストール」を有効にするか、Downloader のコードを使ってください</string>
-    <string name="update_no_file">このリリースにはアプリのチェックサムまたはファイルがありません。QR コードか Downloader のコードを使ってください</string>
-    <string name="update_bad_checksum">ダウンロードがチェックサムと一致しなかったため削除しました</string>
+    <string name="update_need_permission">次の画面で ShrugTV にアプリのインストールを許可してから、戻ってもう一度お試しください。</string>
+    <string name="update_permission_unavailable">このテレビにはその権限の画面がありません。システム設定で ShrugTV の「提供元不明のアプリのインストール」を有効にするか、Downloader のコードを使ってください。</string>
+    <string name="update_no_file">このリリースにはアプリのチェックサムまたはファイルがありません。QR コードか Downloader のコードを使ってください。</string>
+    <string name="update_bad_checksum">ダウンロードがチェックサムと一致しなかったため削除しました。</string>
     <string name="update_install_failed">インストールに失敗しました: %1$s</string>
-    <string name="update_download_failed">ダウンロードに失敗しました。後でもう一度お試しください</string>
+    <string name="update_download_failed">ダウンロードに失敗しました。後でもう一度お試しください。</string>
     <string name="update_up_to_date">ShrugTV は最新です</string>
     <string name="update_failed">アップデートを確認できませんでした。後でもう一度お試しください</string>
     <string name="settings_clear_caches">キャッシュを消去</string>
@@ -686,7 +665,7 @@
     <string name="theme_preview">プレビュー</string>
     <string name="theme_preview_line">あなたのデザインをリアルタイムで確認: 変更はここにもアプリ全体にもすぐに反映されます。</string>
     <string name="theme_skin">スキン</string>
-    <string name="theme_skin_summary">スキンは、色、角、フォーカス、フォントをまとめて設定します。選ぶと下の個別の変更は消え、その後で個々の値を自由に調整できます。独自のスキン、エクスポート、インポートは、スマホのブラウザで行えます(設定 → 接続 → スマホとブラウザ)。</string>
+    <string name="theme_skin_summary">スキンは、色、角、フォーカス、フォントをまとめて設定します。選ぶと下の個別の変更は消え、その後で個々の値を自由に調整できます。独自のスキン、エクスポート、インポートは、スマホのブラウザで行えます(設定 → スマホとHome Assistant → スマホとブラウザ)。</string>
     <string name="theme_group_colors">色</string>
     <string name="theme_group_shapes">角とフォーカス</string>
     <string name="theme_group_surfaces">面</string>
@@ -719,11 +698,11 @@
     <string name="theme_background_style">ページの背景</string>
     <string name="theme_background_style_summary">単色、やわらかいグラデーション、またはアクセントカラーをほんのり。</string>
     <string name="theme_font">フォント</string>
-    <string name="theme_font_summary">Interはアプリに同梱されています。それ以外は端末のフォントです。</string>
+    <string name="theme_font_summary">どのフォントもアプリに同梱されています。</string>
     <string name="theme_text_scale">文字サイズ</string>
-    <string name="theme_text_scale_summary">端末で設定したサイズに加えて、アプリのすべての文字に適用されます。</string>
+    <string name="theme_text_scale_summary">アプリの文字の大きさ。チャットの文字サイズは別に設定します。</string>
     <string name="theme_animations">アニメーション</string>
-    <string name="theme_animations_summary">オフ: 画像、ページ、スタート画面のフェードを行いません。</string>
+    <string name="theme_animations_summary">控えめ: 画像、ページ、スタート画面のフェードを行いません。オフ: 何も動かず、フォーカスとリストは瞬時に切り替わり、チャットのエモートも静止します。</string>
     <string name="theme_reset">すべてスキンの設定に戻す</string>
     <string name="theme_reset_none">変更はありません。すべてスキンの設定です</string>
     <string name="theme_from_skin">スキンに従う</string>
@@ -752,15 +731,14 @@
     <string name="status_retry">再試行</string>
     <string name="settings_vods_seen">視聴したアーカイブ</string>
     <string name="settings_vods_seen_summary">90%以上視聴したもの。チャンネルページとホームの行に反映されます</string>
-    <string name="settings_rows_tip">ホーム画面の行ごとに1つのグループが、ホーム画面と同じ順で並びます。「ホーム画面に表示」で行をオン・オフし、「上へ移動」で1つ上へ動かします（先頭の行は最後へ）。「標準の順序に戻す」ですべての移動を元に戻します。クリップの行の内容はホーム → クリップで設定します。</string>
+    <string name="settings_rows_tip">OKで行をオン・オフし、◀ ▶ で動かします。スマホでは「上へ移動」を使います。「標準の順序に戻す」ですべての移動を元に戻します。クリップの行の内容は「クリップと統計」で設定します。</string>
     <string name="settings_row_move_up">上へ移動</string>
     <string name="settings_languages_tip">アプリ全体で使う配信言語を「言語を選択」で1つ選びます。カテゴリ用のスイッチをオンにすると、各カテゴリにその言語の配信だけのタブが付き、下のスイッチでカテゴリをそのタブで開きます。「配信言語のみ」に設定したクリップもこの言語を使います。</string>
-    <string name="settings_appearance_tip">スキンが見た目全体を決め、下の色・形・面・文字でその一部を変えます。「スキンに従う」でまたスキンに合わせます。プレビューは変更をすぐに表示します。「すべてスキンの設定に戻す」で自分の変更を消します。アプリの言語を変えると、すべての画面が切り替わるよう設定が再起動します。</string>
-    <string name="settings_clock_tip">操作バーが開いている間、プレーヤーの右上に出る時計です。「時計の形式」（24時間/12時間）は休止画面にも、日付の形式は日付行に適用されます。「現地時計」で時刻と日付のオン・オフを切り替えます。</string>
+    <string name="settings_appearance_tip">スキンが見た目全体を決め、下の色・形・面・文字でその一部を変えます。「スキンに従う」でまたスキンに合わせます。プレビューは変更をすぐに表示します。「すべてスキンの設定に戻す」で自分の変更を消します。</string>
     <string name="settings_chat_filter_tip">チャットのメッセージを表示前に隠します：2つのリストのユーザーや単語、ボット、コマンド。「ボットを隠す」はNightbotなどの既知のボット、名前が「bot」で終わるモデレーター、すべてのコマンドを対象にし、「チャットコマンドを隠す」は「!」で始まるメッセージだけを隠します。</string>
     <string name="settings_pref_filter_bots_summary">既知のボット（例：Nightbot）、名前が「bot」で終わるモデレーター、すべてのチャットコマンド（!…）</string>
     <string name="settings_developer_tip">トラブルシューティング専用です。ビルドタイプ、ビルドバリアント、ユーザーID（アカウントの短いハッシュ）は不具合報告に役立ちます。「ビルドタイプ」でOKを6回押すと開発者モードを終了し、「ビルドバリアント」で3回押すとデバッグページが開きます。</string>
-    <string name="settings_about_tip">バージョンと管理：「詳細設定を表示」で使用頻度の低い設定と「詳細設定」グループを表示し、「キャッシュを消去」で画像と保存済みのホーム画面を解放します。このエディションが更新を確認する場合は、そのスイッチもここにあります。バージョンコードでOKを6回押すと開発者モードになります。</string>
+    <string name="settings_about_tip">使用頻度の低い設定と、不具合を調べるための機能です。バージョンコードでOKを6回押すと開発者モードになります。</string>
     <string name="settings_join_chat_summary">オフ：ライブでも録画でもShrugTVはチャットに参加せず、下のチャット設定は効きません</string>
     <string name="settings_show_chat_summary">オフ：チャットは非表示のまま動作し、プレーヤーで開けます</string>
     <string name="stats_total_label">視聴時間</string>
@@ -780,14 +758,10 @@
     <string name="stats_live_title">ライブとアーカイブ</string>
     <string name="stats_legend_live">ライブ</string>
     <string name="stats_legend_recordings">アーカイブ</string>
-    <string name="settings_stats_screen">統計ページ</string>
-    <string name="settings_stats_screen_summary">カード、チャート、時間の形式、ランキング</string>
     <string name="settings_stats_tip">統計ページ（ホーム画面のボタン）の見た目を決めます：開始期間、表示するカード、ランキングの長さ、グラフ、時間の長さの表記。「表示」で5つのスタイルから選び、ページでは「表示」ボタンかメニューキー（≡）で切り替えます。「データの保存期間」は次回起動時に古いセッションを削除します。</string>
-    <string name="settings_stats_cat_page">ページ</string>
     <string name="settings_stats_cat_cards">カード</string>
     <string name="settings_stats_cat_lists">ランキング</string>
     <string name="settings_stats_cat_charts">チャート</string>
-    <string name="settings_stats_cat_data">データ</string>
     <string name="settings_stats_period">開くときの期間</string>
     <string name="settings_stats_time_format">時間の長さの表記</string>
     <string name="settings_stats_compare">前の期間と比較</string>
@@ -821,13 +795,13 @@
     <string name="stats_tab_30_days">過去30日間</string>
     <string name="stats_tab_year">過去1年</string>
     <string name="stats_tab_month">月</string>
-    <string name="stats_empty">この期間の記録はまだありません。記録はバージョン1.21から始まり、視聴するとページが埋まっていきます(1分以上の視聴が1回として数えられます)。</string>
+    <string name="stats_empty">この期間の記録はまだありません。視聴するとページが埋まっていきます(1分以上の視聴が1回として数えられます)。</string>
     <string name="stats_vs_before">前の期間と比べて %1$s</string>
     <string name="stats_top_channels">よく見たチャンネル</string>
     <string name="stats_top_categories">よく見たカテゴリー</string>
     <string name="stats_delete">統計を削除</string>
     <string name="stats_delete_confirm">本当に削除しますか? もう一度OK</string>
-    <string name="stats_hint">この端末のみに保存され、バックアップには含まれません。設定でオフにできます。</string>
+    <string name="stats_hint">この端末のみに保存されます。設定でオフにできます。</string>
     <string name="home_nav_stats">統計</string>
     <string name="home_stats_card_title">直近30日間: %1$s</string>
     <string name="home_stats_card_top">最も多く視聴: %1$s</string>
@@ -1016,8 +990,10 @@
         <item>右下</item>
     </string-array>
     <string-array name="display_time_format">
-        <item>12時間制</item>
+        <item>自動</item>
         <item>24時間制</item>
+        <item>12時間制</item>
+        <item>オフ</item>
     </string-array>
     <string-array name="display_video_card_size">
         <item>標準(100%)</item>
@@ -1122,6 +1098,7 @@
     <string-array name="display_theme_animations">
         <item>スキンに従う</item>
         <item>オン</item>
+        <item>控えめ</item>
         <item>オフ</item>
     </string-array>
     <string-array name="display_player_replay_seconds">
@@ -1211,8 +1188,8 @@
     </string-array>
     <string-array name="display_stats_time_format">
         <item>1時間35分</item>
-        <item>1:35 h</item>
-        <item>1.6 h</item>
+        <item>1:35 時間</item>
+        <item>1.6 時間</item>
     </string-array>
     <string-array name="display_stats_top_count">
         <item>3</item>

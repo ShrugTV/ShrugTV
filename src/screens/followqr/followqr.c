@@ -6,10 +6,13 @@
  * Follow (P21, P23). Without an item or an address nothing opens (QrActivity finishes at once). Back closes with
  * nav_pop_result(36797): the opener's result() re-reads the follow state, whether or not something changed. Nothing
  * is focusable; OK and the arrows do nothing.
+ * The Windows app (keyboard profile) has the browser next to it: its own title and hint, and below
+ * the address the focused button "Open in browser" (OK or a click). The dialog stays open until Back, which re-reads
+ * the state as above.
  *
  * Look: black 70 % over everything, a centred dialog card (dialog_card: surfaceHigh, dialog_radius; padding 32 dp) holding a row (spacing
  * 32 dp, centred vertically) of the white QR box (220 dp, radius r(12), the 512 px / margin 1 code shown at 204 dp,
- * nearest-neighbour) and a 320 dp column (spacing 10 dp): avatar 36 dp circle + name 15 sp Bold textMedium, then the
+ * nearest-neighbour) and a 320 dp column (spacing 10 dp): avatar 36 dp circle + name 14 sp Bold textMedium, then the
  * dialogs' text styles (Android: 22 sp title, 24 sp line height): title DLG_TS_TITLE text, hint
  * DLG_TS_BODY textMuted, the address 11 sp accentLight.
  * Improvement kept invisible: the code is encoded on the first frame from w_qr's cache (Android generates it off the
@@ -22,7 +25,9 @@
 #include "gfx.h"
 #include "img.h"
 #include "keys.h"
+#include "log.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -102,17 +107,37 @@ static void qr_enter(Screen *s, const void *arg)
     if (q->it.kind != IT_GAME) snprintf(q->name, sizeof q->name, "%s", q->it.name[0] ? q->it.name : q->it.login);
 }
 
+/* the page opens in the browser of the same PC, as the sign-in does (login.c pc_link) */
+static int pc_link(void)
+{
+#ifdef SHRUG_DESKTOP
+    return keys_profile() == KP_KEYBOARD;
+#else
+    return 0;
+#endif
+}
+
+static void open_browser(const Qr *q)
+{
+#ifdef SHRUG_DESKTOP
+    static int opened;
+    td_metric("followqr_opened", ++opened);
+    if (td_active()) return;      /* a drive script opens no page on the desktop */
+#endif
+    if (SDL_OpenURL(q->url) != 0) LOGW("Follow", "cannot open the browser: %s", SDL_GetError());
+    else LOGI("Follow", "the page opened in the browser");
+}
+
 static int qr_key(Screen *s, const KeyEv *k)
 {
-    (void)s;
     if (k->code == K_BACK && k->act == KA_DOWN) nav_pop_result(FOLLOW_RESULT, NULL);
+    else if (pc_link() && (k->code == K_OK || k->code == K_ENTER) && k->act == KA_CLICK) open_browser(s->st);
     return 1;
 }
 
-static TextStyle inter(float sp, int weight)
+static TextStyle spaced(float sp, int weight)
 {
     TextStyle t = text_style(sp, weight);
-    t.family = FONT_INTER;
     t.tracking = 0.5f * 2.0f * T.s.textScale;   /* bodyLarge letter spacing */
     return t;
 }
@@ -120,7 +145,8 @@ static TextStyle inter(float sp, int weight)
 static float column(const Qr *q, float x, float y, int draw)
 {
     const float w = dp(320), gap = dp(10), av = dp(36);
-    TextStyle ns = inter(15, FW_BOLD), us = inter(11, FW_REGULAR);
+    int pc = pc_link();
+    TextStyle ns = spaced(FS_SECTION, FW_BOLD), us = spaced(FS_NOTE, FW_REGULAR);
     float y0 = y;
     float nh = text_line_height(&ns), rh = nh > av ? nh : av;
     if (draw) {
@@ -137,12 +163,22 @@ static float column(const Qr *q, float x, float y, int draw)
         if (q->name[0]) text_draw(q->name, &ns, &nb, x + av + gap, y + (rh - nh) / 2, T.c.textMedium);
     }
     y += rh + gap;
-    y += dialog_para(tr(S_dialog_qr_follow_title), DLG_TS_TITLE, w, x, y, T.c.text, draw) + gap;
-    y += dialog_para(tr(S_dialog_qr_follow_hint), DLG_TS_BODY, w, x, y, T.c.textMuted, draw) + gap;
+    y += dialog_para(tr(pc ? S_webos_follow_title_pc : S_dialog_qr_follow_title), DLG_TS_TITLE, w, x, y, T.c.text, draw) + gap;
+    y += dialog_para(tr(pc ? S_webos_follow_hint_pc : S_dialog_qr_follow_hint), DLG_TS_BODY, w, x, y, T.c.textMuted, draw) + gap;
     TextBox ub = { w, 0, TXT_LEFT };
     float uh = text_measure(q->url, &us, &ub).h;
     if (draw) text_draw(q->url, &us, &ub, x, y, T.c.accentLight);
     y += uh > 0 ? uh : text_line_height(&us);
+    if (pc) {
+        ButtonSpec b = { 0 };
+        b.label = tr(S_login_open_browser);
+        b.icon = IC_NONE;
+        b.kind = BTN_PRIMARY;
+        b.bold = 1;
+        y += dp(16);
+        if (draw) w_button(fid(q, 1, 0), &b, x, y, 1, 0);
+        y += dp(40);
+    }
     return y - y0;
 }
 
@@ -151,7 +187,7 @@ static void qr_draw(Screen *s)
     Qr *q = s->st;
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("followqr");
-    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xB3000000u);   /* black 70 %, like the confirmations */
+    gfx_scrim(0xB3000000u);   /* black 70 %, like the confirmations */
     const float pad = dp(32), box = dp(220), gap = dp(32), col_w = dp(320);
     float ch = column(q, 0, 0, 0);
     float inner_h = ch > box ? ch : box;
@@ -159,7 +195,7 @@ static void qr_draw(Screen *s)
     float px = (SCREEN_W - pw) / 2, py = (SCREEN_H - ph) / 2;
     dialog_card(rectf(px, py, pw, ph));
     float bx = px + pad, by = py + pad + (inner_h - box) / 2;
-    gfx_rrect(rectf(bx, by, box, box), rad(12), 0xFFFFFFFFu);
+    gfx_rrect(rectf(bx, by, box, box), rad(RAD_M), 0xFFFFFFFFu);
     /* 204 dp inside 220 dp: the code never reaches the rounded corners */
     w_qr(q->url, bx + (box - dp(204)) / 2, by + (box - dp(204)) / 2, dp(204));
     gfx_tag("followqr");
@@ -174,7 +210,7 @@ static void qr_event(Screen *s, int ev, int a, void *data)
 }
 
 const ScreenDef followqr_def = {
-    "followqr", sizeof(Qr), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "followqr", sizeof(Qr), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     qr_enter, NULL, NULL, NULL, qr_key, NULL, qr_tick, qr_draw, qr_event, NULL
 };
 REGISTER_SCREEN(followqr_def);

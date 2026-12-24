@@ -77,8 +77,6 @@ int api_stats_json(JsonW *w, const void *call)
     return 0;
 }
 
-size_t api_stats_call_size(void) { return sizeof(StatsCall); }
-
 REGISTER_HTTP("*", "/api/stats", api_stats, 0);
 int api_stats(const struct HttpReq *req_, struct HttpResp *resp_)
 {

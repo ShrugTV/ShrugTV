@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_updcard_windows">Version installée : %1$s. ShrugTV télécharge la nouvelle version depuis GitHub, vérifie la signature et la somme de contrôle, se ferme pour l’installation, puis se rouvre.</string>
+    <string name="webos_updcard_android">Version installée : %1$s. ShrugTV télécharge la nouvelle version depuis GitHub et vérifie la signature et la somme de contrôle. Le système demande ensuite s’il faut l’installer.</string>
+    <string name="webos_updcard_setup">Vérifié. L’installation commence : ShrugTV se ferme, puis se rouvre.</string>
+    <string name="webos_updcard_system">Vérifié. Confirmez l’installation dans la fenêtre du système, puis rouvrez ShrugTV.</string>
+    <string name="webos_updcard_no_file">Cette version n’a pas de fichier signé pour cet appareil.</string>
+    <string name="webos_updcard_signature">La signature de cette version n’est pas valide. Rien n’a été installé.</string>
+    <string name="webos_updcard_disk">Impossible d’enregistrer le téléchargement. Y a-t-il assez d’espace libre ?</string>
+    <string name="webos_updcard_cancelled">L’installation a été annulée.</string>
+    <string name="webos_updcard_by_hand">La nouvelle version est aussi disponible sur la page de la version :</string>
+</resources>

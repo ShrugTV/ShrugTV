@@ -33,7 +33,6 @@ int  twh_clips(const char *user_id, int64_t since_ms, Item *out, int max, int *n
 /* ---- highlights.c ---- */
 typedef enum { HLS_LOADING, HLS_LIST, HLS_EMPTY, HLS_ERROR } HlState;
 int  hl_back_key(const KeyEv *k);         /* Back on a clip opened from the highlights: the live stream again */
-int  hl_strip_open(void);
 #ifdef SHRUG_DESKTOP
 int  hl__state(void);
 int  hl__count(void);

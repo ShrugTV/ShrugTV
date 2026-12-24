@@ -261,7 +261,7 @@ static void test_codes(void)
     CHECK(tr_lang_from_code("") == LANG_EN);
     CHECK(tr_lang_from_code(NULL) == LANG_EN);
     CHECK(tr_lang_from_code("system") == LANG_EN);
-    for (int l = 0; l < LANG__N; l++) CHECK(tr_lang_from_code(tr_lang_code((Lang)l)) == l);
+    for (int l = 0; l < LANG__N; l++) CHECK((int)tr_lang_from_code(tr_lang_code((Lang)l)) == l);
     CHECK_STR(tr_lang_code(LANG_PT), "pt");
     CHECK_STR(tr_lang_code((Lang)-1), "en");
 }

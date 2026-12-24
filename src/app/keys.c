@@ -15,8 +15,11 @@
  * its scancodes), so one path serves both; the first colour key makes keys_has_colour_keys() true on that device.
  * PC keyboard and mouse (every PC build): F2-F5 are red, green, yellow and blue, Space is
  * Play/Pause, Backspace is Back and M is Menu - those three only while no text field has the focus (keys_text_focus),
- * else they stay text (K_CHAR, K_DEL); with Ctrl, Alt or the Windows key held none of the PC-only keys fire (Alt+F4
- * closes the window). A KEYUP always ends the code its KEYDOWN started, even when the focus changed in between. The
+ * else they stay text (K_CHAR, K_DEL), and with the keyboard profile Enter is K_ENTER there (submit; as K_OK it pressed
+ * the focused key of the on-screen keyboard); with Ctrl, Alt or the Windows key held none of the
+ * PC-only keys fire (Alt+F4 closes the window). SDL's text input runs while a field has the focus and is off on a
+ * screen that takes no text (text_input_follow). F, K, M and C over the player are the player's (player.c pc_letter).
+ * A KEYUP always ends the code its KEYDOWN started, even when the focus changed in between. The
  * right mouse button and the back button (X1) are Back, the horizontal wheel is Left/Right. Esc stays Back: the
  * Windows app's full screen is F11 or Alt+Enter (app.c). Volume: + and - on the main and the
  * number block (Shift allowed, US "=" too) and Ctrl+Up/Down are K_VOL_UP/K_VOL_DOWN, also only without text focus;
@@ -25,6 +28,9 @@
  * only names the element under it (focus_pointer_at: hover, hand pointer, tooltip); a left click steers there and
  * fires OK as before, the right button steers there and fires Menu (Back beside the elements), the wheel scrolls the
  * list or row under the pointer (focus_wheel; Shift turns it horizontal) and never moves the focus.
+ * A click beside every element does nothing; where no element has the focus it is OK only over the player's bare
+ * picture (overlays without hit rects took it for their focused entry). keys_from_pointer() tells
+ * a screen that a key came from the pointer, and where it clicked.
  * A lost release must not leave a key held: keys_reset_all() ends every press without an event
  * when the window loses the focus or the app goes to the background (app.c); a held key whose auto-repeat stopped for
  * LOST_MS without an UP is ended the same way (keys_tick); a new DOWN without the repeat flag on a held key - once the
@@ -45,6 +51,7 @@
 #include "store.h"
 #endif
 
+#include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -82,7 +89,7 @@ static const char *const NAMES[K__N] = {
     "playpause", "play", "pause", "stop", "ff", "rw", "next", "prev", "ch_up", "ch_down",
     "info", "captions", "red", "green", "yellow", "blue",
     "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-    "del", "enter", "char", "vol_up", "vol_down"
+    "del", "enter", "char", "vol_up", "vol_down", "last"
 };
 
 static int repeat_ms = 110;
@@ -101,7 +108,10 @@ static struct {
     Uint32 last_ts;         /* SDL timestamp of the last SDL_KEYDOWN of this press (0 = none or unknown) */
     unsigned down_ver;      /* nav_version() when the press began */
     KeySource src;
+    int ptr;                /* keys_from_pointer() of this press (a held click's LONG and CLICK too) */
 } st[K__N];
+static int ptr_press;       /* what the pointer code is pressing now: 1 the hover's arrow, 2 a click or its way */
+static int from_ptr;        /* st[].ptr of the event being delivered */
 
 /* injection queue (any thread) */
 static SDL_mutex *q_lock;
@@ -165,11 +175,15 @@ static void deliver(KeyCode c, KeyAction a)
     ev.ch = st[c].ch;
     ev.sym = st[c].sym;
     ev.scancode = st[c].scancode;
+    from_ptr = st[c].ptr;
     preview_user_key();
-    if (mini_key(&ev)) { log_key(c, a, "mini player"); return; }
-    if (colorkey(&ev)) { log_key(c, a, "colour key"); return; }
-    log_key(c, a, "page");
-    nav_key(&ev);
+    if (mini_key(&ev)) log_key(c, a, "mini player");
+    else if (colorkey(&ev)) log_key(c, a, "colour key");
+    else {
+        log_key(c, a, "page");
+        nav_key(&ev);
+    }
+    from_ptr = 0;
 }
 
 /* ---- input profile and text focus (keys.h) ---- */
@@ -203,7 +217,7 @@ KeyProfile keys_profile(void)
 /* Android: whether a colour key ever arrived on this device. Fire TV remotes have none, some
  * Android TV remotes do; until one is pressed the texts name no colour keys (the mini player shows its Play chip).
  * Remembered in priv/input.json, read once on the first question. */
-#define INPUT_PRIV "input.json"
+#define INPUT_PRIV "input"
 static int colour_seen = -1;     /* -1 = not read yet */
 
 static void colour_key_seen(void)
@@ -313,9 +327,13 @@ static KeyCode map_sdl(SDL_Keycode sym, int scancode, Uint16 mod, int *ch)
             if (sym == SDLK_SPACE) return K_PLAYPAUSE;
             if (sym == SDLK_BACKSPACE) return K_BACK;
             if (sym == SDLK_m) return K_MENU;
+            if (sym == SDLK_TAB) return K_LAST;
             /* volume: "+" is Shift+"=" on a US layout, its own key on a German one */
             if (sym == SDLK_PLUS || sym == SDLK_KP_PLUS || sym == SDLK_EQUALS) return K_VOL_UP;
             if (sym == SDLK_MINUS || sym == SDLK_KP_MINUS) return K_VOL_DOWN;
+        } else if (sym == SDLK_TAB) {
+            *ch = '\t';            /* takes the chat field's suggestion, not the channel before */
+            return K_CHAR;
         }
     } else if ((mod & KMOD_CTRL) && !(mod & (KMOD_ALT | KMOD_GUI)) && !keys_text_focus()) {
         if (sym == SDLK_UP) return K_VOL_UP;
@@ -327,7 +345,12 @@ static KeyCode map_sdl(SDL_Keycode sym, int scancode, Uint16 mod, int *ch)
     case SDLK_DOWN: return K_DOWN;
     case SDLK_LEFT: return K_LEFT;
     case SDLK_RIGHT: return K_RIGHT;
-    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SELECT: return K_OK;   /* SELECT: Android's D-pad centre */
+    case SDLK_RETURN: case SDLK_KP_ENTER:
+#ifdef SHRUG_DESKTOP
+        if (keys_profile() == KP_KEYBOARD && keys_text_focus()) return K_ENTER;   /* submits the field (#669) */
+#endif
+        return K_OK;
+    case SDLK_SELECT: return K_OK;   /* Android's D-pad centre */
     case SDLK_ESCAPE: case SDLK_AC_BACK: return K_BACK;
     case SDLK_BACKSPACE: case SDLK_DELETE: return K_DEL;
     case SDLK_MENU: case SDLK_APPLICATION: case SDLK_F1: return K_MENU;
@@ -364,6 +387,7 @@ static void press_down(KeyCode c, KeySource src, int sym, int scancode, int ch)
     st[c].last_ts = 0;
     st[c].down_ver = nav_version();
     st[c].src = src;
+    st[c].ptr = ptr_press;
     st[c].sym = sym;
     st[c].scancode = scancode;
     st[c].ch = ch;
@@ -404,28 +428,55 @@ static void press_up(KeyCode c)
  * arrows toward the element under it (focus_hit_at, the last frame's rects), one per drawn frame, and stops when the
  * element has the focus, when a step brings it no closer, or after PTR_STEPS. It steers only after the pointer moved:
  * a row that scrolls under a resting pointer does not pull the focus along. A click on an element without the focus
- * first steers there; a click elsewhere is OK (the video in the player). Each notch is Up/Down. Any key stops it. */
+ * first steers there (to that element, by its id, wherever it moves meanwhile); a click elsewhere is OK over the
+ * player's bare picture and nothing else. Each notch is Up/Down. Any key stops it. */
 #define PTR_STEPS 24
-#define PTR_WAITS 30         /* mouse mode: frames a click waits for the focus to show up again */
+#define PTR_WAITS 30         /* frames a click waits for the focus to show up again */
 #define WHEEL_Y_PX 140.0f    /* mouse mode: frame px per notch, down a list (about half a row of cards) */
 #define WHEEL_X_PX 240.0f    /* along a row (about one card) */
 
 static struct {
     float x, y;
+    float cx, cy;            /* where the button went down (keys_from_pointer) */
     int steering;
     KeyCode click;           /* fired once the target has the focus: OK (left button), Menu (right, mouse mode) */
-    FocusId target;          /* mouse mode: the element clicked, followed by its id while rows scroll; 0 = the point */
-    int waits;               /* frames waited for a focused element (mouse mode) */
+    FocusId target;          /* a click: its element, followed by its id while rows scroll; 0 = the point (hover) */
+    int waits;               /* frames a click waited for a focused element */
     int steps;
     Uint32 frame;            /* focus_hit_frame() of the last step: wait for a frame drawn after it */
     FocusId last_focus;
     float last_dist;
 } ptr;
 
+int keys_steering(void) { return ptr.steering; }
+
 static void ptr_stop(void)
 {
     ptr.steering = 0;
     ptr.click = K_NONE;
+}
+
+int keys_from_pointer(float *x, float *y)
+{
+    if (x) *x = from_ptr == 2 ? ptr.cx : ptr.x;
+    if (y) *y = from_ptr == 2 ? ptr.cy : ptr.y;
+    return from_ptr;
+}
+
+/* a key the pointer makes, pressed and released at once; what: ptr_press */
+static void ptr_send(KeyCode c, int what)
+{
+    ptr_press = what;
+    press_down(c, KS_REMOTE, 0, 0, 0);
+    ptr_press = 0;
+    press_up(c);
+}
+
+/* the player's picture with nothing open on it: the one place where a click that hits no element is OK */
+static int bare_picture(void)
+{
+    Screen *t = nav_top();
+    return t && t->def && (t->def->flags & SCR_VIDEO) && !player_overlay_open();
 }
 
 void keys_reset_all(void)
@@ -441,7 +492,7 @@ static void ptr_steer(KeyCode click)
     ptr.click = click;
     ptr.target = 0;
     ptr.waits = 0;
-    if (mouse_mode && click != K_NONE) focus_hit_at(ptr.x, ptr.y, &ptr.target, NULL);
+    if (click != K_NONE) focus_hit_at(ptr.x, ptr.y, &ptr.target, NULL);
     ptr.steps = 0;
     ptr.frame = 0;
     ptr.last_focus = 0;
@@ -461,8 +512,8 @@ static void ptr_step(void)
     Rectf t, f;
     int found = tid ? focus_hit_find(tid, &t) : focus_hit_at(ptr.x, ptr.y, &tid, &t);
     int have_focus = found && focus_hit_focused(&fid_, &f);
-    /* mouse mode: the focus went to an element that is still scrolling in (a row's remembered card); wait a few
-     * frames for it instead of dropping the click */
+    /* a click: the focus went to an element that is still scrolling in (a row's remembered card); wait a few frames
+     * for it instead of dropping the click */
     if (found && !have_focus && ptr.target && ptr.steps && ++ptr.waits < PTR_WAITS) {
         ptr.frame = fr;
         app_animating();
@@ -475,16 +526,13 @@ static void ptr_step(void)
     if (fid_ == tid) {
         KeyCode click = ptr.click;
         ptr_stop();
-        if (click != K_NONE) {
-            press_down(click, KS_REMOTE, 0, 0, 0);
-            press_up(click);
-        }
+        if (click != K_NONE) ptr_send(click, 2);
         return;
     }
     float fcx = f.x + f.w / 2, fcy = f.y + f.h / 2, tcx = t.x + t.w / 2, tcy = t.y + t.h / 2;
     float dist = (tcx - fcx) * (tcx - fcx) + (tcy - fcy) * (tcy - fcy);
-    /* no progress: the focus stayed, or the step led away (another panel, a wrap): give up, click dropped. A click in
-     * mouse mode follows its element, which a row's scrolling may carry further off: only a focus that stayed stops */
+    /* no progress: the focus stayed, or the step led away (another panel, a wrap): give up, click dropped. A click
+     * follows its element, which a row's scrolling may carry further off: only a focus that stayed stops it */
     if (ptr.steps && (fid_ == ptr.last_focus || (!ptr.target && dist >= ptr.last_dist))) {
         ptr_stop();
         return;
@@ -496,13 +544,16 @@ static void ptr_step(void)
     /* the axis with more element steps to go */
     float gx = gap(f.x, f.x + f.w, t.x, t.x + t.w) / (f.w > 1 ? f.w : 1);
     float gy = gap(f.y, f.y + f.h, t.y, t.y + t.h) / (f.h > 1 ? f.h : 1);
+    if (gx <= 0 && gy <= 0) {    /* touching elements (menu rows, the on-screen keyboard's keys): by their centres */
+        gx = fabsf(tcx - fcx) / (f.w > 1 ? f.w : 1);
+        gy = fabsf(tcy - fcy) / (f.h > 1 ? f.h : 1);
+    }
     KeyCode c = gx >= gy ? (tcx > fcx ? K_RIGHT : K_LEFT) : (tcy > fcy ? K_DOWN : K_UP);
     ptr.steps++;
     ptr.frame = fr;
     ptr.last_focus = fid_;
     ptr.last_dist = dist;
-    press_down(c, KS_REMOTE, 0, 0, 0);
-    press_up(c);
+    ptr_send(c, ptr.click != K_NONE ? 2 : 1);
     app_animating();
 }
 
@@ -538,7 +589,7 @@ static int feed_pointer(const SDL_Event *e)
         ptr.y = (float)e->motion.y;
         last_interaction = app_now();   /* keeps the player's bar up while the pointer moves */
         if (mouse_mode) focus_pointer_at(ptr.x, ptr.y);   /* hover only: the focus stays where it is */
-        else if (!st[K_OK].held) ptr_steer(ptr.click);
+        else if (!st[K_OK].held && ptr.click == K_NONE) ptr_steer(K_NONE);   /* a click on its way ends first */
         return 1;
     }
     if (e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP) {
@@ -552,11 +603,10 @@ static int feed_pointer(const SDL_Event *e)
                 if (focus_hit_at((float)e->button.x, (float)e->button.y, &tid, NULL)) {
                     if (e->type == SDL_MOUSEBUTTONUP) return 1;    /* the steering of the press goes on */
                     ptr_stop();
-                    ptr.x = (float)e->button.x;
-                    ptr.y = (float)e->button.y;
+                    ptr.x = ptr.cx = (float)e->button.x;
+                    ptr.y = ptr.cy = (float)e->button.y;
                     if (focus_hit_focused(&fid_, NULL) && fid_ == tid) {
-                        press_down(K_MENU, KS_REMOTE, 0, 0, 0);
-                        press_up(K_MENU);
+                        ptr_send(K_MENU, 2);
                     } else {
                         ptr_steer(K_MENU);
                         ptr_step();
@@ -575,8 +625,8 @@ static int feed_pointer(const SDL_Event *e)
             if (st[K_OK].held) press_up(K_OK);
             return 1;
         }
-        ptr.x = (float)e->button.x;
-        ptr.y = (float)e->button.y;
+        ptr.x = ptr.cx = (float)e->button.x;
+        ptr.y = ptr.cy = (float)e->button.y;
         FocusId tid, fid_;
         int on = focus_hit_at(ptr.x, ptr.y, &tid, NULL);
         if (on && !(focus_hit_focused(&fid_, NULL) && fid_ == tid)) {
@@ -585,10 +635,14 @@ static int feed_pointer(const SDL_Event *e)
             return 1;
         }
         ptr_stop();
-        /* beside the elements: nothing, or a click on empty space would fire the focused one. With no element on
-         * screen at all (the player's video) it is OK. */
-        if (!on && focus_hit_focused(NULL, NULL)) return 1;
-        if (!st[K_OK].held) press_down(K_OK, KS_REMOTE, 0, 0, 0);   /* held: a long press works too */
+        /* beside the elements: nothing, or a click on empty space would fire the focused one; over the player's bare
+         * picture, where nothing has the focus, it is OK */
+        if (!on && (focus_hit_focused(NULL, NULL) || !bare_picture())) return 1;
+        if (!st[K_OK].held) {
+            ptr_press = 2;
+            press_down(K_OK, KS_REMOTE, 0, 0, 0);   /* held: a long press works too */
+            ptr_press = 0;
+        }
         return 1;
     }
     if (e->type == SDL_MOUSEWHEEL) {
@@ -748,8 +802,24 @@ int keys_feed_android(int akeycode, int down, int repeat)
     return 1;
 }
 
+#ifdef SHRUG_DESKTOP
+/* A dialog's field never turned SDL's text input on: once the search had turned it off, nothing typed arrived (#669).
+ * Off where the top screen takes no text (an input method would keep the player's letters); a screen that takes text
+ * without a focused field keeps what it set itself. */
+static void text_input_follow(void)
+{
+    Screen *t = nav_top();
+    int on = SDL_IsTextInputActive() != SDL_FALSE;
+    if (keys_text_focus()) { if (!on) SDL_StartTextInput(); }
+    else if (on && !(t && t->def && t->def->text)) SDL_StopTextInput();
+}
+#endif
+
 void keys_tick(Uint32 now)
 {
+#ifdef SHRUG_DESKTOP
+    text_input_follow();
+#endif
     ptr_step();
     /* injections queued since the last pass */
     if (q_lock) {

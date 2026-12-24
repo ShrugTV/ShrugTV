@@ -78,7 +78,7 @@ static struct {
     Rectf from, to;
     int gliding;                      /* 1 into the window, 2 out of it (the frame fades out, keys wait) */
     void (*glide_done)(void);
-    Rectf placed;                     /* the last window given to the media pipe while gliding */
+    Rectf placed;                     /* the last window given to the media pipe */
     KeyCode swallow;                  /* the press that opened or closed it: its UP/CLICK/LONG go nowhere (the OK that
                                          chose the mini player clicked the focused card of home, 2026-12-15 on the LG) */
     /* the pointer */
@@ -139,22 +139,32 @@ static void glide_start(Rectf from, Rectf to, int out, void (*done)(void))
     mini.placed = rectf(-1, -1, -1, -1);
     tween_set(&mini.glide, 0.0f);
     tween_to(&mini.glide, 1.0f, MINI_GLIDE_MS, EASE_FAST_OUT_SLOW_IN);
-    app_timer(MINI_GLIDE_MS + 10, glide_finish, NULL);
+    app_timer(anim_still() ? 1 : MINI_GLIDE_MS + 10, glide_finish, NULL);
     app_dirty();
 }
 
-/* the picture's rect this frame and the frame's opacity; places the picture while it glides */
+static void place(Rectf r)
+{
+    if (r.x == mini.placed.x && r.y == mini.placed.y && r.w == mini.placed.w && r.h == mini.placed.h) return;
+    media_set_window(r);
+    mini.placed = r;
+}
+
+/* the picture's rect this frame and the frame's opacity; places the picture where it changed */
 static Rectf glide_frame(float *alpha)
 {
     *alpha = 1.0f;
-    if (!mini.gliding) return mini_window();
+    if (!mini.gliding) {
+        /* the Windows app's pages are wider than the player (their title bar) and its window changes size: the place
+         * moves then, and the picture with it */
+        Rectf w = mini_window();
+        place(w);
+        return w;
+    }
     float t = tween_value(&mini.glide);
     Rectf r = lerp_rect(mini.from, mini.to, t);
     *alpha = mini.gliding == 2 ? 1.0f - t : t;
-    if (r.x != mini.placed.x || r.y != mini.placed.y || r.w != mini.placed.w || r.h != mini.placed.h) {
-        media_set_window(r);
-        mini.placed = r;
-    }
+    place(r);
     app_dirty();
     return r;
 }
@@ -403,6 +413,12 @@ static void watch_start(void)
 }
 
 int mini_on(void) { return mini.on || mini.cover; }
+int mini_current(Item *out)
+{
+    if (!mini.on || mini.bg) return 0;
+    *out = mini.item;
+    return 1;
+}
 
 /* pl_leave_scr, right after mini_begin: the picture glides from where it was in the player into the window */
 void mini_glide_from(Rectf from)

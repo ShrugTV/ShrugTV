@@ -115,6 +115,23 @@ char *vod__serialise(void)
 
 static int clamp_int(long long v) { return v > INT_MAX ? INT_MAX : v < INT_MIN ? INT_MIN : (int)v; }
 
+/* every column but the id */
+static void row_of(const Sj *e, Vod *v)
+{
+    v->broadcast_id = sj_ll(e, "broadcast_id", 0);
+    v->position = clamp_int(sj_ll(e, "position", 0));
+    v->vod_legth = clamp_int(sj_ll(e, "vod_legth", 0));
+    v->channel_id = clamp_int(sj_ll(e, "channel_id", 0));
+    v->last_access = dupn(sj_str_or_null(e, "last_access"));
+    v->published_date = dupn(sj_str_or_null(e, "published_date"));
+    v->video_thumbnail = dupn(sj_str_or_null(e, "video_thumbnail"));
+    v->logo_image = dupn(sj_str_or_null(e, "logo_image"));
+    v->channel_name = dupn(sj_str_or_null(e, "channel_name"));
+    v->category_name = dupn(sj_str_or_null(e, "category_name"));
+    v->title = dupn(sj_str_or_null(e, "title"));
+    v->channel_name_english = dupn(sj_str_or_null(e, "channel_name_english"));
+}
+
 void vod__load(const char *text, int *bad)
 {
     Sj *root = sj_parse(text);
@@ -124,18 +141,7 @@ void vod__load(const char *text, int *bad)
         Vod *v = vod_add();
         if (!v) break;
         v->id = clamp_int(sj_ll(e, "id", 0));
-        v->broadcast_id = sj_ll(e, "broadcast_id", 0);
-        v->position = clamp_int(sj_ll(e, "position", 0));
-        v->vod_legth = clamp_int(sj_ll(e, "vod_legth", 0));
-        v->channel_id = clamp_int(sj_ll(e, "channel_id", 0));
-        v->last_access = dupn(sj_str_or_null(e, "last_access"));
-        v->published_date = dupn(sj_str_or_null(e, "published_date"));
-        v->video_thumbnail = dupn(sj_str_or_null(e, "video_thumbnail"));
-        v->logo_image = dupn(sj_str_or_null(e, "logo_image"));
-        v->channel_name = dupn(sj_str_or_null(e, "channel_name"));
-        v->category_name = dupn(sj_str_or_null(e, "category_name"));
-        v->title = dupn(sj_str_or_null(e, "title"));
-        v->channel_name_english = dupn(sj_str_or_null(e, "channel_name_english"));
+        row_of(e, v);
         if (v->id <= 0) v->id = 0;           /* given below, after the highest id is known */
         if (v->id > max_id) max_id = v->id;
     }
@@ -303,6 +309,32 @@ static int history(HEnt **out)
     return n;
 }
 
+/* Rows of a backup file (data.md 7.3): of two rows of a recording the one watched last stays. A time that does not parse
+ * would empty the whole history (above) and is left out, a picture address that is not https too. Returns how many
+ * were taken. */
+int vod__merge(const struct Sj *arr)
+{
+    int taken = 0;
+    for (const Sj *e = arr->child; e; e = e->next) {
+        if (e->type != SJ_OBJ) continue;
+        long long id = sj_ll(e, "broadcast_id", 0), theirs = 0, mine = 0;
+        const char *at = sj_str_or_null(e, "last_access");
+        if (id <= 0 || sj_ll(e, "position", -1) < 0 || (at && parse_iso(at, &theirs))) continue;
+        Vod *v = find_first(id);
+        if (v && (!at || (v->last_access && !parse_iso(v->last_access, &mine) && mine >= theirs))) continue;
+        if (v) vod_free(v);
+        else if (!(v = vod_add())) break;
+        else v->id = ++max_id;
+        row_of(e, v);
+        char **url[] = { &v->video_thumbnail, &v->logo_image };
+        for (int i = 0; i < 2; i++)
+            if (*url[i] && **url[i] && strncmp(*url[i], "https://", 8)) { free(*url[i]); *url[i] = NULL; }
+        taken++;
+    }
+    if (taken) store__changed(ST_PROGRESS);
+    return taken;
+}
+
 static void cp(char *dst, size_t n, const char *s) { snprintf(dst, n, "%s", s ? s : ""); }
 
 int vodhist_list(VodRow *out, int max)
@@ -354,7 +386,7 @@ void vod__prune(int max_items)
     HEnt *h;
     int n = history(&h);
     if (n < 0) return;                           /* parseIso threw: the whole clean-up stops */
-    if (n > max_items) {
+    if (h && n > max_items) {
         int *ids = malloc((size_t)(n - max_items) * sizeof *ids);
         if (ids) {
             for (int i = max_items; i < n; i++) ids[i - max_items] = h[i].v->id;

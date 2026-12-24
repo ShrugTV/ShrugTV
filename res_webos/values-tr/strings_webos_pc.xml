@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the PC keyboard and mouse, shown with the keyboard profile (the
+     Windows app) only. The English file explains them. -->
+<resources>
+    <string name="webos_number_hint_pc">Sayıyı yazın ya da Sol / Sağ ile %1$d\'lik adımlarla değiştirin. Enter kaydeder.</string>
+    <string name="webos_follow_title_pc">Twitch\'te takip edin</string>
+    <string name="webos_follow_hint_pc">Takip etmek veya takibi bırakmak için sayfayı tarayıcıda açın ya da kodu Twitch uygulamasıyla tarayın. Sonra Esc ile kapatın.</string>
+    <string name="webos_tour_key_chat_keys_pc">F5 ya da C: sohbeti aç ya da kapat</string>
+    <string name="webos_tour_key_volume_keys_pc">+ ve −, Ctrl+oklar ya da fare tekerleği: ses; 0 ya da M: sessiz</string>
+    <string name="webos_tour_key_pause_pc">Boşluk ya da K: duraklat ve sürdür</string>
+    <string name="webos_tour_key_full_pc">F ya da F11: tam ekranı aç ya da kapat</string>
+</resources>

@@ -1,8 +1,7 @@
 /*
  * Clips layout FINE "Grid with menus" (P24; browse-11; Android ui/tv/clips/ClipsFineScreen.kt; browse.md 4.4).
- * Page background of the theme, padding start 64 / top 26 / end 40 dp. Header: "Clips" 26 sp ExtraBold and "%d clips",
- * then the choice menus with labels (period, channels, category when the pool has categories, sort) in the width
- * left over (the last one shortens its value). Grid of 4 ClipCards, 18 dp apart, content padding 10/48/4/4 dp.
+ * Page background of the theme, the common header (cu_head_draw), a grid of 4 ClipCards with the texts of home's cards:
+ * the title on up to two lines, then avatar, channel and category (10 and 9 sp before).
  */
 #include "clips_page.h"
 
@@ -18,80 +17,31 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PAD_L 160.0f                  /* Android 64 dp; 160 px make room for home's icon rail */
-#define PAD_T 52.0f
-#define RIGHT (SCREEN_W - 80.0f)      /* 1840 on the TV */
-#define CONTENT_W (RIGHT - PAD_L)     /* 1680 on the TV */
+#define CONTENT_W (CU_RIGHT - CU_X0)  /* 1680 on the TV */
 #define COLS fine_cols                /* 4 on the TV; set with the rows in fine_list_changed */
-#define GAP 36.0f                     /* 18 dp */
+#define GAP_X SPACE(5)                /* 40 px between the columns */
+#define GAP_Y SPACE(6)                /* 48 px between the rows: a card's text belongs to the picture above it */
 #define GRID_PAD_T 20.0f
 #define GRID_PAD_B 96.0f
 #define GRID_PAD_S 8.0f
+#define AVATAR dp(18)
 
-/* a wider frame (Windows app) gets more columns of the TV's 389 px, not wider cards; changes only
+/* a wider frame (Windows app) gets more columns of the TV's 386 px, not wider cards; changes only
  * with the rows (fine_list_changed), so row_y/row_h always match it */
 static int fine_cols = 4;
-static int cols_for_width(void) { return (int)((CONTENT_W - 2 * GRID_PAD_S + GAP) / (389.0f + GAP) + 0.5f); }
+static int cols_for_width(void) { return (int)((CONTENT_W - 2 * GRID_PAD_S + GAP_X) / (386.0f + GAP_X) + 0.5f); }
 
-static float col_w(void) { return (CONTENT_W - 2 * GRID_PAD_S - (COLS - 1) * GAP) / COLS; }   /* 389 on the TV */
+static float col_w(void) { return (CONTENT_W - 2 * GRID_PAD_S - (COLS - 1) * GAP_X) / COLS; }   /* 386 on the TV */
 static float pic_h(void) { return floorf(col_w() * 9.0f / 16.0f + 0.5f); }
-
-/* the title block: "Clips" and, when there are clips, the count (cu_title_draw, the same in every layout) */
-static void count_text(const ClipsPage *P, char *c, size_t n)
-{
-    if (P->n_shown > 0) TRF(c, n, S_clips_count, TA_D(P->n_shown));
-    else c[0] = 0;
-}
-
-static float head_h(void)
-{
-    TextStyle t = text_style(26, FW_EXTRABOLD);
-    float th = text_line_height(&t);
-    return th > CU_BTN_H ? th : CU_BTN_H;
-}
-
-static float body_top(void) { return PAD_T + head_h() + dp(14); }
-
-static int head_items(const ClipsPage *P, HItem *h)
-{
-    int kinds[4], nk = 0;
-    kinds[nk++] = MK_PERIOD;
-    kinds[nk++] = MK_SOURCE;
-    if (P->n_cats > 0) kinds[nk++] = MK_CATEGORY;
-    kinds[nk++] = MK_SORT;
-    char c[64];
-    count_text(P, c, sizeof c);
-    float tw = cu_title_width(tr(S_clips_title_short), c);
-    float room = CONTENT_W - tw - dp(16);
-    float w[4], total = 0;
-    for (int i = 0; i < nk; i++) {
-        float left = room - total - (i > 0 ? dp(8) : 0);
-        w[i] = cu_menu_width(P, kinds[i], 1, left > 0 ? left : 1);
-        total += w[i] + (i > 0 ? dp(8) : 0);
-    }
-    float x = RIGHT - total, y = PAD_T + (head_h() - CU_BTN_H) / 2;
-    for (int i = 0; i < nk; i++) {
-        h[i].type = H_MENU;
-        h[i].idx = kinds[i];
-        h[i].labelled = 1;
-        h[i].x = x;
-        h[i].y = y;
-        h[i].w = w[i];
-        h[i].h = CU_BTN_H;
-        x += w[i] + dp(8);
-    }
-    return nk;
-}
 
 /* ---- the grid ---- */
 
-static float card_h(const ClipsPage *P, const Item *it)
+static float card_h(const Item *it)
 {
-    (void)P;
-    float th = cu_text(it->title, 10, FW_BOLD, 13, col_w() - dp(2), 2, 0, 0, 0, 0);
-    TextStyle ls = text_style(9, FW_REGULAR);
-    float lh = text_line_height(&ls), line = lh > dp(16) ? lh : dp(16);
-    return pic_h() + dp(6) + th + dp(4) + line;
+    float th = cu_text(it->title, FS_TEXT, FW_BOLD, col_w() - dp(2), 2, 0, 0, 0, 0);
+    TextStyle ls = text_style(FS_SUB, FW_REGULAR);
+    float lh = text_line_height(&ls);
+    return pic_h() + SPACE(2) + th + SPACE(1) + (lh > AVATAR ? lh : AVATAR);
 }
 
 static void fine_list_changed(ClipsPage *P)
@@ -109,20 +59,20 @@ static void fine_list_changed(ClipsPage *P)
     for (int r = 0; r < rows; r++) {
         float h = 0;
         for (int c = 0; c < COLS && r * COLS + c < vis; c++) {
-            float ch = card_h(P, cp_shown(P, r * COLS + c));
+            float ch = card_h(cp_shown(P, r * COLS + c));
             if (ch > h) h = ch;
         }
         P->fine.row_y[r] = y;
         P->fine.row_h[r] = h;
-        y += h + GAP;
+        y += h + GAP_Y;
     }
     P->fine.n_rows = rows;
     P->fine.grid.n = vis;
     P->fine.grid.cols = COLS;
     if (P->fine.grid.idx >= vis) P->fine.grid.idx = vis > 0 ? vis - 1 : 0;
     Scroller *sc = &P->fine.grid.vert;
-    sc->viewport = SCREEN_H - body_top();
-    sc->content = (rows ? y - GAP : GRID_PAD_T) + GRID_PAD_B;
+    sc->viewport = SCREEN_H - cu_body_y();
+    sc->content = (rows ? y - GAP_Y : GRID_PAD_T) + GRID_PAD_B;
     if (P->zone == Z_BODY && vis == 0) P->zone = Z_HEAD;
 }
 
@@ -159,19 +109,16 @@ static void fine_focus_first(ClipsPage *P)
     watch(P);
 }
 
-static float card_x(int i) { return PAD_L + GRID_PAD_S + (i % COLS) * (col_w() + GAP); }
+static float card_x(int i) { return CU_X0 + GRID_PAD_S + (i % COLS) * (col_w() + GAP_X); }
 
 static int fine_key(ClipsPage *P, const KeyEv *k)
 {
-    HItem h[HEAD_MAX];
-    int nh = head_items(P, h);
     int moving = k->act == KA_DOWN || k->act == KA_REPEAT;
     if (P->zone == Z_HEAD) {
         if (k->code == K_DOWN && moving) {
             int vis = cp_visible(P);
             if (vis > 0) {
-                int i = cu_head_find(P, h, nh);
-                float cx = i >= 0 ? h[i].x + h[i].w / 2 : PAD_L;
+                float cx = cu_head_cx(P);
                 /* the nearest card of the first row on screen */
                 float top = P->fine.grid.vert.s.target;
                 int r0 = 0;
@@ -191,10 +138,10 @@ static int fine_key(ClipsPage *P, const KeyEv *k)
             }
             return 1;
         }
-        return cu_head_key(P, h, nh, k);
+        return cu_head_key(P, k);
     }
     if (P->zone == Z_RETRY) {
-        if (k->code == K_UP && moving && nh > 0) cu_head_focus(P, &h[0]);
+        if (k->code == K_UP && moving) cu_head_enter(P, 0);
         return 1;
     }
     if (P->zone != Z_BODY) return 0;
@@ -208,9 +155,8 @@ static int fine_key(ClipsPage *P, const KeyEv *k)
         watch(P);
         return 1;
     }
-    if (r == NAVR_EDGE_UP && nh > 0) {
-        int i = cu_head_nearest(h, nh, card_x(P->fine.grid.idx) + col_w() / 2);
-        cu_head_focus(P, &h[i]);
+    if (r == NAVR_EDGE_UP) {
+        cu_head_enter(P, card_x(P->fine.grid.idx) + col_w() / 2);
         return 1;
     }
     return r != NAVR_NONE;
@@ -229,26 +175,18 @@ static void card(ClipsPage *P, int i, float x, float y, int focused)
     float w = col_w(), ph = pic_h();
     int layered;
     cu_dim_begin(rectf(x - 24, y - 24, w + 48, P->fine.row_h[i / COLS] + 48), it->dimmed, &layered);
-    cu_tile(P, fid(P, 'g', i), it, rectf(x, y, w, ph), rad(10), cp_ranked(P) ? i + 1 : 0, 0, 1, focused);
-    float ty = y + ph + dp(6);
-    float th = cu_text(it->title, 10, FW_BOLD, 13, w - dp(2), 2, x + dp(2), ty, T.c.text, 1);
-    cu_channel_line(P, it, x + dp(2), ty + th + dp(4), dp(16), 9, "", w - dp(2), T.c.textMuted);
+    cu_tile(P, fid(P, 'g', i), it, rectf(x, y, w, ph), cp_ranked(P) ? i + 1 : 0, focused);
+    float ty = y + ph + SPACE(2);
+    float th = cu_text(it->title, FS_TEXT, FW_BOLD, w - dp(2), 2, x + dp(2), ty, T.c.text, 1);
+    cu_channel_line(P, it, x + dp(2), ty + th + SPACE(1), AVATAR, FS_SUB, "", w - dp(2), T.c.textMuted);
     cu_dim_end(it->dimmed, layered);
 }
 
 static void fine_draw(ClipsPage *P)
 {
     gfx_page_background(rectf(0, 0, SCREEN_W, SCREEN_H));
-    /* header */
-    char c[64];
-    count_text(P, c, sizeof c);
-    cu_title_draw(tr(S_clips_title_short), c, PAD_L, PAD_T, head_h(), 0);
-    HItem h[HEAD_MAX];
-    int nh = head_items(P, h);
-
-    /* body */
-    float top = body_top();
-    cu_note(P, PAD_L, top, CONTENT_W);
+    float top = cu_body_y();
+    cu_note(P);
     int vis = cp_visible(P);
     if (vis > 0 && P->fine.n_rows > 0) {
         float off = scroller_offset(&P->fine.grid.vert);
@@ -266,7 +204,9 @@ static void fine_draw(ClipsPage *P)
         if (f >= 0 && f < vis) card(P, f, card_x(f), top + P->fine.row_y[f / COLS] - off, 1);   /* focused last */
         gfx_pop_clip();
     }
-    cu_head_draw(P, h, nh);
+    char count[64];
+    cu_count(P, count, sizeof count);
+    cu_head_draw(P, count, 0);
 }
 
 const ClipsLayoutOps clips_fine_ops = { fine_reset, fine_list_changed, fine_focus_first, fine_key, fine_focused_item,

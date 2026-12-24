@@ -7,7 +7,7 @@
  * each subscribed socket gets {"t":"chat","d":{"lines":[...]}} with the lines it has not seen, and
  * {"id":n,"d":true,"upd":true} for an already sent line that was deleted since.
  *
- * Line (ChatMirror.line): id, n, c, x, d, no, hl, r?, e, b?, l? in that order; e always present.
+ * Line (ChatMirror.line): id, n, c, x, d, no, hl, r?, e, b?, l?, an?, me? in that order; e always present.
  *  - id: a number per message, counting up for the whole process (Android counts per player from 0; the page
  *    dedups by id, so restarting at 0 on the next channel would hide its first lines).
  *  - c: chat_readable of the message colour (the tag, else ChatColors.fallback of the name), "#RRGGBB" upper case.
@@ -16,6 +16,7 @@
  *    channel and global 7TV/BTTV/FFZ of the switched-on providers, then Twitch's own), emotes without a picture
  *    skipped.
  *  - b: at most the first 6 badges whose picture is known and https; l: the chatter's login.
+ *  - an: an announcement, a notice shown with its author; me: a "/me".
  * Source: the chat ring of chat.h (what the TV's chat shows, deletions applied, at most 200 lines). Android mirrors
  * the chat view's list, which also drops filtered lines and waits for the chat delay; until the chat panel (P28)
  * offers its list, the mirror shows the unfiltered ring (P30.md).
@@ -119,6 +120,8 @@ void cm_line_json(JsonW *w, long long id, const ChatMsg *m, const EmotePlace *pl
         jw_end(w);
     }
     if (m->user[0]) jw_kstr(w, "l", m->user);
+    if (m->announcement) jw_kbool(w, "an", 1);
+    if (m->flags & CHAT_ACTION) jw_kbool(w, "me", 1);
     jw_end(w);
 }
 

@@ -9,11 +9,13 @@
  *  - events {"event_type":type, ...data} to every phone (WS "event") and to MQTT (EV_PKG(16, 0), mqtt.c);
  *  - the command parser, line by line HubCommandRouter.parse with Gson's JsonElement.getAsX rules, and the dispatch:
  *    hub_dispatch (any thread) -> EV_HUB_CMD -> main thread -> REGISTER_HUB sinks while a player is open; without a
- *    player only "watch" (starts the player) and "notify" (a system toast) act, like HubCommandRouter.run.
+ *    player only "watch" (starts the player) and "notify" (a system toast) act, like HubCommandRouter.run, and
+ *    "chat_message" is answered as not sent.
  *  - hub_fill_item: HubSnapshot.of, the item part of the snapshot (U6).
  */
 #include "hub.h"
 #include "app.h"
+#include "chatpanel.h"
 #include "events.h"
 #include "reg.h"
 #include "scr.h"
@@ -844,6 +846,8 @@ void hub__run(const HubCmd *c)
 #ifdef SHRUG_DESKTOP
         td_metric("hub_toasts", ++n_toasts);
 #endif
+    } else if (!strcmp(c->name, "chat_message")) {
+        chat_panel_send(c->text, 0, 0);         /* no chat is open: says so */
     } else {
         LOGD(TAG, "No player open for %s", c->name);
     }

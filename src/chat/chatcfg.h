@@ -38,6 +38,7 @@ typedef struct {
     int emote_px;           /* chat_emote_px */
     int badge_px;           /* (int)(text_px * 1.15), >= 1 */
     int animated;           /* pref_chat_usegifs */
+    int still;              /* anim_still() when loaded: animated and animation are off then */
     int delay_ms;           /* prefs_chat_delay as a number >= 0, 0 for "auto" or garbage */
     int delay_auto;         /* prefs_chat_delay == "auto" */
     int show_prime;
@@ -50,6 +51,8 @@ typedef struct {
     int reply_chars;
     /* ChatLook */
     int alternate, separators, compact, timestamps, deleted_style, animation, text_shadow;
+    int first_message;      /* pref_chat_first_message: the head line over a chatter's first message */
+    int gifs;               /* pref_chat_gifs: GIFs from Giphy, else their text */
     int name_colors;        /* CHAT_NAMES_* (chatcolor.h); read by the renderer once per chat */
     long long merge_window_ms;   /* pref_chat_merge_repeats s, clamped 0..60, * 1000 */
     /* filters and highlights: the switches (the lists: chatfilter.h chatfilter_load) */

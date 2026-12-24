@@ -14,6 +14,9 @@ void  preview_want(unsigned owner, const Item *it, Rectf window, int loop);
 /* 0 = draw the picture only .. 1 = only the video: the page punches its hole (gfx_punch) when > 0 and draws the picture
  * with 1 - this over it. */
 float preview_shown(unsigned owner);
+/* v1 append: 1 = the preview the page wants plays, or its start is due or under way; 0 = the still
+ * picture stays (switched off, failed, nobody there, the player is busy). Up to date after the tick's preview_want. */
+int   preview_coming(unsigned owner);
 int   preview_ended(unsigned owner);           /* 1 once per end of a clip that does not loop */
 int   preview_tick(Uint32 now);                /* app.c, after ps_tick; 1 = redraw */
 void  preview_user_key(void);                  /* keys.c: somebody is there (an unwatched preview ends) */

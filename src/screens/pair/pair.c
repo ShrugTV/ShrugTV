@@ -25,6 +25,7 @@
 #include "httpd.h"
 #include "keys.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -169,7 +170,7 @@ static float pin_tiles(const char *pin, float x, float y, int draw)
     y += lh + dp(6);
     for (const char *p = pin; *p; p++) {
         char ch[2] = { *p, 0 };
-        gfx_rrect(rectf(x, y, TILE_W, th), rad(6), T.c.surfaceHigh);
+        gfx_rrect(rectf(x, y, TILE_W, th), rad(RAD_S), T.c.surfaceHigh);
         TextMetrics m = text_measure(ch, &cs, NULL);
         text_draw(ch, &cs, NULL, x + (TILE_W - m.w) / 2, y + dp(8), T.c.text);
         x += TILE_W + TILE_GAP;
@@ -218,17 +219,17 @@ static void pair_draw(Screen *s)
     Pair *p = s->st;
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("pair");
-    gfx_fill(rectf(0, 0, SCREEN_W, SCREEN_H), 0xCC000000u);
+    gfx_scrim(0xCC000000u);
     const float pad = dp(32), box = dp(240), gap = dp(32), col_w = dp(380);
     float ch = column(p, 0, 0, 0);
     float qr_w = p->offer ? box + gap : 0;
     float inner_h = p->offer && box > ch ? box : ch;
     float pw = pad + qr_w + col_w + pad, ph = pad + inner_h + pad;
     float px = (SCREEN_W - pw) / 2, py = (SCREEN_H - ph) / 2;
-    gfx_rrect(rectf(px, py, pw, ph), rad(20), T.c.surface);
+    gfx_rrect(rectf(px, py, pw, ph), rad(RAD_L), T.c.surface);
     if (p->offer) {
         float bx = px + pad, by = py + pad + (inner_h - box) / 2;
-        gfx_rrect(rectf(bx, by, box, box), rad(12), 0xFFFFFFFFu);
+        gfx_rrect(rectf(bx, by, box, box), rad(RAD_M), 0xFFFFFFFFu);
         w_qr_ex(p->url, bx + (box - dp(224)) / 2, by + (box - dp(224)) / 2, dp(224), 512, 1);
         gfx_tag("pair");
     }
@@ -237,7 +238,7 @@ static void pair_draw(Screen *s)
 }
 
 const ScreenDef pair_def = {
-    "pair", sizeof(Pair), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_NONE, TRANS_NONE,
+    "pair", sizeof(Pair), SCR_OVERLAY | SCR_MODAL | SCR_OK_ON_DOWN, TRANS_SLIDE_UP, TRANS_NONE,
     pair_enter, NULL, NULL, NULL, pair_key, NULL, pair_tick, pair_draw, NULL, NULL
 };
 REGISTER_SCREEN(pair_def);

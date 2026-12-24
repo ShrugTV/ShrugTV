@@ -21,7 +21,8 @@
  *    8 dp, min height 48 dp,
  *    56 dp with a leading icon, 64 dp with supporting text (ListItemDefaults <clinit>, listItemMinHeight); headline
  *    titleMedium, supporting bodySmall, trailing labelLarge (tv-material TypeScaleTokens: letter spacing 0.2, 0.2 and
- *    0.1 sp, not Material 3's 0.15 / 0.4); fill shape 8 dp fixed; no scale. Disabled: content textMuted alpha 0.5.
+ *    0.1 sp, not Material 3's 0.15 / 0.4); fill shape 8 dp fixed; no scale. Disabled: content textMuted at 0.65
+ *    (Android 0.5, disabled_text).
  *    Focus (buttons B): an ink fill with background-coloured content instead of Android's
  *    surfaceHigh fill and theme frame; a disabled row shows ink at 0.3 (w_row_dim_fill) and keeps its grey content.
  *  - tv Switch (settings.md 0.4): track 40 x 24 dp, 1.5 dp outline, handle 12 dp off / 18 dp on, centred 12 dp from
@@ -40,12 +41,14 @@
 #include "widgets.h"
 #include "accent.h"
 #include "app.h"
+#include "chatcolor.h"
 #include "events.h"
 #include "gfx.h"
 #include "icons_ids.h"
 #include "keys.h"
 #include "log.h"
 #include "netstat.h"
+#include "scale.h"
 #include "scr.h"
 #include "qr.h"
 #include "strings_ids.h"
@@ -58,6 +61,8 @@
 #include <string.h>
 
 /* ---- helpers ---- */
+
+#define TEXT_CONTRAST 4.5f              /* WCAG AA for a text on its panel */
 
 /* letter spacing of a Material 3 type-scale style in px (sp scale with textScale) */
 static float trk(float sp) { return sp * 2.0f * T.s.textScale; }
@@ -211,7 +216,7 @@ float w_round_button(FocusId id, IconId icon, float x, float y, float diameter_p
     if (focused) {
         gfx_push_scale(x + rr, y + rr, 1.08f);
         gfx_glow(rectf(x, y + dp(2), diameter_px, diameter_px), rr, dp(8), 0x8C000000);
-        gfx_circle(x + rr, y + rr, rr, 0xFFFFFFFF);
+        gfx_circle(x + rr, y + rr, rr, ARGB(0xFF, TV.c.ink));
     } else {
         gfx_circle(x + rr, y + rr, rr, w_glass_fill(1));
         gfx_circle_stroke(x + rr, y + rr, rr, dp(1.5f), w_glass_edge(1));
@@ -226,14 +231,22 @@ float w_round_button(FocusId id, IconId icon, float x, float y, float diameter_p
 
 /* ---- badges, pills, progress, status ---- */
 
+static TextStyle st_live(void) { return style(FS_LABEL, FW_BOLD, FAMILY_THEME, 0.5f); }
+
+float w_live_badge_h(void)
+{
+    TextStyle ts = st_live();
+    return text_line_height(&ts) + dp(4);
+}
+
 float w_live_badge(float x, float y, int grey)
 {
-    TextStyle ts = style(8, FW_BOLD, FAMILY_THEME, 0.5f);
+    TextStyle ts = st_live();
     const char *s = tr(S_home_live_badge);
-    float w = tw1(s, &ts) + dp(12), h = text_line_height(&ts) + dp(4);
+    float w = tw1(s, &ts) + dp(12), h = w_live_badge_h();
     gfx_tag("w_live_badge");
-    gfx_rrect(rectf(x, y, w, h), rad(4), grey ? 0xFF5C5C66 : T.c.live);
-    text_draw(s, &ts, NULL, x + dp(6), y + dp(2), 0xFFFFFFFF);
+    gfx_rrect(rectf(x, y, w, h), rad(RAD_XS), grey ? 0xFF5C5C66 : T.c.live);
+    text_draw(s, &ts, NULL, x + dp(6), y + dp(2), grey ? 0xFFFFFFFF : T.on_live);
     gfx_tag(NULL);
     return w;
 }
@@ -241,13 +254,13 @@ float w_live_badge(float x, float y, int grey)
 float w_pill(const char *text, IconId icon, float x, float y)
 {
     if ((!text || !*text) && icon == IC_NONE) return 0;      /* Android skips empty texts */
-    TextStyle ts = style(8, FW_SEMIBOLD, FAMILY_THEME, 0.5f);
+    TextStyle ts = style(FS_LABEL, FW_SEMIBOLD, FAMILY_THEME, 0.5f);
     float lh = text_line_height(&ts);
     float tw = tw1(text, &ts);
     float iw = icon != IC_NONE ? lh : 0, gap = icon != IC_NONE && tw > 0 ? dp(2) : 0;
     float w = iw + gap + tw + dp(10), h = lh + dp(4);
     gfx_tag("w_pill");
-    gfx_rrect(rectf(x, y, w, h), rad(3), 0xA6000000);
+    gfx_rrect(rectf(x, y, w, h), rad(RAD_XS), 0xA6000000);
     float tx = x + dp(5);
     if (icon != IC_NONE) { icon_draw(icon, tx, y + dp(2), iw, 0xFFFFFFFF); tx += iw + gap; }
     if (tw > 0) text_draw(text, &ts, NULL, tx, y + dp(2), 0xFFFFFFFF);
@@ -303,7 +316,7 @@ float w_status_note(FocusId retry_id, NoteKind kind, const char *empty_text, flo
 #define ROW_PAD_H dp(16)
 #define ROW_PAD_V dp(12)
 #define TRAIL_GAP dp(8)
-#define VALUE_MAX dp(170)         /* TrailingValue widthIn(max = 170.dp) */
+#define VALUE_MAX dp(170)         /* TrailingValue widthIn(max = 170.dp); more where title and description leave it */
 #define SWITCH_W dp(40)
 #define SWITCH_H dp(24)
 #define DOT_D dp(22)              /* Swatch(current) of a colour row */
@@ -312,13 +325,36 @@ typedef struct {
     TextStyle title, desc, value, changed, chevron, check;
     float text_x, text_w, trail_w, h, title_h, desc_h;
     char changed_s[24];
+    const char *value_t;          /* the value as shown: r->value or, without its brackets, value_s */
+    float value_w;
+    char value_s[128];
 } RowGeo;
+
+/* A value wider than its room loses the explanation in brackets at its end first, "Automatic (matches the picture)" ->
+ * "Automatic"; the picker shows it whole. What is still too long gets the ellipsis. */
+static void value_fit(const char *v, float room, RowGeo *g)
+{
+    g->value_t = v;
+    g->value_w = tw1(v, &g->value);
+    if (g->value_w <= room) return;
+    size_t n = strlen(v);
+    const char *open = n && v[n - 1] == ')' ? strrchr(v, '(') : NULL;
+    size_t k = open ? (size_t)(open - v) : 0;
+    while (k && v[k - 1] == ' ') k--;
+    if (k && k < sizeof g->value_s) {
+        memcpy(g->value_s, v, k);
+        g->value_s[k] = 0;
+        g->value_t = g->value_s;
+        g->value_w = tw1(g->value_s, &g->value);
+    }
+    if (g->value_w > room) g->value_w = room;
+}
 
 /* trailing items right to left: chevron, "● n", switch, value (or the colour row's text + dot), check */
 static void row_geo(const ListRow *r, float w, int focused, int desc_lines, const char *value2, int dot, RowGeo *g)
 {
     g->title = style(13, FW_SEMIBOLD, FAMILY_THEME, 0.2f);
-    g->desc = style(10, FW_REGULAR, FAMILY_THEME, 0.2f);
+    g->desc = style(FS_NOTE, FW_REGULAR, FAMILY_THEME, 0.2f);
     g->value = style(12, FW_MEDIUM, FAMILY_THEME, 0.1f);
     g->changed = style(10, FW_MEDIUM, FAMILY_THEME, 0.1f);
     g->chevron = style(18, FW_MEDIUM, FAMILY_THEME, 0.1f);
@@ -335,10 +371,20 @@ static void row_geo(const ListRow *r, float w, int focused, int desc_lines, cons
         if (dot) ADD(DOT_D);
         ADD(tw1(value2, &g->value));
     } else if (r->value && *r->value) {
-        float vw = tw1(r->value, &g->value);
-        ADD(vw < VALUE_MAX ? vw : VALUE_MAX);
+        float room = VALUE_MAX;
+        if (tw1(r->value, &g->value) > room) {      /* the row's free width, */
+            float need = tw1(r->title ? r->title : "", &g->title), dw = r->desc && *r->desc ? tw1(r->desc, &g->desc) : 0;
+            if (dw > need) need = dw;
+            float rest = w - 2 * ROW_PAD_H - need - TRAIL_GAP - (n > 0 ? tw + TRAIL_GAP : 0);
+            if (r->selected) rest -= tw1("\xE2\x9C\x93", &g->check) + TRAIL_GAP;
+            if (r->room > 0) rest -= r->room + TRAIL_GAP;
+            if (rest > room) room = rest;
+        }
+        value_fit(r->value, room, g);
+        ADD(g->value_w);
     }
     if (r->selected) ADD(tw1("\xE2\x9C\x93", &g->check));
+    ADD(r->room);
 #undef ADD
     g->trail_w = n > 0 ? tw + TRAIL_GAP : 0;
 
@@ -373,8 +419,11 @@ void w_switch(float x, float y, int on, int focused, int disabled)
     Rectf t = rectf(x, y, SWITCH_W, SWITCH_H);
     float cy = y + SWITCH_H / 2;
     if (on) {
-        gfx_rrect(t, SWITCH_H / 2, T.c.accent);
-        gfx_circle(x + SWITCH_W - SWITCH_H / 2, cy, dp(9), T.c.onAccent);
+        /* an accent like the lit row's fill (Retro, an own white accent) would swallow the track: background and ink
+         * then */
+        int own = focused && theme_contrast(T.c.accent, T.c.ink) < 1.5f;
+        gfx_rrect(t, SWITCH_H / 2, own ? T.c.background : T.c.accent);
+        gfx_circle(x + SWITCH_W - SWITCH_H / 2, cy, dp(9), own ? ARGB(0xFF, T.c.ink) : T.c.onAccent);
     } else {
         gfx_rrect(t, SWITCH_H / 2, focused ? argb_fade(T.c.background, 0.12f) : T.c.surfaceHigh);
         gfx_rrect_stroke(t, SWITCH_H / 2, dp(1.5f), line);
@@ -383,6 +432,29 @@ void w_switch(float x, float y, int on, int focused, int disabled)
     if (disabled) gfx_pop_alpha();
     gfx_tag(NULL);
 }
+
+Argb w_danger_text(void)
+{
+    static unsigned gen;
+    static Argb c;
+    if (!c || gen != theme_gen()) {
+        /* page_top: the surface without the stream's tint, so the red does not follow the channel */
+        Argb page = T.c.background & 0xFFFFFFu, panel = (T.page_top ? T.page_top : T.c.surface) & 0xFFFFFFu;
+        gen = theme_gen();
+        c = 0xFF000000u | chat_readable_on(chat_readable_on(W_DANGER & 0xFFFFFFu, page, TEXT_CONTRAST), panel, TEXT_CONTRAST);
+    }
+    return c;
+}
+
+Argb w_text_on(Argb c, Argb fill)
+{
+    if (!strcmp(T.id, "shrugtv")) return c;
+    return 0xFF000000u | chat_readable_on(c & 0xFFFFFFu, fill & 0xFFFFFFu, TEXT_CONTRAST);
+}
+
+/* A disabled row's title: textMuted at 0.65; at Android's 0.5 it had 2.3 : 1 on the light skin and 2.6 on Nord
+ *. The default skin keeps 0.5 (3.0 : 1), its look stays. */
+static Argb disabled_text(void) { return argb_fade(T.c.textMuted, strcmp(T.id, "shrugtv") ? 0.65f : 0.5f); }
 
 /* Draws a ListItem row: focus fill and frame, leading icon, title, description, trailing items. */
 static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int desc_lines, const char *value2,
@@ -396,25 +468,16 @@ static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int 
     gfx_tag("w_list_row");
     int red = r->danger && !r->disabled;
     if (lit) gfx_rrect(rr, dp(8), r->disabled ? w_row_dim_fill() : red ? W_DANGER : T.c.ink);   /* ListItem shape: 8 dp */
-    Argb inv_c = red ? 0xFFFFFFFFu : T.c.background;   /* white on the red fill */
-    Argb content = r->disabled ? argb_fade(T.c.textMuted, 0.5f) : inv ? inv_c : red ? W_DANGER : T.c.text;
-    Argb muted = inv ? argb_fade(inv_c, 0.7f) : T.c.textMuted;
-    Argb medium = inv ? argb_fade(inv_c, 0.8f) : T.c.textMedium;
+    Argb inv_c = red ? 0xFFFFFFFFu : T.c.background;   /* white on the red fill, not faded: 2.6 : 1 at 0.7 (#668) */
+    Argb content = r->disabled ? disabled_text() : inv ? inv_c : red ? w_danger_text() : T.c.text;
+    Argb muted = inv ? argb_fade(inv_c, red ? 1.0f : 0.7f) : T.c.textMuted;
+    Argb medium = inv ? argb_fade(inv_c, red ? 1.0f : 0.8f) : T.c.textMedium;
     float cy = box.y + g.h / 2;
     float ty = cy - (g.title_h + g.desc_h) / 2, tx = box.x + g.text_x;
     block(r->title ? r->title : "", &g.title, 24, g.text_w, 0, TXT_LEFT, tx, ty, content, 1);
-    if (g.desc_h > 0 && dot && !focused) {
-        /* ColorRow's description has maxLines without TextOverflow.Ellipsis: the first wrapped line, clipped */
-        static char first[512];
-        int n = text_fit(r->desc, (int)strlen(r->desc), &g.desc, g.text_w, 1);
-        if (n > (int)sizeof first - 1) n = (int)sizeof first - 1;
-        while (n > 0 && r->desc[n - 1] == ' ') n--;
-        memcpy(first, r->desc, (size_t)n);
-        first[n] = 0;
-        text_draw(first, &g.desc, NULL, tx, ty + g.title_h, muted);
-    } else if (g.desc_h > 0) {
-        block(r->desc, &g.desc, 16, g.text_w, focused ? desc_lines : 1, TXT_LEFT, tx, ty + g.title_h, muted, 1);
-    }
+    if (g.desc_h > 0)
+        block(r->desc, &g.desc, 16, g.text_w, focused ? desc_lines : 1, TXT_LEFT, tx, ty + g.title_h,
+              r->disabled ? content : muted, 1);          /* not brighter than its greyed title */
 
     float right = box.x + box.w - ROW_PAD_H;
 #define PLACE(wd) (right -= (wd), right)
@@ -446,10 +509,8 @@ static float draw_row(FocusId id, const ListRow *r, Rectf box, int focused, int 
                   inv ? (value2_c == T.c.accentLight ? T.c.accent : medium) : value2_c);
         NEXT();
     } else if (r->value && *r->value) {
-        float w = tw1(r->value, &g.value);
-        if (w > VALUE_MAX) w = VALUE_MAX;
-        TextBox vb = { VALUE_MAX, 1, TXT_LEFT };
-        text_draw(r->value, &g.value, &vb, PLACE(w), cy - text_line_height(&g.value) / 2, medium);
+        TextBox vb = { g.value_w, 1, TXT_RIGHT };
+        text_draw(g.value_t, &g.value, &vb, PLACE(g.value_w), cy - text_line_height(&g.value) / 2, medium);
         NEXT();
     }
     if (r->selected) {
@@ -480,42 +541,23 @@ float w_list_row_height(const ListRow *r, float w, int focused)
     return g.h;
 }
 
+float w_list_row_trail(const ListRow *r, float w)
+{
+    RowGeo g;
+    row_geo(r, w, 0, 8, NULL, 0, &g);
+    return g.trail_w;
+}
+
 /* v1 append request (cr_P10.md 2): the colour row of Settings -> Appearance (settings.md 3.5): trailing "● #RRGGBB"
  * in accentLight when an own colour is set (own_hex, upper case), else "From the skin" in textMedium, then the dot
- * in the colour the token has now; the focused description shows up to 6 lines, an unfocused one its first line
- * without an ellipsis (DesignSettings.kt L141: maxLines, no overflow). */
+ * in the colour the token has now; the focused description shows up to 6 lines, an unfocused one a line with an
+ * ellipsis (the port's own: Android cut it mid-sentence). */
 float w_color_row(FocusId id, const ListRow *r, const char *own_hex, Argb current, Rectf box, int focused)
 {
     char v[32];
     if (own_hex && *own_hex) snprintf(v, sizeof v, "\xE2\x97\x8F %s", own_hex);
     else snprintf(v, sizeof v, "%s", tr(S_theme_from_skin));
     return draw_row(id, r, box, focused, 6, v, own_hex && *own_hex ? T.c.accentLight : T.c.textMedium, 1, current);
-}
-
-/* v1 append request (cr_P10.md 2): an entry of a choice dialog (SettingsScreen.kt ChoiceDialog): transparent / text,
- * selected accentLight text with a check (buttons B: "selected" is accent text, not Android's accent fill,
- *), focused (and focused + selected) ink / background; 8 dp shape, no frame, no scale; headline
- * 13 sp, min height 48 dp. */
-float w_choice_row(FocusId id, const char *label, int selected, Rectf box, int focused)
-{
-    TextStyle hs = style(13, FW_MEDIUM, FAMILY_THEME, 0.2f), cs = style(14, FW_MEDIUM, FAMILY_THEME, 0.1f);
-    const char *check = "\xE2\x9C\x93";
-    float cw = selected ? tw1(check, &cs) + TRAIL_GAP : 0;
-    float tw = box.w - 2 * ROW_PAD_H - cw;
-    float th = block(label ? label : "", &hs, 24, tw, 0, TXT_LEFT, 0, 0, 0, 0);
-    float h = th + 2 * ROW_PAD_V;
-    if (h < dp(48)) h = dp(48);
-    (void)id;                     /* the dialog's own rows: they light by the key focus, also in mouse mode */
-    Argb fill = focused ? T.c.ink : 0;
-    Argb fg = focused ? T.c.background : selected ? T.c.accentLight : T.c.text;
-    gfx_tag("w_choice_row");
-    if (fill) gfx_rrect(rectf(box.x, box.y, box.w, h), dp(8), fill);
-    float cy = box.y + h / 2;
-    block(label ? label : "", &hs, 24, tw, 0, TXT_LEFT, box.x + ROW_PAD_H, cy - th / 2, fg, 1);
-    if (selected)
-        text_draw(check, &cs, NULL, box.x + box.w - ROW_PAD_H - (cw - TRAIL_GAP), cy - text_line_height(&cs) / 2, fg);
-    gfx_tag(NULL);
-    return h;
 }
 
 void w_color_dot(float cx, float cy, float r, Argb c)

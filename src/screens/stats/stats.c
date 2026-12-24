@@ -149,7 +149,7 @@ void st_chart(uint64_t key, Rectf r, unsigned gen, void (*fn)(Rectf local, const
         gfx_pop_translate();
         return;
     }
-    if (gfx_cached_begin(l, gen)) {
+    if (gfx_cached_panel(l, gen)) {
         fn(rectf(0, 0, r.w, r.h), ud);
         gfx_cached_end();
     }
@@ -360,8 +360,8 @@ static void header_text(const Stats *st, HeaderText *h)
     h->n = n_header_chips(st);
 }
 
-static TextStyle title_style(void) { return st_ts(24, FW_BOLD); }
-static TextStyle month_style(void) { return st_ts(14, FW_SEMIBOLD); }
+static TextStyle title_style(void) { return st_ts(FS_HEADLINE, FW_BOLD); }
+static TextStyle month_style(void) { return st_ts(FS_SECTION, FW_SEMIBOLD); }
 
 /* natural width of the chip row: the chips with HGAP between them, the month text after ◀ */
 static float chips_natural_w(const Stats *st, const HeaderText *h)
@@ -429,7 +429,7 @@ static TextBox hint_box(const Stats *st)
 }
 static float footer_h(const Stats *st)
 {
-    TextStyle hs = st_ts(12, FW_REGULAR);
+    TextStyle hs = st_ts(FS_TEXT, FW_REGULAR);
     TextBox b = hint_box(st);
     float h = text_measure(tr(S_stats_hint), &hs, &b).h;
     return h > CHIP_H ? h : CHIP_H;
@@ -531,7 +531,7 @@ static void sp_enter(Screen *s, const void *arg)
     st->tab = st->start_tab = tab_of[st->prefs.period];
     st->style = st->prefs.style;
     st->oldest = -1;
-    st->note_h = st_lh(13, FW_REGULAR);
+    st->note_h = st_lh(FS_TEXT, FW_REGULAR);
     st->area = AREA_HEADER;
     st->chip = st->start_tab;
     load(st);
@@ -659,7 +659,7 @@ static void draw_footer(Stats *st, float y)
     /* deleting is red like every destructive action (BTN_DANGER, H5) */
     ButtonSpec del = chip_spec(footer_label(st), BTN_DANGER);
     float w = w_button(fid(st, 3, 0), &del, PAD_H, y + (fh - CHIP_H) / 2, st->area == AREA_FOOTER && !st->rail.on, 0);
-    TextStyle hs = st_ts(12, FW_REGULAR);
+    TextStyle hs = st_ts(FS_TEXT, FW_REGULAR);
     TextBox hb = hint_box(st);
     TextMetrics hm = text_measure(tr(S_stats_hint), &hs, &hb);
     hm = text_draw(tr(S_stats_hint), &hs, &hb, PAD_H + w + GAP, y + (fh - hm.h) / 2, T.c.textMuted);
@@ -687,13 +687,13 @@ static void draw_status(Stats *st, float y)
 #define CARD_PAD_H dp(14)
 #define CARD_PAD_V dp(10)
 
-static void card(Rectf r) { gfx_rrect(r, rad(14), T.c.surface); }
+static void card(Rectf r) { gfx_rrect(r, rad(RAD_M), T.c.surface); }
 static Rectf inner(Rectf r) { return rectf(r.x + CARD_PAD_H, r.y + CARD_PAD_V, r.w - 2 * CARD_PAD_H, r.h - 2 * CARD_PAD_V); }
 
 /* Label: 12 sp SemiBold textMuted, one line, ellipsis */
 static float label(const char *s, float x, float y, float max_w)
 {
-    TextStyle t = st_ts(12, FW_SEMIBOLD);
+    TextStyle t = st_ts(FS_TEXT, FW_SEMIBOLD);
     st_text(s, &t, x, y, max_w, TXT_LEFT, T.c.textMuted);
     return text_line_height(&t);
 }
@@ -706,14 +706,14 @@ static void hero(const StatsView *v, Rectf r)
     int up = 1, has_cmp = v->prefs->compare && v->p->previous_total_sec >= 0;
     st_dur(v, v->p->total_sec, total, sizeof total);
     if (has_cmp) st_compare_text(v, cmp, sizeof cmp, &up);
-    float h = st_lh(12, FW_SEMIBOLD) + st_lh(32, FW_BOLD) + (has_cmp ? st_lh(11, FW_SEMIBOLD) : 0);
+    float h = st_lh(FS_TEXT, FW_SEMIBOLD) + st_lh(FIG_TOTAL, FW_BOLD) + (has_cmp ? st_lh(FS_NOTE, FW_SEMIBOLD) : 0);
     float y = in.y + (in.h - h) / 2;
     y += label(tr(S_stats_total_label), in.x, y, in.w);
-    TextStyle big = st_ts(32, FW_BOLD);
+    TextStyle big = st_ts(FIG_TOTAL, FW_BOLD);
     text_draw(total, &big, NULL, in.x, y, T.c.text);        /* softWrap false: never cut */
     y += text_line_height(&big);
     if (has_cmp) {
-        TextStyle cs = st_ts(11, FW_SEMIBOLD);
+        TextStyle cs = st_ts(FS_NOTE, FW_SEMIBOLD);
         st_text(cmp, &cs, in.x, y, in.w, TXT_LEFT, up ? T.c.accentLight : T.c.textMuted);
     }
 }
@@ -722,7 +722,7 @@ static void tile(const char *value, const char *lab, Rectf r)
 {
     card(r);
     Rectf in = inner(r);
-    TextStyle vs = st_ts(24, FW_BOLD), ls = st_ts(12, FW_SEMIBOLD);
+    TextStyle vs = st_ts(FS_HEADLINE, FW_BOLD), ls = st_ts(FS_TEXT, FW_SEMIBOLD);
     float h = text_line_height(&vs) + text_line_height(&ls);
     float y = in.y + (in.h - h) / 2;
     float w = text_measure(value, &vs, NULL).w;
@@ -803,13 +803,13 @@ static void activity(const StatsView *v, Rectf r)
         bucket_name(p->buckets[busiest].start, p->bucket_month, name, sizeof name);
         st_dur(v, p->buckets[busiest].seconds, d, sizeof d);
         TRF(s, sizeof s, S_stats_busiest, TA_S(name), TA_S(d));
-        TextStyle bs = st_ts(12, FW_SEMIBOLD);
-        float lw = st_w(tr(S_stats_activity), 12, FW_SEMIBOLD);
+        TextStyle bs = st_ts(FS_TEXT, FW_SEMIBOLD);
+        float lw = st_w(tr(S_stats_activity), FS_TEXT, FW_SEMIBOLD);
         float max_w = in.w - lw;
         float w = text_measure(s, &bs, &(TextBox){ max_w, 1, TXT_LEFT }).w;
         st_text(s, &bs, in.x + in.w - w, in.y, max_w, TXT_LEFT, T.c.accentLight);
     }
-    TextStyle ax = st_ts(10, FW_REGULAR);
+    TextStyle ax = st_ts(FS_SUB, FW_REGULAR);
     float axis_h = text_line_height(&ax);
     Rectf chart = rectf(in.x, in.y + lh + dp(4), in.w, in.h - lh - dp(4) - dp(4) - axis_h);
     ActivityUd ud = { v, busiest };
@@ -866,12 +866,12 @@ static void hours(const StatsView *v, Rectf r)
         if (parts) snprintf(ptxt, sizeof ptxt, "%s", tr(PARTS[peak]));
         else TRF(ptxt, sizeof ptxt, S_webos_stats_hour, TA_D(peak));
         TRF(s, sizeof s, S_stats_hours_peak, TA_S(ptxt));
-        TextStyle bs = st_ts(12, FW_SEMIBOLD);
-        float max_w = in.w - st_w(tr(S_stats_hours_title), 12, FW_SEMIBOLD);
+        TextStyle bs = st_ts(FS_TEXT, FW_SEMIBOLD);
+        float max_w = in.w - st_w(tr(S_stats_hours_title), FS_TEXT, FW_SEMIBOLD);
         float w = text_measure(s, &bs, &(TextBox){ max_w, 1, TXT_LEFT }).w;
         st_text(s, &bs, in.x + in.w - w, in.y, max_w, TXT_LEFT, T.c.accentLight);
     }
-    TextStyle ax = st_ts(10, FW_REGULAR);
+    TextStyle ax = st_ts(FS_SUB, FW_REGULAR);
     float axis_h = text_line_height(&ax);
     Rectf chart = rectf(in.x, in.y + lh + dp(4), in.w, in.h - lh - dp(4) - dp(4) - axis_h);
     HoursUd ud = { values, n, peak, parts };
@@ -890,9 +890,9 @@ static void hours(const StatsView *v, Rectf r)
 }
 
 /* Clip figure: Column(spacedBy 2 dp) of Label and a value */
-static float clip_figure(const char *value, float vsp, const char *lab, float x, float cy)
+static float clip_figure(const char *value, const char *lab, float x, float cy)
 {
-    TextStyle ls = st_ts(12, FW_SEMIBOLD), vs = st_ts(vsp, FW_BOLD);
+    TextStyle ls = st_ts(FS_TEXT, FW_SEMIBOLD), vs = st_ts(FS_TITLE, FW_BOLD);
     float h = text_line_height(&ls) + dp(2) + text_line_height(&vs);
     float y = cy - h / 2;
     float w1 = text_measure(lab, &ls, NULL).w, w2 = text_measure(value, &vs, NULL).w;
@@ -909,12 +909,12 @@ static void clips(const StatsView *v, Rectf r)
     float cy = in.y + in.h / 2, x = in.x;
     char s[64], t[64];
     snprintf(s, sizeof s, "%d", p->clip_count);
-    x += clip_figure(s, 22, tr(S_stats_clips_title), x, cy) + dp(22);
+    x += clip_figure(s, tr(S_stats_clips_title), x, cy) + dp(22);
     st_dur(v, p->clip_sec, s, sizeof s);
-    x += clip_figure(s, 18, tr(S_stats_clips_time), x, cy) + dp(22);
+    x += clip_figure(s, tr(S_stats_clips_time), x, cy) + dp(22);
     if (p->clip_count > 0) st_short_dur(v, stats_clip_average(p), t, sizeof t);
     else snprintf(t, sizeof t, "%s", tr(S_webos_stats_none));
-    x += clip_figure(t, 18, tr(S_stats_clips_average), x, cy) + dp(22);
+    x += clip_figure(t, tr(S_stats_clips_average), x, cy) + dp(22);
     /* the channels most clips came from: "name n   ·   name n   ·   name n" */
     char line[512] = "";
     int k = p->n_clip_channels < 3 ? p->n_clip_channels : 3;
@@ -926,7 +926,7 @@ static void clips(const StatsView *v, Rectf r)
         else { snprintf(prev, sizeof prev, "%s", line); TRF(line, sizeof line, S_webos_stats_join, TA_S(prev), TA_S(one)); }
     }
     if (!k) snprintf(line, sizeof line, "%s", tr(S_webos_stats_none));
-    TextStyle ls = st_ts(12, FW_SEMIBOLD), vs = st_ts(13, FW_REGULAR);
+    TextStyle ls = st_ts(FS_TEXT, FW_SEMIBOLD), vs = st_ts(FS_TEXT, FW_REGULAR);
     float h = text_line_height(&ls) + dp(2) + text_line_height(&vs), y = cy - h / 2, w = in.x + in.w - x;
     st_text(tr(S_stats_clips_channels), &ls, x, y, w, TXT_LEFT, T.c.textMuted);
     st_text(line, &vs, x, y + text_line_height(&ls) + dp(2), w, TXT_LEFT, T.c.text);
@@ -939,7 +939,7 @@ static void rank_card(const StatsView *v, const char *title, const Ranked *rows,
     int by_sessions = v->prefs->rank_sessions;
     float y = in.y + label(title, in.x, in.y, in.w) + dp(4);
     if (n == 0) {
-        TextStyle es = st_ts(14, FW_REGULAR);
+        TextStyle es = st_ts(FS_SECTION, FW_REGULAR);
         text_draw(tr(S_webos_stats_none), &es, NULL, in.x, y, T.c.textMuted);
         return;
     }
@@ -948,9 +948,9 @@ static void rank_card(const StatsView *v, const char *title, const Ranked *rows,
         long long val = by_sessions ? rows[i].sessions : rows[i].seconds;
         if (val > max) max = val;
     }
-    TextStyle rs = st_ts(12, FW_BOLD), vs = st_ts(12, FW_REGULAR);
+    TextStyle rs = st_ts(FS_TEXT, FW_BOLD), vs = st_ts(FS_TEXT, FW_REGULAR);
     for (int i = 0; i < n; i++) {
-        TextStyle ns = st_ts(13, i == 0 ? FW_BOLD : FW_REGULAR);
+        TextStyle ns = st_ts(FS_TEXT, i == 0 ? FW_BOLD : FW_REGULAR);
         float row_h = text_line_height(&ns);
         if (text_line_height(&rs) > row_h) row_h = text_line_height(&rs);
         char num[8], val[64];
@@ -964,10 +964,10 @@ static void rank_card(const StatsView *v, const char *title, const Ranked *rows,
         text_draw(val, &vs, NULL, in.x + in.w - vw, y + (row_h - text_line_height(&vs)) / 2, T.c.textMedium);
         y += row_h + dp(2);
         Rectf track = rectf(in.x + dp(16), y, in.w - dp(16), dp(4));
-        gfx_rrect(track, rad(2), T.c.surfaceHigh);
+        gfx_rrect(track, rad(RAD_XS), T.c.surfaceHigh);
         float f = (float)(by_sessions ? rows[i].sessions : rows[i].seconds) / (float)max;
         if (f > 0) {
-            float rr = rad(2), full = f >= 0.999f ? rr : 0;
+            float rr = rad(RAD_XS), full = f >= 0.999f ? rr : 0;
             gfx_rrect_corners(rectf(track.x, track.y, track.w * f, track.h), rr, full, full, rr,
                               i == 0 ? T.c.accent : argb_fade(T.c.accentLight, 0.6f));
         }
@@ -978,9 +978,10 @@ static void rank_card(const StatsView *v, const char *title, const Ranked *rows,
 static void legend(Argb c, const char *name, const char *time, float x, float y, float right)
 {
     gfx_push_clip(rectf(x, y - dp(4), right - x, dp(40)));
-    TextStyle ns = st_ts(12, FW_SEMIBOLD), ts = st_ts(11, FW_REGULAR);
+    TextStyle ns = st_ts(FS_TEXT, FW_SEMIBOLD), ts = st_ts(FS_NOTE, FW_REGULAR);
     /* "Aufzeichnungen" is wider than the tile's rest: smaller instead of cut off */
-    for (int sp = 11; sp >= 9 && text_measure(name, &ns, NULL).w > right - x - dp(14); sp--) ns = st_ts(sp, FW_SEMIBOLD);
+    for (int sp = FS_NOTE; sp >= FS_SUB && text_measure(name, &ns, NULL).w > right - x - dp(14); sp--)
+        ns = st_ts(sp, FW_SEMIBOLD);
     float h = text_line_height(&ns) + text_line_height(&ts);
     gfx_circle(x + dp(4), y + h / 2, dp(4), c);
     text_draw(name, &ns, NULL, x + dp(8) + dp(6), y, T.c.text);
@@ -988,7 +989,7 @@ static void legend(Argb c, const char *name, const char *time, float x, float y,
     gfx_pop_clip();
 }
 
-static float legend_h(void) { return st_lh(12, FW_SEMIBOLD) + st_lh(11, FW_REGULAR); }
+static float legend_h(void) { return st_lh(FS_TEXT, FW_SEMIBOLD) + st_lh(FS_NOTE, FW_REGULAR); }
 
 typedef struct { float live; long long live_sec, vod_sec; } RingUd;
 
@@ -1016,16 +1017,16 @@ static void live_share(const StatsView *v, Rectf r)
     float lh = label(tr(S_stats_live_title), in.x, in.y, in.w);
     Rectf rest = rectf(in.x, in.y + lh + dp(6), in.w, in.h - lh - dp(6));
     if (v->prefs->live_bar) {
-        TextStyle ps = st_ts(26, FW_BOLD);
+        TextStyle ps = st_ts(FS_HEADLINE, FW_BOLD);
         float h = text_line_height(&ps) + dp(8) * 2 + dp(10) + 2 * legend_h();
         float y = rest.y + (rest.h - h) / 2;
         text_draw(pct, &ps, NULL, rest.x, y, T.c.text);
         y += text_line_height(&ps) + dp(8);
         Rectf bar = rectf(rest.x, y, rest.w, dp(10));
-        gfx_rrect(bar, rad(5), T.c.surfaceHigh);
+        gfx_rrect(bar, rad(RAD_XS), T.c.surfaceHigh);
         long long segs[2] = { p->live_sec, p->vod_sec };
         Argb cols[2] = { T.c.live, T.c.accentLight };
-        st_segments(bar, rad(5), 0, segs, cols, 2);
+        st_segments(bar, rad(RAD_XS), 0, segs, cols, 2);
         y += dp(10) + dp(8);
         legend(T.c.live, tr(S_stats_legend_live), lt, rest.x, y, rest.x + rest.w);
         legend(T.c.accentLight, tr(S_stats_legend_recordings), vt, rest.x, y + legend_h(), rest.x + rest.w);
@@ -1034,7 +1035,7 @@ static void live_share(const StatsView *v, Rectf r)
     float box = dp(74), cy = rest.y + rest.h / 2;
     RingUd ud = { live, p->live_sec, p->vod_sec };
     st_chart(0x5025000000000003ULL, rectf(rest.x, cy - box / 2, box, box), v->gen, ring_chart, &ud);
-    TextStyle ps = st_ts(15, FW_BOLD);
+    TextStyle ps = st_ts(FS_SECTION, FW_BOLD);
     float pw = text_measure(pct, &ps, NULL).w;
     text_draw(pct, &ps, NULL, rest.x + (box - pw) / 2, cy - text_line_height(&ps) / 2, T.c.text);
     float lx = rest.x + box + dp(10), lgh = 2 * legend_h() + dp(4), ly = cy - lgh / 2;

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the playback on the TV and of switching channels. All 12 languages. -->
+<resources>
+    <!-- the error card when the TV loads a stream, but no picture ever comes (playerr.c) -->
+    <string name="webos_perr_device">The TV does not play this stream.</string>
+    <!-- back to the channel watched before (pl_zap.c): the mark on its card in the channel switcher and the key legend of the pages -->
+    <string name="webos_last_channel">Previous channel</string>
+    <!-- the key without a channel to go back to -->
+    <string name="webos_last_none">No previous channel yet</string>
+    <!-- the tour's line for it: a remote with digits, one without, the keyboard -->
+    <string name="webos_tour_key_last">0, or Up then Left: back to the channel you watched before</string>
+    <string name="webos_tour_key_last_pad">Up, then Left: back to the channel you watched before</string>
+    <string name="webos_tour_key_last_pc">Tab: back to the channel you watched before</string>
+</resources>

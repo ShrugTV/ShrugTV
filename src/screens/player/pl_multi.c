@@ -3,6 +3,9 @@
  * one that plays, only one of them is heard. It starts from the home hero's Multiview button (NAVF_MULTIVIEW), Menu or
  * a long OK on a card of the channel switcher. Left/Right or the bar button change who is heard, Back ends it; the
  * switcher's OK replaces the first stream only. Zapping is off meanwhile. Channel and chat stay the first stream's.
+ * Two arrangements, changed with a bar button and remembered: two halves, or one large picture
+ * on the left and a small one at its lower right, where OK swaps the two (Down and Menu still open the bar). The
+ * pictures never overlap: whether the LG's second video plane can lie over the first is not measured.
  * The stream itself is playstart.c's ps_second; media_set_window places the two pictures.
  */
 #include "player_int.h"
@@ -10,9 +13,12 @@
 #include "gfx.h"
 #include "icons_ids.h"
 #include "img.h"
+#include "keys.h"
 #include "log.h"
 #include "media.h"
 #include "playstart.h"
+#include "prefs.h"
+#include "prefs_ids.h"
 #include "reg.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -20,10 +26,13 @@
 #include "tr.h"
 #include "volume.h"
 
+#include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 static struct {
     int on, second_heard, covered, state;
+    int large_small, second_large;      /* the arrangement, and which stream has the large picture in it */
     Item item;
 } mv;
 
@@ -34,11 +43,23 @@ int pl_multi_on(void) { return mv.on; }
 #define MV_EDGE dp(48)
 #define MV_GAP dp(16)
 
-/* the 16:9 picture of one half of the video area (w, x: the area beside the chat) */
-static Rectf half(float x, float w, int second)
+/* The left and the right 16:9 picture in the video area (w, x: the area beside the chat). Large and small: three
+ * quarters and one quarter of the width, their lower edges in line. */
+static void places(float x, float w, Rectf *left, Rectf *right)
 {
-    float pw = (w - 2 * MV_EDGE - MV_GAP) / 2, ph = pw * 9 / 16;
-    return rectf(x + MV_EDGE + (second ? pw + MV_GAP : 0), (SCREEN_H - ph) / 2, pw, ph);
+    float all = w - 2 * MV_EDGE - MV_GAP, lw = floorf(mv.large_small ? all * 3 / 4 : all / 2), rw = all - lw;
+    float lh = roundf(lw * 9 / 16), rh = roundf(rw * 9 / 16), top = floorf((SCREEN_H - lh) / 2);   /* whole pixels */
+    *left = rectf(x + MV_EDGE, top, lw, lh);
+    *right = rectf(x + MV_EDGE + lw + MV_GAP, top + lh - rh, rw, rh);
+}
+
+static int second_left(void) { return mv.large_small && mv.second_large; }
+
+static Rectf picture(float x, float w, int second)
+{
+    Rectf l, r;
+    places(x, w, &l, &r);
+    return second == second_left() ? l : r;
 }
 
 static int heard(int second) { return mv.second_heard == second; }
@@ -47,8 +68,22 @@ static int heard(int second) { return mv.second_heard == second; }
 void pl_multi_place(float x, float w)
 {
     if (!mv.on) { media_set_window(rectf(x, 0, w, SCREEN_H)); return; }
-    media_set_window(half(x, w, 0));
-    ps_second_window(half(x, w, 1));
+    Rectf a = picture(x, w, 0), b = picture(x, w, 1);
+    /* the smaller one first: the one that grows takes the place the other has left */
+    if (b.w < a.w) ps_second_window(b);
+    media_set_window(a);
+    if (b.w >= a.w) ps_second_window(b);
+}
+
+static void rearrange(void)
+{
+    Rectf va = pl_video_area();
+    pl_set_volume(100);
+    pl_multi_place(va.x, va.w);
+    Rectf a = picture(va.x, va.w, 0), b = picture(va.x, va.w, 1);
+    LOGI("player", "multiview: %s, first %.0f,%.0f %.0fx%.0f, second %.0f,%.0f %.0fx%.0f, heard %d",
+         mv.large_small ? "large and small" : "same size", a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h, mv.second_heard + 1);
+    app_dirty();
 }
 
 void pl_set_volume(int pct)
@@ -63,12 +98,14 @@ void pl_multi_start(const Item *it)
         return;
     mv.on = 1;
     mv.second_heard = 0;
+    mv.large_small = pref_bool(PREF_pref_multiview_large_small);
+    mv.second_large = 0;
     mv.state = -1;
     mv.item = *it;
     Rectf va = pl_video_target();
     pl_set_volume(100);
     pl_multi_place(va.x, va.w);
-    ps_second(it, half(va.x, va.w, 1), 0);
+    ps_second(it, picture(va.x, va.w, 1), 0);
     LOGI("player", "multiview: %s beside %s", it->login, pl.cur.login);
     pl_publish();
     app_dirty();
@@ -94,7 +131,7 @@ void pl_multi_cover(int covered)
     mv.covered = covered;
     Rectf va = pl_video_target();
     if (covered) ps_second_stop();
-    else ps_second(&mv.item, half(va.x, va.w, 1), heard(1) ? 100 : 0);
+    else ps_second(&mv.item, picture(va.x, va.w, 1), heard(1) ? 100 : 0);
 }
 
 static void swap_audio(void)
@@ -103,6 +140,35 @@ static void swap_audio(void)
     mv.second_heard = !mv.second_heard;
     pl_set_volume(100);
     app_dirty();
+}
+
+/* the button of the bar: the other arrangement. The stream that is heard gets the large picture */
+static void swap_arrangement(void)
+{
+    if (!mv.on) return;
+    mv.large_small = !mv.large_small;
+    mv.second_large = mv.second_heard;
+    pref_set_bool(PREF_pref_multiview_large_small, mv.large_small);
+    rearrange();
+    if (!mv.large_small) return;
+    char hint[160];
+    TRF(hint, sizeof hint, S_webos_multi_swap_hint,
+        TA_S(tr(keys_profile() == KP_KEYBOARD ? S_webos_keyhint_enter : S_webos_keyhint_ok)));
+    pl_hud(hint, PL_HUD_NOTE_MS);
+}
+
+/* OK over the pictures, large and small: the other stream becomes the large one and is heard. After the other
+ * extensions (the live card's OK), and the raid and status cards keep theirs. */
+static int swap_key(const KeyEv *k)
+{
+    if (!mv.on || !mv.large_small || pl.ov != OV_NONE || (k->code != K_OK && k->code != K_ENTER)) return 0;
+    if ((pl.raid_until && pl.raid_target_id[0] && pl_raid_ready()) || pl.sugg_state == 2 || pl_status_card_shown()) return 0;
+    if (k->act == KA_DOWN) {
+        mv.second_large = !mv.second_large;
+        mv.second_heard = mv.second_large;
+        rearrange();
+    }
+    return 1;
 }
 
 static int mv_key(const KeyEv *k)
@@ -161,12 +227,15 @@ static void round_corners(Rectf r, float radius)
 /* under the cards, the chat and the bar: player.c calls it instead of the single picture */
 void pl_multi_draw(Rectf va)
 {
-    Rectf a = half(va.x, va.w, 0), b = half(va.x, va.w, 1);
-    gfx_fill(rectf(va.x, 0, va.w, a.y), 0xFF000000u);
-    gfx_fill(rectf(va.x, a.y + a.h, va.w, SCREEN_H - a.y - a.h), 0xFF000000u);
-    gfx_fill(rectf(va.x, a.y, a.x - va.x, a.h), 0xFF000000u);                    /* the edges and the gap */
-    gfx_fill(rectf(a.x + a.w, a.y, b.x - a.x - a.w, a.h), 0xFF000000u);
-    gfx_fill(rectf(b.x + b.w, a.y, va.x + va.w - b.x - b.w, a.h), 0xFF000000u);
+    Rectf l, r;
+    places(va.x, va.w, &l, &r);
+    Rectf a = second_left() ? r : l, b = second_left() ? l : r;
+    gfx_fill(rectf(va.x, 0, va.w, l.y), 0xFF000000u);
+    gfx_fill(rectf(va.x, l.y + l.h, va.w, SCREEN_H - l.y - l.h), 0xFF000000u);
+    gfx_fill(rectf(va.x, l.y, l.x - va.x, l.h), 0xFF000000u);                    /* the edges and the gap */
+    gfx_fill(rectf(l.x + l.w, l.y, r.x - l.x - l.w, l.h), 0xFF000000u);
+    gfx_fill(rectf(r.x + r.w, l.y, va.x + va.w - r.x - r.w, l.h), 0xFF000000u);
+    if (r.y > l.y) gfx_fill(rectf(r.x, l.y, r.w, r.y - l.y), 0xFF000000u);       /* above the small one */
 #if defined(SHRUG_DESKTOP) && !defined(SHRUG_WINDOWS)
     pc_picture(&pl.cur, a);
     if (mv.state == MEDIA_PLAYING) pc_picture(&mv.item, b);
@@ -177,7 +246,7 @@ void pl_multi_draw(Rectf va)
         const char *t = mv.state == MEDIA_ERROR || mv.state == MEDIA_ENDED ? tr(S_player_playback_error) : name;
         TextStyle ts = text_style(14, FW_SEMIBOLD);
         TextBox box = { b.w - dp(40), 2, TXT_CENTER };
-        text_draw(t, &ts, &box, b.x + dp(20), b.y + (b.h - text_line_height(&ts)) / 2, T.c.textMuted);
+        text_draw(t, &ts, &box, b.x + dp(20), b.y + (b.h - text_line_height(&ts)) / 2, TV.c.textMuted);
     }
     /* the pictures with the radius of a card; which one is heard is a state, not a focus: a
      * narrow accent bar under it ("selected" of buttons B), no white ring */
@@ -199,28 +268,42 @@ static void mv_event(int pev, const Item *it)
     if (pl.builtin != 1 || pl.mode || (it && !strcmp(it->login, mv.item.login))) pl_multi_stop();
 }
 
-/* Android has two buttons that do the same ("Volume" and "Multiview"); one is enough here */
-static int volume_button(PlayerBarButton *out, int max, int *slot)
+/* who is heard, and the arrangement (Android's second button did the same as the first) */
+static int mv_buttons(PlayerBarButton *out, int max, int *slot)
 {
     *slot = 13;
-    if (!mv.on || max < 1) return 0;
-    memset(&out[0], 0, sizeof out[0]);
+    if (!mv.on || max < 2) return 0;
+    memset(out, 0, 2 * sizeof out[0]);
     out[0].icon = IC_speaker_wireless;
     out[0].label = S_player_more_volume;
     out[0].run = swap_audio;
-    return 1;
+    out[1].icon = IC_ic_resize_multiview;
+    out[1].label = mv.large_small ? S_webos_multi_same_size : S_webos_multi_large_small;
+    out[1].run = swap_arrangement;
+    return 2;
 }
 
 static const PlayerExt mv_ext = {
-    .name = "multiview", .order = 10, .key = mv_key, .tick = mv_tick, .event = mv_event, .bar_buttons = volume_button,
+    .name = "multiview", .order = 10, .key = mv_key, .tick = mv_tick, .event = mv_event, .bar_buttons = mv_buttons,
 };
+static const PlayerExt swap_ext = { .name = "multiview_swap", .order = 95, .key = swap_key };
 
 REGISTER_INIT(multiview_init, INIT_SERVICES + 64);
 int multiview_init(void)
 {
     memset(&mv, 0, sizeof mv);
     player_register_ext(&mv_ext);
+    player_register_ext(&swap_ext);
     return 0;
 }
 
 int player_multiview(void) { return mv.on; }
+
+#ifdef SHRUG_DESKTOP
+/* testdrive: "<x>,<y>,<w>x<h>" of a stream's picture */
+void pl_multi_window(int second, char *out, size_t n)
+{
+    Rectf va = pl_video_area(), p = picture(va.x, va.w, second);
+    snprintf(out, n, "%.0f,%.0f,%.0fx%.0f", p.x, p.y, p.w, p.h);
+}
+#endif

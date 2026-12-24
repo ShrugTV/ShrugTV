@@ -11,6 +11,7 @@
 
 #include "winapp.h"
 #include "winframe.h"
+#include "winmedia.h"
 #include "app.h"
 #include "events.h"
 #include "focus.h"
@@ -63,9 +64,82 @@ static void cursor_update(void)
 }
 static void frame_setup(SDL_Window *w);
 static int frame_state(SDL_Window *w);
+static void window_look(HWND h);
 
 /* SCREEN_W/SCREEN_H of the Windows app (types.h): the UI's viewport of the last layout, at least 1920x1080 */
 int shrug_screen_w = 1920, shrug_screen_h = 1080;
+
+/* A test run nobody sees (SHRUG_HIDDEN=1): the window is never shown, takes no focus and has no button in the task bar,
+ * while the app treats it like a visible one. win_minimise (below) plays the minimised state. */
+static int test_hidden(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("SHRUG_HIDDEN"); on = e && *e == '1'; }
+    return on;
+}
+static int test_minimised;
+
+int winapp_unseen(SDL_Window *w)
+{
+    if (!w) return 0;
+    if (test_hidden()) return test_minimised;
+    return (SDL_GetWindowFlags(w) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+}
+
+void winapp_raise(SDL_Window *w)
+{
+    if (!w || test_hidden()) return;
+    SDL_ShowWindow(w);
+    SDL_RestoreWindow(w);
+    SDL_RaiseWindow(w);
+}
+
+/* ---- a drawing surface for a second thread (winapp.h) ----
+ * A window class of its own: FindWindowA (winapp_handed_over) looks for the app's. gdi32 and opengl32 are loaded by SDL's
+ * OpenGL window, the program does not link them. */
+static BOOL (WINAPI *wgl_current)(HDC, HGLRC);
+
+static HWND hidden_window(HDC *dc)
+{
+    WNDCLASSW c;
+    memset(&c, 0, sizeof c);
+    c.style = CS_OWNDC;
+    c.lpfnWndProc = DefWindowProcW;
+    c.hInstance = GetModuleHandleW(NULL);
+    c.lpszClassName = L"ShrugTV.video";
+    RegisterClassW(&c);
+    HWND h = CreateWindowExW(0, c.lpszClassName, L"", WS_POPUP, 0, 0, 8, 8, NULL, NULL, c.hInstance, NULL);
+    *dc = h ? GetDC(h) : NULL;
+    return h;
+}
+
+void *winapp_gl_surface(SDL_Window *w)
+{
+    typedef int (WINAPI *GetFormat)(HDC);
+    typedef int (WINAPI *Describe)(HDC, int, UINT, PIXELFORMATDESCRIPTOR *);
+    typedef BOOL (WINAPI *SetFormat)(HDC, int, const PIXELFORMATDESCRIPTOR *);
+    HMODULE gdi = GetModuleHandleA("gdi32.dll"), gl = GetModuleHandleA("opengl32.dll");
+    SDL_SysWMinfo wi;
+    SDL_VERSION(&wi.version);
+    if (!gdi || !gl || !SDL_GetWindowWMInfo(w, &wi) || wi.subsystem != SDL_SYSWM_WINDOWS) return NULL;
+    GetFormat get = (GetFormat)(void *)GetProcAddress(gdi, "GetPixelFormat");
+    Describe describe = (Describe)(void *)GetProcAddress(gdi, "DescribePixelFormat");
+    SetFormat set = (SetFormat)(void *)GetProcAddress(gdi, "SetPixelFormat");
+    wgl_current = (BOOL (WINAPI *)(HDC, HGLRC))(void *)GetProcAddress(gl, "wglMakeCurrent");
+    if (!get || !describe || !set || !wgl_current) return NULL;
+    HDC dc;
+    HWND h = hidden_window(&dc);
+    PIXELFORMATDESCRIPTOR pfd;
+    int f = get(wi.info.win.hdc);
+    if (!dc || !f || !describe(wi.info.win.hdc, f, sizeof pfd, &pfd) || !set(dc, f, &pfd)) {
+        fprintf(stderr, "winapp: no second drawing surface (error %lu)\n", (unsigned long)GetLastError());
+        if (h) DestroyWindow(h);
+        return NULL;
+    }
+    return dc;
+}
+
+int winapp_gl_use(void *surface, void *context) { return wgl_current && wgl_current((HDC)surface, (HGLRC)context); }
 
 static const char *launch_file(char *out, size_t n) { snprintf(out, n, "%slaunch.txt", app_data_dir()); return out; }
 static const char *place_file(char *out, size_t n) { snprintf(out, n, "%swindow.txt", app_data_dir()); return out; }
@@ -108,30 +182,177 @@ static void SDLCALL hook(void *ud, void *hwnd, unsigned int msg, Uint64 wp, Sint
     else free(s);
 }
 
-/* window.txt: "x y w h full maximised" of the normal window; files of 3.3.0 lack the last field */
-SDL_Window *winapp_window(void)
+/* Windows' "Animation effects" switched off (Settings > Accessibility): "Animations: From the skin" stands still then
+ * */
+static int no_motion(void)
 {
-    int full = 0, max = 0;
+    BOOL on = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) && !on;
+}
+
+/* window.txt: "x y w h full maximised colour" of the normal window, the colour is the page's as rrggbb; files of 3.3.0
+ * lack the last two fields, those up to 3.8.0 the last one */
+static struct { SDL_Rect r; int full, max, known; unsigned colour; } left = { .colour = 0x0B0A12 /* the default skin's */ };
+
+static void read_left(void)
+{
     char p[800];
     char *s = fs_read_all(place_file(p, sizeof p), NULL);
-    SDL_Rect r;
-    if (s && sscanf(s, "%d %d %d %d %d %d", &r.x, &r.y, &r.w, &r.h, &full, &max) >= 5 && r.w >= 320 && r.h >= 180) {
+    int n = s ? sscanf(s, "%d %d %d %d %d %d %x", &left.r.x, &left.r.y, &left.r.w, &left.r.h, &left.full, &left.max,
+                       &left.colour) : 0;
+    free(s);
+    left.known = n >= 5 && left.r.w >= 320 && left.r.h >= 180;
+}
+
+/* ---- the start ----
+ * SDL can show a window only when the graphics driver is up (0.2 to 0.4 s, over a second on a busy PC), and that window
+ * is black until the first frame. One thread starts the driver while the main thread reads settings and opens the
+ * libraries. A second one shows a plain window in the page's colour where the app's will come and removes it once the
+ * app has drawn (after 10 s in any case: minimised, the app draws nothing). No plain window at the very first start,
+ * whose place nobody knows, and when a shortcut asks for a minimised start. */
+static SDL_sem *driver_up;           /* posted when the driver is */
+static SDL_atomic_t plain_tid;       /* the plain window's thread, 0 = no such window (yet) */
+static SDL_atomic_t drawn;
+static Uint32 start_at;
+
+static HWND plain_window(void)
+{
+    STARTUPINFOW si;
+    memset(&si, 0, sizeof si);
+    GetStartupInfoW(&si);
+    WORD how = si.dwFlags & STARTF_USESHOWWINDOW ? si.wShowWindow : SW_SHOWNORMAL;
+    if (how == SW_SHOWMINIMIZED || how == SW_MINIMIZE || how == SW_SHOWMINNOACTIVE || test_hidden() || !left.known)
+        return NULL;
+    RECT r = { left.r.x, left.r.y, left.r.x + left.r.w, left.r.y + left.r.h }, bar = { r.left, r.top, r.right, r.top + 40 }, c;
+    MONITORINFO mi = { sizeof mi, { 0 }, { 0 }, 0 };
+    if (!GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mi) || !IntersectRect(&c, &bar, &mi.rcWork) ||
+        c.right - c.left < 120 || c.bottom - c.top < 20)
+        return NULL;                 /* winapp_window will not put it there either */
+    if (left.full) r = mi.rcMonitor;
+    else if (left.max) r = mi.rcWork;
+    HMODULE gdi = LoadLibraryA("gdi32.dll");
+    HBRUSH (WINAPI *brush)(COLORREF) = gdi ? (HBRUSH (WINAPI *)(COLORREF))(void *)GetProcAddress(gdi, "CreateSolidBrush") : NULL;
+    WNDCLASSW k;
+    memset(&k, 0, sizeof k);
+    k.lpfnWndProc = DefWindowProcW;
+    k.hInstance = GetModuleHandleW(NULL);
+    k.hCursor = LoadCursorA(NULL, IDC_APPSTARTING);
+    k.hbrBackground = brush ? brush(RGB(left.colour >> 16 & 255, left.colour >> 8 & 255, left.colour & 255)) : NULL;
+    k.lpszClassName = L"ShrugTV.start";
+    if (!k.hbrBackground || !RegisterClassW(&k)) return NULL;
+    /* over the app's own window, which comes to the front black; no button in the task bar, never the focus. Shown
+     * without ShowWindow: the shortcut's wish (above) is for the first call of that, SDL's. */
+    HWND h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, k.lpszClassName, L"", WS_POPUP, r.left,
+                             r.top, r.right - r.left, r.bottom - r.top, NULL, NULL, k.hInstance, NULL);
+    if (!h) return NULL;
+    if (!left.full && !left.max) window_look(h);
+    SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    UpdateWindow(h);                 /* painted now: nobody reads its messages while the driver loads */
+    return h;
+}
+
+static int plain_run(void *ud)
+{
+    (void)ud;
+    HWND h = plain_window();
+    if (!h) return 0;
+    fprintf(stderr, "boot: plain window after %u ms\n", (unsigned)(SDL_GetTicks() - start_at));
+    SDL_AtomicSet(&plain_tid, (int)GetCurrentThreadId());
+    SetTimer(h, 1, 10000, NULL);
+    MSG m;
+    while (!SDL_AtomicGet(&drawn) && GetMessageW(&m, NULL, 0, 0) > 0 && m.message != WM_TIMER) DispatchMessageW(&m);
+    HMODULE dwm = GetModuleHandleA("dwmapi.dll");
+    HRESULT (WINAPI *flush)(void) = dwm ? (HRESULT (WINAPI *)(void))(void *)GetProcAddress(dwm, "DwmFlush") : NULL;
+    for (int i = 0; flush && i < 2; i++) flush();        /* until the app's frame is on the screen */
+    DestroyWindow(h);
+    return 0;
+}
+
+/* Starts the driver as SDL does it for its first OpenGL window: a hidden window, a pixel format, a context that is used
+ * once. All of it goes again, the driver stays; SDL then needs 35 to 110 ms instead of 340 to 530. */
+static int driver_run(void *ud)
+{
+    (void)ud;
+    HMODULE gdi = LoadLibraryA("gdi32.dll"), gl = LoadLibraryA("opengl32.dll");
+    int (WINAPI *choose)(HDC, const PIXELFORMATDESCRIPTOR *) = NULL;
+    BOOL (WINAPI *set)(HDC, int, const PIXELFORMATDESCRIPTOR *) = NULL;
+    HGLRC (WINAPI *make)(HDC) = NULL;
+    BOOL (WINAPI *current)(HDC, HGLRC) = NULL, (WINAPI *drop)(HGLRC) = NULL;
+#define L(v, lib, name) *(void **)&v = lib ? (void *)GetProcAddress(lib, name) : NULL
+    L(choose, gdi, "ChoosePixelFormat");
+    L(set, gdi, "SetPixelFormat");
+    L(make, gl, "wglCreateContext");
+    L(current, gl, "wglMakeCurrent");
+    L(drop, gl, "wglDeleteContext");
+#undef L
+    HDC dc;
+    HWND h = hidden_window(&dc);
+    PIXELFORMATDESCRIPTOR f;
+    memset(&f, 0, sizeof f);
+    f.nSize = sizeof f;
+    f.nVersion = 1;
+    f.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    f.iPixelType = PFD_TYPE_RGBA;
+    f.cColorBits = 32;
+    int n = dc && choose && set && make && current && drop ? choose(dc, &f) : 0;
+    HGLRC rc = n && set(dc, n, &f) ? make(dc) : NULL;
+    if (rc) {
+        current(dc, rc);
+        current(NULL, NULL);
+        drop(rc);
+    }
+    if (h) DestroyWindow(h);
+    fprintf(stderr, "boot: graphics driver up after %u ms\n", (unsigned)(SDL_GetTicks() - start_at));
+    SDL_SemPost(driver_up);
+    return 0;
+}
+
+void winapp_start(void)
+{
+    /* as the hint of app_run has SDL do it, before the first window of this process */
+    BOOL (WINAPI *aware)(HANDLE) =
+        (BOOL (WINAPI *)(HANDLE))(void *)GetProcAddress(GetModuleHandleA("user32.dll"), "SetProcessDpiAwarenessContext");
+    if (aware) aware((HANDLE)-4 /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 */);
+    start_at = SDL_GetTicks();       /* SDL's clock starts with its first use: before there is a second thread */
+    read_left();
+    driver_up = SDL_CreateSemaphore(0);
+    SDL_Thread *t = driver_up ? SDL_CreateThread(driver_run, "driver", NULL) : NULL;
+    if (t) SDL_DetachThread(t);
+    else driver_up = NULL;
+    t = SDL_CreateThread(plain_run, "plainwin", NULL);
+    if (t) SDL_DetachThread(t);
+}
+
+void winapp_drawn(void)
+{
+    SDL_AtomicSet(&drawn, 1);
+    int t = SDL_AtomicGet(&plain_tid);
+    if (t) PostThreadMessageW((DWORD)t, WM_QUIT, 0, 0);
+}
+
+SDL_Window *winapp_window(void)
+{
+    theme_system_still(no_motion());           /* before theme_init: the first frame knows it */
+    if (left.known) {
         /* only where a display still shows enough of the title bar */
-        SDL_Rect bar = { r.x, r.y, r.w, 40 }, b, c;
+        SDL_Rect bar = { left.r.x, left.r.y, left.r.w, 40 }, b, c;
         for (int i = 0; i < SDL_GetNumVideoDisplays(); i++)
             if (!SDL_GetDisplayUsableBounds(i, &b) && SDL_IntersectRect(&bar, &b, &c) && c.w >= 120 && c.h >= 20) {
-                place = r;
+                place = left.r;
                 break;
             }
     }
-    free(s);
-    maxed = max != 0;
+    int full = left.full;
+    maxed = left.max != 0;
     /* SDL 2.32 makes a borderless window a bare popup unless told otherwise: caption, system menu and thick frame
      * keep snapping, Win+arrows, the minimise animation and resizing */
     SDL_SetHint("SDL_BORDERLESS_WINDOWED_STYLE", "1");
     SDL_SetHint("SDL_BORDERLESS_RESIZABLE_STYLE", "1");
+    if (test_hidden()) full = maxed = 0;         /* both would show it */
+    if (driver_up) SDL_SemWait(driver_up);
     SDL_Window *w = SDL_CreateWindow("ShrugTV", place.x, place.y, place.w, place.h, SDL_WINDOW_RESIZABLE |
-                                     SDL_WINDOW_BORDERLESS | SDL_WINDOW_OPENGL | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+                                     SDL_WINDOW_BORDERLESS | SDL_WINDOW_OPENGL | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) |
+                                     (test_hidden() ? SDL_WINDOW_HIDDEN : 0));
     if (!w) return NULL;
     SDL_SetWindowMinimumSize(w, 480, 300);
     SDL_SetWindowsMessageHook(hook, NULL);
@@ -166,6 +387,7 @@ static int dpi_px(int px)
  * work area instead. */
 static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
 {
+    if (winmedia_message(m, wp)) return 0;
     if (m == WM_NCCALCSIZE && wp && IsZoomed(h) && (GetWindowLongW(h, GWL_STYLE) & WS_THICKFRAME)) {
         NCCALCSIZE_PARAMS *p = (NCCALCSIZE_PARAMS *)lp;
         MONITORINFO mi = { sizeof mi, { 0 }, { 0 }, 0 };
@@ -197,6 +419,20 @@ static SDL_HitTestResult SDLCALL hit_test(SDL_Window *w, const SDL_Point *p, voi
 
 typedef HRESULT (WINAPI *DwmSetAttr)(HWND, DWORD, LPCVOID, DWORD);
 
+/* Windows 11: dark frame, rounded corners and the shadow (older versions ignore the attributes) */
+static void window_look(HWND h)
+{
+    HMODULE dwm = LoadLibraryA("dwmapi.dll");
+    DwmSetAttr set = dwm ? (DwmSetAttr)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute") : NULL;
+    if (!set) return;
+    BOOL dark = TRUE;
+    int round = 2;                                         /* DWMWCP_ROUND */
+    COLORREF border = RGB(0x2A, 0x2A, 0x30);
+    set(h, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+    set(h, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof round);
+    set(h, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
+}
+
 static void frame_setup(SDL_Window *w)
 {
     frame_win = w;
@@ -205,17 +441,7 @@ static void frame_setup(SDL_Window *w)
     if (!SDL_GetWindowWMInfo(w, &wi) || wi.subsystem != SDL_SYSWM_WINDOWS) return;
     hwnd = wi.info.win.window;
     sdl_proc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)frame_proc);
-    /* Windows 11: dark frame, rounded corners and the shadow (older versions ignore the attributes) */
-    HMODULE dwm = LoadLibraryA("dwmapi.dll");
-    DwmSetAttr set = dwm ? (DwmSetAttr)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute") : NULL;
-    if (set) {
-        BOOL dark = TRUE;
-        int round = 2;                                     /* DWMWCP_ROUND */
-        COLORREF border = RGB(0x2A, 0x2A, 0x30);
-        set(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
-        set(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &round, sizeof round);
-        set(hwnd, 34 /* DWMWA_BORDER_COLOR */, &border, sizeof border);
-    }
+    window_look(hwnd);
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     SDL_SetWindowHitTest(w, hit_test, NULL);
 }
@@ -418,6 +644,9 @@ void winapp_event(SDL_Window *w, const SDL_Event *e)
         case SDL_WINDOWEVENT_MAXIMIZED: case SDL_WINDOWEVENT_RESTORED:
             note_place(w);
             break;
+        case SDL_WINDOWEVENT_FOCUS_GAINED:   /* perhaps back from Windows' settings */
+            theme_system_still(no_motion());
+            break;
         case SDL_WINDOWEVENT_ENTER:  /* back over the window: the mouse may be wanted */
             pointer_at = SDL_GetTicks();
             break;
@@ -432,6 +661,10 @@ void winapp_event(SDL_Window *w, const SDL_Event *e)
 
 void winapp_tick(SDL_Window *w, Uint32 now, int playing)
 {
+    /* a test nobody sees must not take the keyboard's media keys (tools/test_win_media.py asks for it) */
+    static int media = -1;
+    if (media < 0) media = !test_hidden() || getenv("SHRUG_MEDIA_KEYS");
+    if (media) winmedia_tick(hwnd);
     if (frame_state(w)) app_dirty();          /* the player's bar opened or closed */
     if (playing && !pointer_hidden && now - pointer_at > POINTER_HIDE_MS) pointer_show(0);
     if (playing == (SDL_IsScreenSaverEnabled() == SDL_TRUE)) {
@@ -445,7 +678,8 @@ void winapp_save(SDL_Window *w)
     char p[800], b[120];
     Uint32 f = SDL_GetWindowFlags(w);
     int max = (f & (SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_MINIMIZED)) ? maxed : (f & SDL_WINDOW_MAXIMIZED) != 0;
-    int n = snprintf(b, sizeof b, "%d %d %d %d %d %d\n", place.x, place.y, place.w, place.h, is_full(w), max);
+    int n = snprintf(b, sizeof b, "%d %d %d %d %d %d %06x\n", place.x, place.y, place.w, place.h, is_full(w), max,
+                     (unsigned)(T.c.background & 0xFFFFFFu));
     fs_write_atomic(place_file(p, sizeof p), b, (size_t)n);
 }
 
@@ -536,6 +770,19 @@ const char *winapp_cache_dir(void)
     return dir;
 }
 
+const char *winapp_backup_dir(void)
+{
+    static char dir[720];
+    const char *env = getenv("SHRUG_DATA_DIR"), *portable = winapp_portable_dir();
+    if (env && *env) return NULL;
+    wchar_t wbase[400];
+    char base[600];
+    DWORD k = portable ? 0 : GetEnvironmentVariableW(L"LOCALAPPDATA", wbase, 400);
+    if (portable) snprintf(dir, sizeof dir, "%scopy\\", portable);
+    else if (k && k < 400 && to_utf8(wbase, base, sizeof base)) snprintf(dir, sizeof dir, "%s\\ShrugTV\\backup\\", base);
+    return dir[0] ? dir : NULL;
+}
+
 static int drop_old(void *ud)
 {
     (void)ud;
@@ -577,4 +824,69 @@ void winapp_drop_old_caches(void)
 
 #else
 typedef int winapp_unused;   /* ISO C: no empty translation unit */
+#endif
+
+#ifdef SHRUG_DESKTOP
+/* Words for test runs of the Windows app (docs/arch/windows.md, "Hidden test runs"):
+ *   media_url <url>       the player loads exactly that address, past Twitch and the bridge (tools/test_win_tls.py)
+ *   media_info <title>|<channel>|<picture's https address>   of what plays: signed out, a recording opened by link has
+ *                         none (tools/test_win_media.py)
+ *   win_minimise on|off   the hidden test window counts as minimised, as if the user had done it
+ *   win_size <w> <h>      its size in pixels */
+#include "media.h"
+#include "player.h"
+#include "reg.h"
+#include <stdio.h>
+#include <string.h>
+
+REGISTER_TD("media_url", td_media_url);
+int td_media_url(const char *td_args_)
+{
+    if (!td_args_ || !*td_args_) return 1;
+    media_play(td_args_);
+    return 0;
+}
+
+REGISTER_TD("media_info", td_media_info);
+int td_media_info(const char *td_args_)
+{
+    Item it;
+    if (!td_args_ || !player_current(&it) ||
+        sscanf(td_args_, "%575[^|]|%95[^|]|%319s", it.title, it.name, it.avatar) != 3)
+        return 1;
+    player_item_changed(&it);
+    return 0;
+}
+
+REGISTER_TD("win_minimise", td_win_minimise);
+int td_win_minimise(const char *td_args_)
+{
+#ifdef SHRUG_WINDOWS
+    if (!td_args_ || !test_hidden()) return 1;
+    test_minimised = !strcmp(td_args_, "on");
+    SDL_Event e;
+    SDL_zero(e);
+    e.type = SDL_WINDOWEVENT;
+    e.window.windowID = SDL_GetWindowID(frame_win);
+    e.window.event = test_minimised ? SDL_WINDOWEVENT_MINIMIZED : SDL_WINDOWEVENT_RESTORED;
+    return SDL_PushEvent(&e) == 1 ? 0 : 1;
+#else
+    (void)td_args_;
+    return 1;
+#endif
+}
+
+REGISTER_TD("win_size", td_win_size);
+int td_win_size(const char *td_args_)
+{
+#ifdef SHRUG_WINDOWS
+    int w, h;
+    if (!td_args_ || !test_hidden() || sscanf(td_args_, "%d %d", &w, &h) != 2) return 1;
+    SDL_SetWindowSize(frame_win, w, h);
+    return 0;
+#else
+    (void)td_args_;
+    return 1;
+#endif
+}
 #endif

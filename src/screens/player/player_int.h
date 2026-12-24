@@ -77,7 +77,6 @@ typedef struct {
     int nq, q_loaded, q_cur;         /* q_cur: index of the current quality, -1 = the setting ("Auto"/"Source") */
     int q_last_picture;              /* last picture quality before audio only (-1 = setting) */
     Menu qmenu, moremenu;
-    float qmenu_h, moremenu_h;
 
     /* chat */
     int chat_on;                     /* the player's CAPTIONS toggle (not saved) */
@@ -87,7 +86,7 @@ typedef struct {
     Spring pad_l, pad_r;             /* animated videoPadding (stiffness 400 like the chat panel, #554) */
     int channel_mini_want;           /* the bar's Channel button: the live stream goes on in the mini player (#552) */
     int cover_mini;                  /* it does, under a page */
-    float placed_x, placed_w;        /* the TV picture's window as last placed while the padding glides */
+    float placed_x, placed_w, placed_h;        /* the TV picture's window as last placed while the padding glides */
     Uint32 glide_us;                 /* longest media_set_window of the current glide (log) */
 
     /* centre column */
@@ -138,6 +137,7 @@ typedef struct {
     float spark_rate[30], spark_buf[30];
     int n_spark;
     Uint32 stats_at;
+    Uint32 ov_at;                    /* since when `ov` stands (the statistics come in like a menu, rise.h) */
 
     unsigned hub_sig;
 } PlCore;
@@ -189,6 +189,7 @@ void pl_announce_info(void);               /* the current item learned more: EV_
 void pl_bar_open(int from_picture, int with_more);
 int  pl_bar_key(const KeyEv *k);           /* 1 = consumed */
 int  pl_bar_tick(Uint32 now);
+void pl_captions_draw(void);               /* pl_captions.c, over the bar's gradient */
 void pl_bar_draw(void);                    /* gradient, clock, info corner, buttons, More menu */
 void pl_info_corner_draw(Rectf va, float alpha, float slide);
 void pl_zap_info_draw(void);
@@ -210,7 +211,14 @@ void pl_multi_stop(void);
 void pl_multi_cover(int covered);          /* an opaque page is over the player */
 void pl_multi_place(float x, float w);     /* the video area (beside the chat): media_set_window for one or two */
 void pl_multi_draw(Rectf va);
+void pl_multi_window(int second, char *out, size_t n);   /* testdrive: where a picture is */
 void pl_set_volume(int pct);               /* of the stream that is heard */
+
+/* ---- pl_grow.c: the card's picture grows to the full picture while a live stream starts ---- */
+void pl_grow_start(void);                  /* after the start: from the card focused in the last frame, if there is one */
+void pl_grow_stop(void);
+void pl_grow_draw(Rectf va);
+int  pl_grow_state(void);                  /* 0 none, 1 grows or stands, 2 goes */
 
 /* ---- pl_switcher.c ---- */
 void pl_switcher_open(void);
@@ -225,6 +233,7 @@ void pl_quality_open(void);
 int  pl_quality_key(const KeyEv *k);
 void pl_quality_draw(void);
 void pl_stats_draw(void);
+Rectf pl_stats_box(void);                  /* where the statistics card lies (its height as last drawn) */
 int  pl_stats_tick(Uint32 now);
 void pl_quality_fetch(void);               /* the master's list (after the start) */
 int  pl_quality_cap(void);                 /* the height cap of what plays (menu choice, else the setting's) */
@@ -236,6 +245,7 @@ void pl_rest_draw(void);
 void pl_audio_only_draw(Rectf va);
 void pl_leaving_draw(void);
 void pl_raid_offer(const char *target_id, const char *target_name);
+int  pl_raid_ready(void);                  /* the raid card takes OK: "Stay" at once, "Join" after NS_OK_AFTER_MS */
 void pl_notice(const char *title, const char *text, const char *image, int seconds);
 void pl_suggest_next(void);                /* offerNext of a live stream */
 void pl_suggest_cancel(void);
@@ -246,8 +256,17 @@ void pl_card_ok(void);                     /* OK on the status card: the cause's
 /* ---- pl_zap.c: zapping, row refetch, neighbour prefetch ---- */
 void pl_zap(int dir);
 void pl_zap_refetch(void);                 /* refresh pl.queue from Helix in the background */
-void pl_zap_prefetch(void);                /* the right neighbour's URL (ps_prefetch_neighbour) */
-void pl_zap_new_row(void);                 /* a new row: prepare the right neighbour again */
+void pl_zap_prefetch(void);                /* the neighbour the next zap goes to (ps_prefetch_neighbour) */
+void pl_zap_new_row(void);                 /* right before pl.queue is replaced: pl_last.c keeps the old row */
+void pl_zap_info(void);                    /* the info corner alone for a moment: which channel came */
+int  pl_same_channel(const Item *a, const Item *b);
+
+/* ---- pl_last.c: the live channel watched before ---- */
+const Item *pl_last_item(void);            /* the one the key goes to now, NULL = none */
+int  pl_last_jumped(void);                 /* what plays was started by the key: hopping between the two */
+void pl_last_keep_row(void);               /* takes pl.queue over (left empty) */
+
+/* ---- pl_zap.c, lookups ---- */
 void pl_lookup(void);                      /* avatar, login, follow state; stream info of an item without it */
 void pl_info_lookup(void);                 /* stream info of an item without it (pl_lookup, or after the picture) */
 int  pl_merge_info(Item *cur, const Item *got);   /* fills what a link left out; 1 = changed (pure) */
@@ -259,6 +278,9 @@ int  chat_panel_field_focused(void);
 void chat_panel_field_blur(void);
 int  chat_panel_mouse(const SDL_Event *e);   /* the mouse hook's first look: a click into or beside the field */
 void chat_panel_text(const char *utf8);      /* chatpanel.c: the field or the send pill */
+void chat_panel_open_read(void);             /* the reading mode (OV_CHAT) */
+
+void ca_focus_width(void);                   /* chatadjust.c, right after chat_panel_open_adjust */
 
 /* ---- pl_chat.c: interim chat while chatpanel.h is the wave-0 shim ---- */
 int  pl_chat_interim(void);                /* 1 = the interim view stands in (no real chat panel) */

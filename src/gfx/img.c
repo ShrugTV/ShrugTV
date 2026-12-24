@@ -23,7 +23,9 @@
  * entering the composition does on Android (Glide caches no failures). A picture on screen whose load failed on the
  * network (offline, DNS, timeout, a broken line) loads again once when the network comes back (EV_NET 1,
  *); an HTTP error or a broken picture does not. With crossfade_ms (hero) a URL change fades
- * from the old picture (or the placeholder) to the new one.
+ * from the old picture (or the placeholder) to the new one. While a picture loads, a loaded one of the same channel in
+ * another size stands in for it (find_stand_in): at once instead of a placeholder, on a cross-fade site after
+ * STAND_IN_MS instead of the previous channel's picture.
  */
 #include "img.h"
 #include "log.h"
@@ -32,12 +34,14 @@
 #include "crash.h"
 #include "events.h"
 #include "gfx.h"
+#include "imgcheck.h"
 #include "imgdisk.h"
 #include "net.h"
 #include "netstat.h"
 #include "reg.h"
 
 #include <SDL2/SDL_image.h>
+#include <ctype.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -61,13 +65,15 @@ typedef enum { E_QUEUED, E_FETCHING, E_DECODED, E_READY, E_FAILED } EState;
 typedef struct Ent {
     uint64_t hash;                   /* of key */
     uint64_t base;                   /* of the key without the time key: same URL, size and mask */
+    uint64_t pic;                    /* of the URL without its "-320x180": the same picture in any size */
     char *key, *url;
     int w, h, circle;
     float radius;
     EState st;
-    int visible, live;
+    int visible, live, no_redirect;
     unsigned group;
     unsigned long seq;               /* queue order */
+    Uint64 asked_screen;             /* screen_frame() + 1 of the same moment: did it leave the screen since? */
     Uint64 asked_frame;              /* PerfStats.frames + 1 of the last img_get: on the current screen when it is
                                       * >= the frame count (frames rises after each draw pass) */
     Uint64 used_frame;               /* the same for the last time its texture was handed out (LRU) */
@@ -80,18 +86,27 @@ typedef struct Ent {
     size_t bytes;
     Argb tone;                       /* dominant colour (img_tone_hook), 0 = none or no hook */
     int dead;                        /* E_FETCHING entry of a cleared cache: freed when the thread hands it back */
-    struct Ent *hnext, *bnext;       /* chains of by_hash / by_base */
+    int stood_in;                    /* another size stood in for it: logged when it comes */
+    Uint32 asked_ms;                 /* app_now() of its first request */
+    struct Ent *hnext, *bnext, *pnext;   /* chains of by_hash / by_base / by_pic */
 } Ent;
 
 /* Cross-fade sites (crossfade_ms > 0): one per (group, size, mask); the hero is the only user on a screen. */
 #define SITES 8
-typedef struct { int used; unsigned group; int w, h, circle; float radius; uint64_t shown, from; Uint32 t0, ms; int from_ph; Uint64 used_frame; } Site;
+typedef struct {
+    int used; unsigned group; int w, h, circle; float radius; uint64_t shown, from; Uint32 t0, ms; int from_ph;
+    Uint64 used_frame;
+    uint64_t want; Uint32 want_t;    /* the picture asked for (Ent.base) and since when */
+} Site;
+/* A site keeps its old picture this long before a loaded one of the new channel in another size stands in: most
+ * pictures are there by then, only a late one (1 to 2.4 s to its first byte) gets it */
+#define STAND_IN_MS 400
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t work = PTHREAD_COND_INITIALIZER;
 static Ent *ents[MAX_ENT];
 static int n_ents;
-static Ent *by_hash[HBUCKETS], *by_base[HBUCKETS];   /* every entry of ents[] is in one chain of each */
+static Ent *by_hash[HBUCKETS], *by_base[HBUCKETS], *by_pic[HBUCKETS];   /* every entry of ents[] is in one chain of each */
 static int stale_pending;            /* a live preview turned ready: older ones of its URL may be freed (img_pump) */
 static unsigned long seq_next;
 static int n_workers;
@@ -112,6 +127,7 @@ static int trim_lru;                 /* td img_policy: 1 = trim by age alone (be
  * and max of the wait), the focus moved on before it came */
 static unsigned lead_hits, lead_waits, lead_done, lead_lost;
 static Uint64 lead_sum_us, lead_max_us;
+static unsigned stand_ins;           /* pictures another size stood in for (td img_stats) */
 #ifdef SHRUG_DESKTOP
 static Uint64 stats_decodes0;        /* img_decodes at the last "img_stats reset" */
 #endif
@@ -155,6 +171,26 @@ void img_cache_key(const char *url, const ImgReq *rq, const char *time_key, char
     }
 }
 
+/* the hash of the URL without its size token, the "320x180" of "...-320x180.jpg" */
+static uint64_t pic_hash(const char *url)
+{
+    const char *cut = NULL, *end = NULL;
+    for (const char *p = strchr(url, '-'); p; p = strchr(p + 1, '-')) {
+        const char *q = p + 1, *x;
+        while (isdigit((unsigned char)*q)) q++;
+        if (q == p + 1 || *q != 'x') continue;
+        x = ++q;
+        while (isdigit((unsigned char)*q)) q++;
+        if (q > x && *q == '.') { cut = p + 1; end = q; }
+    }
+    uint64_t h = 1469598103934665603ULL;
+    for (const char *p = url; *p; p++) {
+        if (p == cut) p = end;
+        h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+    }
+    return h;
+}
+
 static int64_t live_now(void) { return wall_ms() / LIVE_MS; }
 
 /* ---- the cache (lock held for every function in this block) ---- */
@@ -162,10 +198,13 @@ static int64_t live_now(void) { return wall_ms() / LIVE_MS; }
 static void link_ent(Ent *e)
 {
     Ent **h = &by_hash[e->hash & (HBUCKETS - 1)], **b = &by_base[e->base & (HBUCKETS - 1)];
+    Ent **p = &by_pic[e->pic & (HBUCKETS - 1)];
     e->hnext = *h;
     *h = e;
     e->bnext = *b;
     *b = e;
+    e->pnext = *p;
+    *p = e;
 }
 
 static void unlink_ent(Ent *e)
@@ -176,6 +215,9 @@ static void unlink_ent(Ent *e)
     pp = &by_base[e->base & (HBUCKETS - 1)];
     while (*pp && *pp != e) pp = &(*pp)->bnext;
     if (*pp) *pp = e->bnext;
+    pp = &by_pic[e->pic & (HBUCKETS - 1)];
+    while (*pp && *pp != e) pp = &(*pp)->pnext;
+    if (*pp) *pp = e->pnext;
 }
 
 static Ent *find(uint64_t h, const char *key)
@@ -192,6 +234,43 @@ static Ent *find_ready_base(uint64_t base, const Ent *not)
     for (Ent *e = by_base[base & (HBUCKETS - 1)]; e; e = e->bnext)
         if (e != not && e->base == base && e->st == E_READY && (!best || e->seq > best->seq)) best = e;
     return best;
+}
+
+/* The part of s's picture that a request of w x h shows (crop to fill; *src all 0 = all of it). 0: s cannot stand in
+ * for it - another mask, a slice of the picture itself (the hero's), or its rounded corners would show. */
+static int stand_in_src(const Ent *s, int w, int h, int circle, float radius, SDL_Rect *src)
+{
+    memset(src, 0, sizeof *src);
+    if (s->w <= 0 || s->h <= 0 || w <= 0 || h <= 0) return 0;        /* a picture in its own size (chat) */
+    if (s->circle != circle || (radius > 0 && s->radius <= 0)) return 0;
+    float a = (float)s->w / (float)s->h, b = (float)w / (float)h;
+    if (b < a * 0.97f) return 0;
+    if (b <= a * 1.03f) return radius > 0 || s->radius <= 0;
+    if (circle || radius > 0 || a < 1.7f || a > 1.85f) return 0;     /* only a slice of a whole 16:9 picture */
+    src->w = s->w;
+    src->h = (int)((float)s->w / b);
+    src->y = (s->h - src->h) / 2;
+    return (float)src->y >= s->radius;
+}
+
+/* the largest loaded picture of the same channel, recording or person in another size */
+static Ent *find_stand_in(const Ent *want, SDL_Rect *src)
+{
+    Ent *best = NULL;
+    SDL_Rect r;
+    for (Ent *e = by_pic[want->pic & (HBUCKETS - 1)]; e; e = e->pnext)
+        if (e != want && e->pic == want->pic && e->st == E_READY && (!best || e->w > best->w) &&
+            stand_in_src(e, want->w, want->h, want->circle, want->radius, &r)) {
+            best = e;
+            *src = r;
+        }
+    return best;
+}
+
+static void stands_in(Ent *want)
+{
+    if (!want->stood_in) stand_ins++;
+    want->stood_in = 1;
 }
 
 static Ent *find_hash(uint64_t h)
@@ -218,6 +297,9 @@ static void remove_at(int i)
 }
 
 static Uint64 frame_no(void) { return app_perf()->frames; }
+
+/* Frames that drew the screens. The splash alone (nav_cover) is no change of screen: home below it is still there. */
+static Uint64 screen_frame(void) { return app_perf()->frames - app_perf()->cover_frames; }
 
 static void noop(void *ud) { (void)ud; }
 
@@ -259,6 +341,12 @@ static int make_room(void)
     return 1;
 }
 
+static void mark_asked(Ent *e)
+{
+    e->asked_frame = frame_no() + 1;
+    e->asked_screen = screen_frame() + 1;
+}
+
 static Ent *request(const char *url, const ImgReq *rq, int visible)
 {
     char tk[32], key[1200];
@@ -268,14 +356,17 @@ static Ent *request(const char *url, const ImgReq *rq, int visible)
     uint64_t h = fnv(key, 1469598103934665603ULL);
     Ent *e = find(h, key);
     if (e) {
-        if (visible && e->st == E_FAILED && !e->arrived && !on_screen(e)) {
-            /* back on screen after a failed load: NetImage's LaunchedEffect runs again and loads (no failure cache) */
+        if (visible && e->st == E_FAILED && !e->arrived && e->asked_screen < screen_frame()) {
+            /* back on screen after a failed load: NetImage's LaunchedEffect runs again and loads (no failure cache).
+             * Counted in frames of the screens: between two warm passes the splash draws alone, and each pass loaded
+             * the failed picture again, whose failure asked for the next frame (20 frames and 10 requests a second
+             * under the splash without network) */
             e->st = E_QUEUED;
             e->visible = 1;
             e->seq = seq_next++;
             pthread_cond_signal(&work);
         }
-        if (visible) e->asked_frame = frame_no() + 1;
+        if (visible) mark_asked(e);
         if (visible && !e->visible && e->st == E_QUEUED) {
             e->visible = 1;
             e->seq = seq_next++;     /* now on screen: behind the visible ones already waiting */
@@ -288,6 +379,8 @@ static Ent *request(const char *url, const ImgReq *rq, int visible)
     if (!e) return NULL;
     e->hash = h;
     e->base = base;
+    e->pic = pic_hash(url);
+    e->asked_ms = app_now();
     e->key = strdup(key);
     e->url = strdup(url);
     if (!e->key || !e->url) {
@@ -301,10 +394,11 @@ static Ent *request(const char *url, const ImgReq *rq, int visible)
     e->circle = rq->circle;
     e->radius = rq->radius;
     e->live = is_live(url, rq);
+    e->no_redirect = rq->no_redirect;
     e->group = rq->group;
     e->visible = visible;
     e->seq = seq_next++;
-    if (visible) e->asked_frame = frame_no() + 1;
+    if (visible) mark_asked(e);
     e->st = E_QUEUED;
     ents[n_ents++] = e;
     link_ent(e);
@@ -491,13 +585,15 @@ void img_mask(SDL_Surface *s, float radius, int circle)
     }
 }
 
-/* Bytes -> a w x h picture ready to upload (NULL when it does not decode). Exposed for tests. */
+/* Bytes -> a w x h picture ready to upload (NULL when it does not decode or imgcheck.c refuses it). Exposed for tests. */
 SDL_Surface *img_decode(const void *data, size_t len, int w, int h, float radius, int circle)
 {
+    if (!imgcheck_ok(data, len, 0)) return NULL;
     SDL_RWops *rw = SDL_RWFromConstMem(data, (int)len);
     if (!rw) return NULL;
     SDL_Surface *raw = IMG_Load_RW(rw, 1);
     if (!raw) return NULL;
+    int solid = !raw->format->Amask && !raw->format->palette && radius <= 0 && !circle;
     SDL_Surface *argb = SDL_ConvertSurfaceFormat(raw, SDL_PIXELFORMAT_ARGB8888, 0);
     SDL_FreeSurface(raw);
     if (!argb) return NULL;
@@ -508,6 +604,7 @@ SDL_Surface *img_decode(const void *data, size_t len, int w, int h, float radius
     SDL_Surface *out = img_scale_crop(argb, w, h);
     SDL_FreeSurface(argb);
     if (out) img_mask(out, radius, circle);
+    if (out && solid) SDL_SetSurfaceBlendMode(out, SDL_BLENDMODE_NONE);      /* its texture is copied (gfxi_copy_dev) */
     return out;
 }
 
@@ -534,6 +631,15 @@ static Ent *next_job(void)            /* lock held */
     return best;
 }
 
+/* img_decode with its time, for the diagnostic log */
+static SDL_Surface *decode_timed(const void *data, size_t len, int w, int h, float radius, int circle, unsigned *ms)
+{
+    Uint64 t0 = now_us();
+    SDL_Surface *s = img_decode(data, len, w, h, radius, circle);
+    *ms = (unsigned)((now_us() - t0) / 1000);
+    return s;
+}
+
 static void *image_thread(void *unused)
 {
     (void)unused;
@@ -547,7 +653,7 @@ static void *image_thread(void *unused)
         }
         e->st = E_FETCHING;
         char *url = strdup(e->url);
-        int w = e->w, h = e->h, circle = e->circle, live = e->live;
+        int w = e->w, h = e->h, circle = e->circle, live = e->live, no_redirect = e->no_redirect;
         float radius = e->radius;
         pthread_mutex_unlock(&lock);
 
@@ -555,6 +661,8 @@ static void *image_thread(void *unused)
         Argb tone = 0;
         const char *from = "-";
         long status = 0;
+        unsigned ms = 0;
+        size_t bytes = 0;
         NetErr kind = NETE_OK;
         if (url) {
             NetOpts o;
@@ -562,10 +670,11 @@ static void *image_thread(void *unused)
             o.prio = NETP_IMAGE;
             o.timeout_ms = IMG_TIMEOUT_MS;
             o.max_bytes = MAX_BYTES_DOWNLOAD;
+            o.no_redirect = no_redirect;
             int fresh = 0;
             size_t n = 0;
             char *copy = live ? NULL : img_disk_get(url, &n, &fresh);
-            if (copy && fresh) s = img_decode(copy, n, w, h, radius, circle);
+            if (copy && fresh) s = decode_timed(copy, bytes = n, w, h, radius, circle, &ms);
             if (s) from = "disk";
             if (!s) {
                 Buf b;
@@ -574,21 +683,24 @@ static void *image_thread(void *unused)
                 status = rc ? -rc : b.status;
                 from = "net";
                 if (rc == 0 && b.status == 200 && b.len) {
-                    s = img_decode(b.data, b.len, w, h, radius, circle);
+                    s = decode_timed(b.data, bytes = b.len, w, h, radius, circle, &ms);
                     if (s && !live) img_disk_put(url, b.data, b.len);
                 } else if (copy && !fresh && (rc != 0 || b.status >= 500)) {
-                    s = img_decode(copy, n, w, h, radius, circle);
+                    s = decode_timed(copy, bytes = n, w, h, radius, circle, &ms);
                     from = "stale disk copy";
                 }
                 buf_free(&b);
             }
             if (s) app_perf_add(&app_perf_mut()->img_decodes, 1);
             tone = s && tone_fn ? tone_fn((const Uint32 *)s->pixels, s->w, s->h, s->pitch / 4) : 0;
-            /* the diagnostic log: failures at debug, every picture at trace */
-            if (LOG_ON(LA_IMG, s ? LOG_TRACE : LOG_DEBUG)) {
+            /* the diagnostic log: failures and big pictures (the hero's) at debug, every picture
+             * at trace; with the bytes and the time on this worker (decode, scale, mask) */
+            int lv = s && w * h < 1000000 ? LOG_TRACE : LOG_DEBUG;
+            if (LOG_ON(LA_IMG, lv)) {
                 char u[64];
                 log_short_url(url, u, sizeof u);
-                if (s) log_area(LA_IMG, LOG_TRACE, "picture %dx%d asked, %dx%d decoded from %s: %s", w, h, s->w, s->h, from, u);
+                if (s) log_area(LA_IMG, lv, "picture %dx%d from %s, %lu KB in %u ms: %s", w, h, from,
+                                (unsigned long)(bytes / 1024), ms, u);
                 else log_area(LA_IMG, LOG_DEBUG, "picture %dx%d failed (%s %ld): %s", w, h, from, status, u);
             }
             free(copy);
@@ -763,6 +875,17 @@ ImgView img_get(const char *url, const ImgReq *rq)
         v.tex = show->tex;
         v.w = show->w;
         v.h = show->h;
+    } else if (e && e->st != E_FAILED && rq->crossfade_ms <= 0 && !rq->no_redirect) {
+        /* nothing yet: a loaded picture of the same channel in another size instead of the placeholder (not for the
+         * hero's sharp one, asked for behind the picture on show) */
+        Ent *in = find_stand_in(e, &v.src);
+        if (in) {
+            in->used_frame = f + 1;
+            stands_in(e);
+            v.tex = in->tex;
+            v.w = in->w;
+            v.h = in->h;
+        }
     }
     if (rq->crossfade_ms > 0) {
         /* the site's last shown picture fades out while the new one fades in (Compose Crossfade, tween) */
@@ -791,10 +914,24 @@ ImgView img_get(const char *url, const ImgReq *rq)
         }
         Site *s = &sites[si];
         s->used_frame = f;
-        if (!show && e && e->st != E_FAILED && s->shown) {
-            /* the new URL is still loading: the site keeps its picture until the new one is there (NetImage) */
-            Ent *cur = find_hash(s->shown);
-            if (cur && cur->st == E_READY) {
+        if (e && s->want != e->base) {
+            s->want = e->base;
+            s->want_t = app_now();
+        }
+        if (!show && e && e->st != E_FAILED) {
+            /* the new URL is still loading: the site keeps its picture until the new one is there (NetImage), or until
+             * STAND_IN_MS are over and another size of the new one is loaded */
+            Ent *cur = s->shown ? find_hash(s->shown) : NULL;
+            if (cur && cur->st != E_READY) cur = NULL;
+            SDL_Rect src;
+            Ent *in = cur && cur->pic == e->pic ? NULL : find_stand_in(e, &src);
+            if (in && (Uint32)(app_now() - s->want_t) >= STAND_IN_MS) {
+                cur = in;
+                stands_in(e);
+            } else if (in) {
+                app_dirty_at(s->want_t + STAND_IN_MS);
+            }
+            if (cur) {
                 show = cur;
                 show->used_frame = f + 1;
                 v.tex = show->tex;
@@ -803,6 +940,8 @@ ImgView img_get(const char *url, const ImgReq *rq)
                 v.state = IMG_READY;
             }
         }
+        if (show && (show->w != rq->w || show->h != rq->h))
+            stand_in_src(show, rq->w, rq->h, rq->circle, rq->radius, &v.src);
         uint64_t now_shown = show ? show->hash : 0;
         if (now_shown != s->shown) {
             s->from = s->shown;
@@ -821,6 +960,8 @@ ImgView img_get(const char *url, const ImgReq *rq)
                 if (old && old->st == E_READY) {
                     old->used_frame = f + 1;
                     v.prev = old->tex;
+                    if (old->w != rq->w || old->h != rq->h)
+                        stand_in_src(old, rq->w, rq->h, rq->circle, rq->radius, &v.prev_src);
                 }
                 v.fade = (float)el / (float)s->ms;
                 if (!v.prev && !s->from_ph) v.fade = 1;   /* the old picture is gone: no fade from nothing */
@@ -866,14 +1007,16 @@ ImgState img_draw(const char *url, const ImgReq *rq, Rectf dst, Argb placeholder
     ImgView v = img_get(url, rq);
     gfx_push_alpha(alpha);
     if (v.fade < 1) {
-        float t = ease(v.fade);
+        /* the new picture fades in over the whole old one: with the old one fading out under it a quarter of the page
+         * showed through half way, a dark blink where a sharper version of the same picture comes (#696) */
+        float t = ease(v.fade), old = v.tex ? 1 : 1 - t;
         app_animating();
-        if (v.prev) gfx_tex(v.prev, NULL, dst, argb_fade(0xFFFFFFFF, 1 - t));
-        else placeholder_shape(rq, dst, argb_fade(placeholder, 1 - t));
-        if (v.tex) gfx_tex(v.tex, NULL, dst, argb_fade(0xFFFFFFFF, t));
+        if (v.prev) gfx_tex(v.prev, v.prev_src.w ? &v.prev_src : NULL, dst, argb_fade(0xFFFFFFFF, old));
+        else placeholder_shape(rq, dst, argb_fade(placeholder, old));
+        if (v.tex) gfx_tex(v.tex, v.src.w ? &v.src : NULL, dst, argb_fade(0xFFFFFFFF, t));
         else placeholder_shape(rq, dst, argb_fade(placeholder, t));
     } else if (v.tex) {
-        gfx_tex(v.tex, NULL, dst, 0xFFFFFFFF);
+        gfx_tex(v.tex, v.src.w ? &v.src : NULL, dst, 0xFFFFFFFF);
     } else {
         placeholder_shape(rq, dst, placeholder);
     }
@@ -1038,6 +1181,9 @@ void img_pump(void)
             }
             e->tex = t;
             e->st = E_READY;
+            if (e->stood_in)
+                LOGAD(LA_IMG, "picture %dx%d is there %u ms after it was asked for, another size stood in: %s", e->w, e->h,
+                      (unsigned)(app_now() - e->asked_ms), e->url);
             if (e->lead_us) {                /* the focused card's picture came: how long the focus waited for it */
                 if (e->lead_frame && e->lead_frame >= f) {
                     Uint64 us = now_us() - e->lead_us;
@@ -1095,49 +1241,20 @@ void img_clear_cache(void)
     version++;
 }
 
+/* A smaller budget holds at once, not at the next pump: on Android the main thread stops right after the call
+ * (membudget.c). */
 void img_set_budget(size_t bytes)
 {
+    ASSERT_MAIN();
     pthread_mutex_lock(&lock);
     budget = bytes;
+    trim(frame_no());
+    size_t now = total_bytes;
     pthread_mutex_unlock(&lock);
+    app_perf_mut()->img_bytes = now;
 }
 
 unsigned img_version(void) { return version; }
-
-/* ---- local assets ---- */
-
-#define ASSETS 64
-static struct { char path[256]; SDL_Texture *tex; int w, h; } assets[ASSETS];
-
-SDL_Texture *img_asset(const char *rel_path, int *w, int *h)
-{
-    ASSERT_MAIN();
-    if (!rel_path) return NULL;
-    int free_slot = -1;
-    for (int i = 0; i < ASSETS; i++) {
-        if (assets[i].tex && !strcmp(assets[i].path, rel_path)) {
-            if (w) *w = assets[i].w;
-            if (h) *h = assets[i].h;
-            return assets[i].tex;
-        }
-        if (!assets[i].tex && free_slot < 0) free_slot = i;
-    }
-    if (free_slot < 0) return NULL;
-    char path[800];
-    snprintf(path, sizeof path, "%s%s", app_asset_dir(), rel_path);
-    SDL_Surface *s = IMG_Load(path);
-    if (!s) return NULL;
-    SDL_Texture *t = picture_texture(s);
-    assets[free_slot].w = s->w;
-    assets[free_slot].h = s->h;
-    SDL_FreeSurface(s);
-    if (!t) return NULL;
-    snprintf(assets[free_slot].path, sizeof assets[free_slot].path, "%s", rel_path);
-    assets[free_slot].tex = t;
-    if (w) *w = assets[free_slot].w;
-    if (h) *h = assets[free_slot].h;
-    return t;
-}
 
 /* ---- PC gallery and testdrive words (tests/drive/P07/img.td) ---- */
 #ifdef SHRUG_DESKTOP
@@ -1249,7 +1366,8 @@ int td_img_netsim(const char *td_args_)
     return 0;
 }
 
-/* img_stats [reset]: logs the lead statistics and the cache size, and reports them as metrics img_lead_hits,
+/* img_stats [reset]: logs the lead statistics and the cache size, and reports them as metrics img_stand_ins (pictures
+ * another size stood in for), img_lead_hits,
  * img_lead_waits, img_lead_done, img_lead_lost, img_lead_avg_ms, img_lead_max_ms, img_cache_mb, img_entries and
  * img_decodes_since (pictures decoded since the reset) */
 REGISTER_TD("img_stats", td_img_stats);
@@ -1257,7 +1375,7 @@ int td_img_stats(const char *td_args_)
 {
     pthread_mutex_lock(&lock);
     if (td_args_ && !strncmp(td_args_, "reset", 5)) {
-        lead_hits = lead_waits = lead_done = lead_lost = 0;
+        lead_hits = lead_waits = lead_done = lead_lost = stand_ins = 0;
         lead_sum_us = lead_max_us = 0;
         stats_decodes0 = app_perf()->img_decodes;
         pthread_mutex_unlock(&lock);
@@ -1267,10 +1385,12 @@ int td_img_stats(const char *td_args_)
     double avg = done ? (double)lead_sum_us / done / 1000.0 : 0, mx = (double)lead_max_us / 1000.0;
     double mb = (double)total_bytes / (1 << 20);
     int ents_n = n_ents;
+    unsigned stood = stand_ins;
     double decodes = (double)(app_perf()->img_decodes - stats_decodes0);
     pthread_mutex_unlock(&lock);
     td_log("img stats: lead hits %u waits %u done %u lost %u avg %.1f ms max %.1f ms; cache %.1f MB in %d entries, "
            "%.0f decodes", hits, waits, done, lost, avg, mx, mb, ents_n, decodes);
+    td_metric("img_stand_ins", stood);
     td_metric("img_lead_hits", hits);
     td_metric("img_lead_waits", waits);
     td_metric("img_lead_done", done);

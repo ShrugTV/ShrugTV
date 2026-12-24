@@ -135,7 +135,7 @@ static void test_page_accent(void)
     accent_learn("alice", "http://x/a.png", &rq, 0);
     accent_follow(7, "alice");
     CHECK(tone_lookups == 0);
-    CHECK(accent_primary() == T.c.accent && accent_on_primary() == T.c.onAccent && accent_ring() == 0);
+    CHECK(accent_primary() == T.c.accent && accent_ring() == 0);
     CHECK(accent_for("alice", 0x12345678) == 0x12345678);
     CHECK(hook == accent_dominant);
 
@@ -157,7 +157,7 @@ static void test_page_accent(void)
     CHECK(mid != T.c.accent && mid != want);
     fake_now = 5300;
     perf.frames = 12;
-    CHECK(accent_primary() == want && accent_ring() == want && accent_on_primary() == on_color(want));
+    CHECK(accent_primary() == want && accent_ring() == want);
     /* a picture not decoded yet: looked up again only after another picture arrived */
     fake_tone_ready = 0;
     tone_lookups = 0;

@@ -9,6 +9,7 @@
 #include "pv_int.h"
 
 #include "app.h"
+#include "chapterbar.h"
 #include "clock.h"
 #include "gfx.h"
 #include "icons.h"
@@ -54,16 +55,6 @@ int pv_left_text(long pos, long dur, char *out, size_t n)
     return 1;
 }
 
-/* a piece of the bar with round outer ends: l / r = this piece starts / ends the bar */
-static void bar_piece(float x0, float x1, float y, float th, int l, int r, Argb c)
-{
-    if (x1 - x0 <= 0.5f) return;
-    float rr = th / 2;
-    if (rr > (x1 - x0) / 2) rr = (x1 - x0) / 2;
-    if (!l && !r) { gfx_fill(rectf(x0, y, x1 - x0, th), c); return; }
-    gfx_rrect_corners(rectf(x0, y, x1 - x0, th), l ? rr : 0, r ? rr : 0, r ? rr : 0, l ? rr : 0, c);
-}
-
 void pv_timeline_draw(Rectf area, int focused)
 {
     long pos = pv.tl_pos, dur = pv.tl_dur;
@@ -95,36 +86,19 @@ void pv_timeline_draw(Rectf area, int focused)
     }
     /* the bar: 6 px, 10 px with focus, round outer ends */
     float cy = area.y + lh + dp(6) + dp(10), w = area.w;
-    float th = focused ? 10.0f : 6.0f, ty = cy - th / 2;
-    float prog = (float)pos / (float)dur;
-    if (prog < 0) prog = 0;
-    if (prog > 1) prog = 1;
-    float played = w * prog;
-    if (!pv.nch) {
-        bar_piece(area.x, area.x + w, ty, th, 1, 1, glass(0.2f));
-        bar_piece(area.x, area.x + played, ty, th, 1, played >= w - 0.5f, accent_for(pv.cur.login, TV.c.accent));
-    } else {
-        for (int i = 0; i < pv.nch; i++) {
-            float x0 = w * (float)pv.ch[i].pos_ms / (float)dur;
-            float x1 = w * (float)chapter_end_ms(pv.ch, pv.nch, i, dur) / (float)dur;
-            int first = i == 0, last = i == pv.nch - 1 || x1 >= w;
-            float s = x0 + (!first ? dp(1) : 0), e = x1 - (!last ? dp(1) : 0);
-            /* chapters reaching past the player's duration (a recording still growing, a duration the pipeline
-             * reports short) stay inside the track instead of running to the screen edge */
-            if (e > w) e = w;
-            if (e <= s) continue;
-            Argb c = chapter_color(pv.ch[i].name);
-            bar_piece(area.x + s, area.x + e, ty, th, first, last, argb_fade(c, 0.3f));
-            float pe = played < e ? played : e;
-            if (pe > s) bar_piece(area.x + s, area.x + pe, ty, th, first, last && pe >= e - 0.5f, c);
-            if (last) break;
-        }
+    float played = chapterbar_track(area.x, w, cy, focused, pos, dur, pv.ch, pv.nch, accent_for(pv.cur.login, TV.c.accent));
+    /* the parts without sound: light grey over the track, played or not */
+    float th = chapterbar_height(focused);
+    int nm;
+    const PlRange *silent = pv_muted_parts(&nm);
+    for (int i = 0; i < nm; i++) {
+        float s = w * (float)silent[i].from_ms / (float)dur, e = w * (float)silent[i].to_ms / (float)dur;
+        if (s >= w) break;
+        if (e > w) e = w;
+        if (e - s < 3) e = s + 3;                      /* minutes of a long recording: still seen */
+        chapterbar_piece(area.x + s, area.x + e, cy - th / 2, th, s < 1, e > w - 1, 0xFF8C8C96);
     }
-    /* the playhead: white, larger with focus, a soft shadow instead of a ring (the app's focus look) */
-    float r = focused ? dp(8) : dp(5);
-    float hx = played < r ? r : played > w - r ? w - r : played;
-    if (focused) gfx_glow(rectf(area.x + hx - r, cy - r + dp(1), 2 * r, 2 * r), r, dp(6), 0x80000000);
-    gfx_circle(area.x + hx, cy, r, 0xFFFFFFFF);
+    float hx = chapterbar_playhead(area.x, w, cy, focused, played);
     /* the seek preview above the playhead, kept inside the row's width */
     float pw, ph;
     if (pv_preview_size(&pw, &ph)) {
@@ -250,7 +224,7 @@ static void centre_column(Rectf va)
         gfx_push_alpha(hud_a);
         Rectf r = rectf(cx - hud_w / 2, y, hud_w, hud_h);
         gfx_rrect(r, rad(12), 0xCC000000);
-        gfx_rrect_stroke(r, rad(12), dp(1), glass(0.2f));
+        gfx_rrect_stroke(r, rad(12), dp(1), glass_tv(0.2f));
         text_draw(pv.hud, &hs, NULL, r.x + dp(24), r.y + dp(12), 0xFFFFFFFF);
         gfx_pop_alpha();
         y += hud_h + dp(16);
@@ -291,23 +265,16 @@ static void centre_column(Rectf va)
 
 /* ---- speed menu (3.4) ---- */
 
-/* the speed menu: the shared glass menu (menu_draw) as the quality menu, at the same anchor (pl_over.c
+/* the speed menu: the shared menu (menu_draw) like the quality menu, at the same anchor (pl_over.c
  * pl_quality_draw): the video's right edge less the bar's 48 dp, above the bar, never over the info corner */
-static void speed_draw(float a)
+static void speed_draw(void)
 {
     Menu *m = &pv.speed;
     Rectf va = player_video_rect();
-    float bottom = SCREEN_H - dp(120), top = dp(116), right = va.x + va.w - dp(48);
-    if (pv.speed_h <= 0) {
-        gfx_push_clip(rectf(0, 0, 0, 0));
-        pv.speed_h = menu_draw(m, 0, 0, bottom - top);
-        gfx_pop_clip();
-    }
-    gfx_push_alpha(a);
+    float bottom = SCREEN_H - dp(120), max_h = bottom - dp(116), right = va.x + va.w - dp(48);
     gfx_tag("speed");
-    menu_draw(m, right - dp(m->w_dp > 0 ? m->w_dp : 260), bottom - pv.speed_h, bottom - top);
+    menu_draw(m, right - menu_width(m), bottom - menu_height(m, max_h), max_h);
     gfx_tag(NULL);
-    gfx_pop_alpha();
 }
 
 /* ---- chapters overlay (3.5) ---- */
@@ -363,6 +330,7 @@ static void chapters_draw(Rectf va, float a)
         /* the cards' focus (cards.c item_card): scale, shadow and the skin's frame; the current chapter is named in
          * accent below, without a frame of its own */
         FocusLook fl = focus_fx(fid(&pv.ch_focus, 0, i), FX_CARD, f, 0);
+        focus_over_video(&fl);
         gfx_push_scale(ir.x + ir.w / 2, ir.y + ir.h / 2, fl.scale);
         focus_glow(ir, rad(8), &fl);
         char url[400];
@@ -415,7 +383,7 @@ static void clip_title_draw(Rectf va, float a)
     gfx_push_alpha(a);
     gfx_rrect(rectf(x, y, w, h), rad(12), 0x8C000000);
     text_draw(pv.cur.title, &ts, &tb, x + dp(16), y + dp(10), 0xFFFFFFFF);
-    text_draw(l2, &ls, &lb, x + dp(16), y + dp(10) + mt.h, glass(0.75f));
+    text_draw(l2, &ls, &lb, x + dp(16), y + dp(10) + mt.h, glass_tv(0.75f));
     gfx_pop_alpha();
 }
 
@@ -427,7 +395,7 @@ void pv_draw_overlays(void)
     centre_column(va);
     float a = tween_value(&pv.ov_fade);
     if (a > 0.001f) {
-        if (pv.ov_drawn == PVO_SPEED) speed_draw(a);
+        if (pv.ov_drawn == PVO_SPEED) speed_draw();
         else if (pv.ov_drawn == PVO_CHAPTERS && pv.nch) chapters_draw(va, a);
     }
 }

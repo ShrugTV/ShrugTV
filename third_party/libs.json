@@ -1,0 +1,545 @@
+{
+ "checked": "2026-12-23",
+ "parts": [
+  {
+   "name": "libmpv",
+   "for": "windows",
+   "folder": "desktop/mpv-20261108",
+   "libs": {
+    "mpv": {
+     "version": "0.42.0-5-g55d3feb45",
+     "news": "https://github.com/mpv-player/mpv/security/advisories"
+    },
+    "FFmpeg": {
+     "version": "git 2026-11-07",
+     "min": "2026-08-03",
+     "why": "CVE-2026-8461, CVE-2026-66038, CVE-2026-70629, CVE-2026-70631 (decoders)",
+     "news": "https://ffmpeg.org/security.html"
+    }
+   },
+   "files": {
+    "libmpv-2.dll": "cd99c0f06abd0090a4d216f24755aefa2d7cc594b623959dce961dc52333cd46"
+   },
+   "url": "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261108/mpv-dev-x86_64-20261108-git-55d3feb45c.7z",
+   "mirror": "https://downloads.sourceforge.net/project/mpv-player-windows/libmpv/mpv-dev-x86_64-20261108-git-55d3feb45c.7z",
+   "size": 31733282,
+   "sha256": "7c147cb7ceaba717414e782ef4398de728f679db6e86daaa8aeb175670cb7994"
+  },
+  {
+   "name": "curl",
+   "for": "windows",
+   "folder": "desktop/msys2/curl-8.24.0-1",
+   "into": "lib",
+   "libs": {
+    "curl": {
+     "version": "8.24.0",
+     "min": "8.24.0",
+     "why": "1 high and 17 medium holes since 8.18.0, the newest up to 8.23.0",
+     "news": "https://curl.se/docs/security.html"
+    }
+   },
+   "files": {
+    "libcurl-4.dll": "d46f946c4b3803f55e6e18e9a6eb48d6e77ce7619cfb419f7f6f23b65a2263a6"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-curl-8.24.0-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-curl-8.24.0-1-any.pkg.tar.zst",
+   "size": 2148110,
+   "sha256": "ae452c09b362b46b58e026b065f8628e7b48c07157633c0afb2db8161ddd0c41",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "OpenSSL",
+   "for": "windows",
+   "folder": "desktop/msys2/openssl-4.1.1-3",
+   "into": "lib",
+   "libs": {
+    "OpenSSL": {
+     "version": "4.1.1",
+     "min": [
+      "3.5.10",
+      "4.0.4",
+      "4.1.1"
+     ],
+     "why": "CVE-2026-120665; 3.6 gets no fixes any more",
+     "news": "https://openssl-library.org/news/vulnerabilities/"
+    }
+   },
+   "files": {
+    "libcrypto-4-x64.dll": "9247a30d2ae205d8333f9bbe39349f86101a2ce9b30ed01f9589a52917d575af",
+    "libssl-4-x64.dll": "79a1019f926d8d1bd3081de018c527680435e13f0135ed86ea2714ea008bb7a3"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-openssl-4.1.1-3-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-openssl-4.1.1-3-any.pkg.tar.zst",
+   "size": 12181674,
+   "sha256": "4ff13a0e5ad79d59eedf49024ac1cfd2bf6ed909e6ab994bf0a318528c3d044e",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "nghttp2",
+   "for": "windows",
+   "folder": "desktop/msys2/nghttp2-1.71.0-1",
+   "into": "lib",
+   "libs": {
+    "nghttp2": {
+     "version": "1.71.0",
+     "min": "1.68.1",
+     "why": "CVE-2026-27135 (HTTP/2, not used by the app)",
+     "news": "https://github.com/nghttp2/nghttp2/security/advisories"
+    }
+   },
+   "files": {
+    "libnghttp2-14.dll": "6460952cf49b11770130c972f8453ba1c904bc26734691ece1e0b12cf239f9cd"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-nghttp2-1.71.0-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-nghttp2-1.71.0-1-any.pkg.tar.zst",
+   "size": 199064,
+   "sha256": "f96c4285b7efae58728c8ef21675c0bbe0eee70b1192a7da5955a434c27550a9",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "nghttp3",
+   "for": "windows",
+   "folder": "desktop/msys2/nghttp3-1.19.0-1",
+   "into": "lib",
+   "libs": {
+    "nghttp3": {
+     "version": "1.19.0",
+     "news": "https://github.com/ngtcp2/nghttp3/security/advisories"
+    }
+   },
+   "files": {
+    "libnghttp3-9.dll": "8010710eb37617cd6f529e1dd3785dff2306bfcdef2e939bcc33bb57725d9645"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-nghttp3-1.19.0-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-nghttp3-1.19.0-1-any.pkg.tar.zst",
+   "size": 135356,
+   "sha256": "ccac40525f8d41d63342cd0493ae914e7d3f10ae865f53e6e896c12a9a28a501",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "ngtcp2",
+   "for": "windows",
+   "folder": "desktop/msys2/ngtcp2-1.26.0-3",
+   "into": "lib",
+   "libs": {
+    "ngtcp2": {
+     "version": "1.26.0",
+     "min": "1.22.1",
+     "why": "CVE-2026-40170 (HTTP/3, not used by the app)",
+     "news": "https://github.com/ngtcp2/ngtcp2/security/advisories"
+    }
+   },
+   "files": {
+    "libngtcp2-16.dll": "89f208e3bdada46a3518e49663dce2842483dd276409fce9ceacad5d780447ba",
+    "libngtcp2_crypto_ossl-0.dll": "31b9bcbc00dd6ab15a5c57874cf653fd54307f278822f003ef04a1a1ac1934c6"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-ngtcp2-1.26.0-3-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-ngtcp2-1.26.0-3-any.pkg.tar.zst",
+   "size": 308135,
+   "sha256": "5587fef3c66f68acaad79190d24ae38cecc7c4329e7ad9dbd7f527c97fb64269",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "libssh2",
+   "for": "windows",
+   "folder": "desktop/msys2/libssh2-1.11.1-4",
+   "into": "lib",
+   "libs": {
+    "libssh2": {
+     "version": "1.11.1",
+     "news": "https://github.com/libssh2/libssh2/security/advisories"
+    }
+   },
+   "files": {
+    "libssh2-1.dll": "3647d78f374dae5b258fdb7c6ade0d3e1996cecc00efd15674d5ca940ee226fc"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libssh2-1.11.1-4-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libssh2-1.11.1-4-any.pkg.tar.zst",
+   "size": 423017,
+   "sha256": "552b6217119aa949303375f70c0e1fe84be4ea12dcc2ff4dbe1becbdee056b85",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "brotli",
+   "for": "windows",
+   "folder": "desktop/msys2/brotli-1.2.1-2",
+   "into": "lib",
+   "libs": {
+    "brotli": {
+     "version": "1.2.1",
+     "news": "https://github.com/google/brotli/security/advisories"
+    }
+   },
+   "files": {
+    "libbrotlicommon.dll": "dc9e7708dbc15260e32e676bee2c96dd53a2ed239ed1467ef96a8f171dc7ef4a",
+    "libbrotlidec.dll": "a76142ad2c522f839b21053a14a71725e55f078b2e8e1edeecbecc6da0ec1bd4"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-brotli-1.2.1-2-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-brotli-1.2.1-2-any.pkg.tar.zst",
+   "size": 541045,
+   "sha256": "82f0f2814b3c3465979d52096cdbd399e9f5def79c1601fd87a4962b7e962a12",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "zlib",
+   "for": "windows",
+   "folder": "desktop/msys2/zlib-1.4-3",
+   "into": "lib",
+   "libs": {
+    "zlib": {
+     "version": "1.4",
+     "news": "https://zlib.net/ChangeLog.txt"
+    }
+   },
+   "files": {
+    "libz-1.dll": "c648f09bc7ed68cd92ffb300a43ab2be0c63bcb93cc8be9791ccb86c2c482ea6"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-zlib-1.4-3-any.pkg.tar.zst",
+   "size": 921669,
+   "sha256": "7aa94952f051c8fc18af1d0eb893f29935fba83fc9f1a5dc7714e77ad64dac0d",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "zstd",
+   "for": "windows",
+   "folder": "desktop/msys2/zstd-1.6.0-1",
+   "into": "lib",
+   "libs": {
+    "zstd": {
+     "version": "1.6.0",
+     "news": "https://github.com/facebook/zstd/releases"
+    }
+   },
+   "files": {
+    "libzstd.dll": "5270c7497d3f91b4508bd66e4a30b983252dc7f78b9d6e22261782050b0bab66"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-zstd-1.6.0-1-any.pkg.tar.zst",
+   "size": 523129,
+   "sha256": "2b277df2602e6e862800c261b0bc7fd479b00cc51e20bb2123191536ab10605e",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "libpsl",
+   "for": "windows",
+   "folder": "desktop/msys2/libpsl-0.23.3-1",
+   "into": "lib",
+   "libs": {
+    "libpsl": {
+     "version": "0.23.3",
+     "news": "https://github.com/rockdaboot/libpsl/releases"
+    }
+   },
+   "files": {
+    "libpsl-5.dll": "ba71af8275bb177f14d7a35700a9462ca2e625a3d6e6aefc73ff41a8797dd986"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libpsl-0.23.3-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libpsl-0.23.3-1-any.pkg.tar.zst",
+   "size": 108463,
+   "sha256": "a060f7058b8f27d5e95bdb977d8a5a928044c980b102b6e184eb3a09560e9f71",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "libidn2",
+   "for": "windows",
+   "folder": "desktop/msys2/libidn2-2.3.8-5",
+   "into": "lib",
+   "libs": {
+    "libidn2": {
+     "version": "2.3.8",
+     "news": "https://gitlab.com/libidn/libidn2/-/releases"
+    }
+   },
+   "files": {
+    "libidn2-0.dll": "8e92dfa1a0cc08cc509f5c2136c9d379da5d29207827233ab3e28d5d1bdbab74"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libidn2-2.3.8-5-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libidn2-2.3.8-5-any.pkg.tar.zst",
+   "size": 173030,
+   "sha256": "dad9fa7fc4381edabd51b2e098d6e5b8068439a9495a026097848a60a9dc8893",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "libunistring",
+   "for": "windows",
+   "folder": "desktop/msys2/libunistring-1.5-1",
+   "into": "lib",
+   "libs": {
+    "libunistring": {
+     "version": "1.5",
+     "news": "https://www.gnu.org/software/libunistring/"
+    }
+   },
+   "files": {
+    "libunistring-5.dll": "2b6310e0635b3b8b6f00994420d609bf7bea08ad31caf15741e2ba8d0cdf6a93"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libunistring-1.5-1-any.pkg.tar.zst",
+   "size": 865047,
+   "sha256": "9ca57408572ec06ad613c432bbf980bf4932da9446cafb6c9738a0fdc382f006",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "libiconv",
+   "for": "windows",
+   "folder": "desktop/msys2/libiconv-1.19.1-1",
+   "into": "lib",
+   "libs": {
+    "libiconv": {
+     "version": "1.19.1",
+     "news": "https://www.gnu.org/software/libiconv/"
+    }
+   },
+   "files": {
+    "libiconv-2.dll": "de91a00fc21d31a7a672ab04f44cd86db05d8711e07c873a8d5c57cd4a093d7a"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-libiconv-1.19.1-1-any.pkg.tar.zst",
+   "size": 737955,
+   "sha256": "8d16ca846553838f36ea4098dc543e0261bc248f77228d6765f3419a2dfd48da",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "gettext",
+   "for": "windows",
+   "folder": "desktop/msys2/gettext-runtime-1.0-1",
+   "into": "lib",
+   "libs": {
+    "gettext": {
+     "version": "1.0",
+     "news": "https://www.gnu.org/software/gettext/"
+    }
+   },
+   "files": {
+    "libintl-8.dll": "b648dfd190711371bedd58f36cf7bf80cc60be0ff78e574e57f3bd81135eeff5"
+   },
+   "url": "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+   "mirror": "https://repo.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-gettext-runtime-1.0-1-any.pkg.tar.zst",
+   "size": 424222,
+   "sha256": "6f22a64727816c9d9c8289bac9493a3c50691da678de22489d0545114568bb90",
+   "at": "clang64/bin"
+  },
+  {
+   "name": "SDL2",
+   "for": "windows",
+   "folder": "desktop/SDL2-2.32.10",
+   "whole": true,
+   "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz",
+   "size": 13892870,
+   "sha256": "83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2",
+   "at": "x86_64-w64-mingw32/bin",
+   "libs": {
+    "SDL2": {
+     "version": "2.32.10",
+     "news": "https://github.com/libsdl-org/SDL/security/advisories"
+    }
+   },
+   "files": {
+    "SDL2.dll": "53e8fa7e9ed43c30bd650c39396f0d9d2067d2fff0b926c9433b75202592e4aa"
+   }
+  },
+  {
+   "name": "SDL2_ttf",
+   "for": "windows",
+   "folder": "desktop/SDL2_ttf-2.24.0",
+   "whole": true,
+   "url": "https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.24.0/SDL2_ttf-devel-2.24.0-mingw.tar.gz",
+   "size": 4210450,
+   "sha256": "3a09e0a967ad53eca3ff2701de4d0df3369c0368739a1088a78d9d74908ef2c3",
+   "at": "x86_64-w64-mingw32/bin",
+   "libs": {
+    "SDL2_ttf": {
+     "version": "2.24.0",
+     "news": "https://github.com/libsdl-org/SDL_ttf/security/advisories"
+    }
+   },
+   "files": {
+    "SDL2_ttf.dll": "d7e930fabb0a8818edc357d523872bc60b155dfb6540174bed0e724c191ef63e"
+   }
+  },
+  {
+   "name": "SDL2_image",
+   "for": "windows",
+   "folder": "desktop/SDL2_image-2.8.12",
+   "whole": true,
+   "url": "https://github.com/libsdl-org/SDL_image/releases/download/release-2.8.12/SDL2_image-devel-2.8.12-mingw.tar.gz",
+   "size": 412886,
+   "sha256": "85a03645d05c59aa3e76a05347fb94887e4e34d23bae6dd22aa3571a2dde9012",
+   "at": "x86_64-w64-mingw32/bin",
+   "libs": {
+    "SDL2_image": {
+     "version": "2.8.12",
+     "news": "https://github.com/libsdl-org/SDL_image/security/advisories"
+    }
+   },
+   "files": {
+    "SDL2_image.dll": "db74f773670e796c04e82ceba71390bac181d59c0608b0033ccce0bba78d881f"
+   }
+  },
+  {
+   "name": "SDL2",
+   "for": "android",
+   "folder": "android/SDL2-2.32.10",
+   "whole": true,
+   "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz",
+   "size": 7630262,
+   "sha256": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165",
+   "libs": {
+    "SDL2": {
+     "version": "2.32.10",
+     "news": "https://github.com/libsdl-org/SDL/security/advisories"
+    }
+   }
+  },
+  {
+   "name": "SDL2_ttf",
+   "for": "android",
+   "folder": "android/SDL2_ttf-2.24.0",
+   "whole": true,
+   "url": "https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.24.0/SDL2_ttf-2.24.0.tar.gz",
+   "size": 13335900,
+   "sha256": "0b2bf1e7b6568adbdbc9bb924643f79d9dedafe061fa1ed687d1d9ac4e453bfd",
+   "libs": {
+    "SDL2_ttf": {
+     "version": "2.24.0",
+     "news": "https://github.com/libsdl-org/SDL_ttf/security/advisories"
+    }
+   }
+  },
+  {
+   "name": "SDL2_image",
+   "for": "android",
+   "folder": "android/SDL2_image-2.8.12",
+   "whole": true,
+   "url": "https://github.com/libsdl-org/SDL_image/releases/download/release-2.8.12/SDL2_image-2.8.12.tar.gz",
+   "size": 6874993,
+   "sha256": "393f5efb50536ec13ca4f4affb69cc9966d3c3f969e6c5e701faddf9f9785381",
+   "libs": {
+    "SDL2_image": {
+     "version": "2.8.12",
+     "news": "https://github.com/libsdl-org/SDL_image/security/advisories"
+    }
+   }
+  },
+  {
+   "name": "curl",
+   "for": "android",
+   "folder": "android/curl-8.24.0",
+   "whole": true,
+   "url": "https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz",
+   "size": 3043492,
+   "sha256": "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174",
+   "libs": {
+    "curl": {
+     "version": "8.24.0",
+     "min": "8.24.0",
+     "why": "1 high and 17 medium holes since 8.18.0, the newest up to 8.23.0",
+     "news": "https://curl.se/docs/security.html"
+    }
+   }
+  },
+  {
+   "name": "Mbed TLS",
+   "for": "android",
+   "folder": "android/mbedtls-3.6.8",
+   "whole": true,
+   "url": "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
+   "size": 5558127,
+   "sha256": "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b",
+   "libs": {
+    "Mbed TLS": {
+     "version": "3.6.8",
+     "min": "3.6.8",
+     "why": "CVE-2026-49300 and CVE-2026-90470 (certificate check), CVE-2026-115490 (TLS 1.3 handshake)",
+     "news": "https://mbed-tls.readthedocs.io/en/latest/security-advisories/"
+    }
+   }
+  },
+  {
+   "name": "webos-sdk",
+   "for": "webos",
+   "folder": "webos-2026.11/arm-webos-linux-gnueabi_sdk-buildroot",
+   "whole": true,
+   "url": "https://github.com/openlgtv/buildroot-nc4/releases/download/2026.11-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz",
+   "size": 366248009,
+   "sha256": "6037927d651a0ee7721337af5ee23f015cde5cfac298cd457db9d5f3df6c56f6",
+   "only": [
+    "arm-webos-linux-gnueabi/sysroot/usr/include",
+    "arm-webos-linux-gnueabi/sysroot/usr/lib"
+   ],
+   "at": "arm-webos-linux-gnueabi/sysroot/usr/lib",
+   "libs": {
+    "SDL2_image": {
+     "version": "2.8.12",
+     "news": "https://github.com/libsdl-org/SDL_image/security/advisories"
+    },
+    "SDL2_ttf": {
+     "version": "2.24.0",
+     "news": "https://github.com/libsdl-org/SDL_ttf/security/advisories"
+    },
+    "FreeType": {
+     "version": "2.14.3",
+     "news": "https://freetype.org/index.html#news"
+    },
+    "bzip2": {
+     "version": "1.0.8",
+     "news": "https://sourceware.org/bzip2/"
+    },
+    "libpng": {
+     "version": "1.6.59",
+     "min": "1.6.59",
+     "why": "CVE-2026-46675",
+     "news": "https://github.com/pnggroup/libpng/security/advisories"
+    }
+   },
+   "files": {
+    "libSDL2_image-2.0.so.0": "a612e2e2b647712aee6aee1c1e047a34da500e08fed00afa2e46a165a78024e8",
+    "libSDL2_ttf-2.0.so.0": "2040b0a51d413c6987cd8fa177a81a1c9cb4d1c560cf3ccd11e80cbd7e0607a0",
+    "libbz2.so.1": "0212780227c4d89484f8c8735ea9c8a09ab1dc31b2f4f76f5c4b421761cf5595",
+    "libfreetype.so.6": "aba76bb53f33a1b1bcfe7375792b2e3bd8fff6c283b0766d519b7fec6d89ad57",
+    "libpng16.so.16": "1995a9e6c08abcbbdce79c9afde097216ab68972ff580fea9189eaf20dd9f2c3"
+   }
+  },
+  {
+   "name": "FFmpeg (LG)",
+   "for": "webos",
+   "folder": "ffmpeg-src/ffmpeg-6.1.7",
+   "whole": true,
+   "url": "https://ffmpeg.org/releases/ffmpeg-6.1.7.tar.xz",
+   "size": 10544996,
+   "sha256": "bda602e66efa78163a8c6d3280b984f75e680d6fe4d521761fa8d72c816e2e08",
+   "libs": {
+    "FFmpeg": {
+     "version": "6.1.7",
+     "min": "6.1.7",
+     "why": "length and overflow checks in the TS demuxer, the H.264 parser and the packet reader since 6.1.2",
+     "news": "https://ffmpeg.org/security.html"
+    }
+   },
+   "built": [
+    "libshrugff.so"
+   ],
+   "files": {}
+  },
+  {
+   "name": "cacert",
+   "for": "all",
+   "folder": "cacert-2026-12-03",
+   "libs": {
+    "CA certificates": {
+     "version": "2026-12-03",
+     "min": "2026-01-01",
+     "why": "17 of 128 roots expired, TrustCor still trusted, the roots since 2018 missing",
+     "news": "https://curl.se/docs/caextract.html"
+    }
+   },
+   "files": {
+    "cacert.pem": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
+   },
+   "url": "https://curl.se/ca/cacert-2026-12-03.pem",
+   "size": 189475,
+   "sha256": "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
+  }
+ ]
+}

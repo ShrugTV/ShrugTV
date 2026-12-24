@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the streaming schedule (src/twitch/tw_schedule.c) and of the search suggestions. -->
+<resources>
+    <string name="webos_plan_row">Скоро в эфире</string>
+    <string name="webos_plan_row_summary">Избранное (⭐): каналы с трансляцией в ближайшие 24 часа</string>
+    <string name="webos_plan_next">Следующая трансляция: %1$s</string>
+    <string name="webos_plan_when">%1$s, %2$s</string>
+    <string name="webos_search_recent">Недавние запросы</string>
+    <string name="webos_search_clear">Очистить историю</string>
+</resources>

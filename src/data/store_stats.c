@@ -6,6 +6,12 @@
  *     "is_vod":false,"is_clip":false,"played_sec":1800,"day":"2026-11-29","hour":18}]
  * Rules ported from Android (WatchStatsStore.kt, WatchSessionDao.java, StatsPrefs.kt):
  * - stats_upsert = @Insert(onConflict = REPLACE) by id.
+ * - stats_checkpoint: the running session, once a minute. On disk it is watch_session.json, the same
+ *   array with this one row; watch_stats.json (86 KB after a year, and its second copy) is written with stats_upsert at the
+ *   end of the session. A start that finds the small file, i.e. after a crash or a pulled plug, merges it (store.c).
+ * - stats_saw_live (Android has nothing like it): "Past broadcasts" and the channel page count a
+ *   broadcast as watched when at least half of it lies in the live sessions of its channel. Without the statistics
+ *   (pref_watch_stats) nothing is known, so nothing is marked.
  * - stats_range = WHERE day >= from AND day <= to ORDER BY id (text comparison; a row without a day never matches).
  * - stats_oldest_day = MIN(day), read with LocalDate.parse (an unparsable minimum counts as "no data").
  * - stats_prune = DELETE WHERE day < (today - keepMonths months) at start; keepMonths = pref_stats_keep_months when it
@@ -23,6 +29,7 @@
 #include <time.h>
 
 void store__changed(StoreKind k);
+void store__part(StoreKind k, char *text);
 
 static WatchSession *rows;
 static int n_rows, cap_rows;
@@ -61,9 +68,10 @@ static void put(const WatchSession *w)
     n_rows++;
 }
 
-void stats_upsert(const WatchSession *w)
+static char *json_of(const WatchSession *r, int n);
+
+static void put_clean(const WatchSession *w)
 {
-    if (!w) return;
     WatchSession c = *w;
     c.channel_id[sizeof c.channel_id - 1] = 0;
     c.channel_login[sizeof c.channel_login - 1] = 0;
@@ -73,7 +81,21 @@ void stats_upsert(const WatchSession *w)
     c.is_vod = !!c.is_vod;
     c.is_clip = !!c.is_clip;
     put(&c);
+}
+
+void stats_upsert(const WatchSession *w)
+{
+    if (!w) return;
+    put_clean(w);
     store__changed(ST_STATS);
+}
+
+void stats_checkpoint(const WatchSession *w)
+{
+    int at;
+    if (!w) return;
+    put_clean(w);
+    store__part(ST_STATS, find(w->id, &at) ? json_of(&rows[at], 1) : NULL);
 }
 
 int stats_range(const char *from_day, const char *to_day, WatchSession **out)
@@ -91,6 +113,36 @@ int stats_range(const char *from_day, const char *to_day, WatchSession **out)
         if (rows[i].day[0] && strcmp(rows[i].day, from_day) >= 0 && strcmp(rows[i].day, to_day) <= 0) r[k++] = rows[i];
     *out = r;
     return n;
+}
+
+static int login_eq(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++)
+        if ((*a >= 'A' && *a <= 'Z' ? *a + 32 : *a) != (*b >= 'A' && *b <= 'Z' ? *b + 32 : *b)) return 0;
+    return *a == *b;
+}
+
+/* The recording starts with the stream (5 s after it in the recorded answers). A session covers what was played, from its
+ * start on; pauses would only stretch that. Rows are in the order of their start, so only those from a day before the
+ * broadcast to its end are looked at. */
+int stats_saw_live(const Item *v)
+{
+    if (!v || v->kind != IT_VOD || v->vod_type != VOD_ARCHIVE || v->published_ms <= 0 || v->duration_s <= 0) return 0;
+    long long from = v->published_ms, to = from + v->duration_s * 1000LL, sum = 0;
+    int i;
+    find(from - 86400000LL, &i);
+    for (; i < n_rows && rows[i].id < to; i++) {
+        const WatchSession *s = &rows[i];
+        if (s->is_vod || s->is_clip) continue;
+        /* a stream opened by link may have been saved without the channel's id */
+        int by_id = s->channel_id[0] && strcmp(s->channel_id, "0") && v->user_id[0];
+        if (by_id ? strcmp(s->channel_id, v->user_id) != 0 : !s->channel_login[0] || !login_eq(s->channel_login, v->login))
+            continue;
+        long long a = s->id > from ? s->id : from, b = s->id + s->played_sec * 1000;
+        if (b > to) b = to;
+        if (b > a) sum += b - a;
+    }
+    return sum * 2 >= to - from;
 }
 
 static int leap(int y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; }
@@ -174,13 +226,15 @@ void stats_prune(void)
 
 /* ---- file ---- */
 
-char *stats__serialise(void)
+char *stats__serialise(void) { return json_of(rows, n_rows); }
+
+static char *json_of(const WatchSession *r, int n)
 {
     JsonW w;
     jw_init(&w, 0);
     jw_arr(&w);
-    for (int i = 0; i < n_rows; i++) {
-        const WatchSession *s = &rows[i];
+    for (int i = 0; i < n; i++) {
+        const WatchSession *s = &r[i];
         jw_obj(&w);
         jw_kint(&w, "id", s->id);
         jw_kint(&w, "channel_id", strtoll(s->channel_id, NULL, 10));
@@ -208,26 +262,45 @@ static int flag(const Sj *o, const char *k)
     return 0;
 }
 
+static int row_of(const Sj *e, WatchSession *s)
+{
+    if (e->type != SJ_OBJ || !sj_has(e, "id")) return 0;
+    memset(s, 0, sizeof *s);
+    s->id = sj_ll(e, "id", 0);
+    long long cid = sj_ll(e, "channel_id", 0);
+    snprintf(s->channel_id, sizeof s->channel_id, "%d", (int)cid);   /* WatchSession.channelId is an int */
+    snprintf(s->channel_login, sizeof s->channel_login, "%s", sj_str(e, "channel_login"));
+    snprintf(s->channel_name, sizeof s->channel_name, "%s", sj_str(e, "channel_name"));
+    snprintf(s->category, sizeof s->category, "%s", sj_str(e, "category"));
+    s->is_vod = flag(e, "is_vod");
+    s->is_clip = flag(e, "is_clip");
+    s->played_sec = sj_ll(e, "played_sec", 0);
+    snprintf(s->day, sizeof s->day, "%s", sj_str(e, "day"));
+    s->hour = (int)sj_ll(e, "hour", 0);
+    return 1;
+}
+
 void stats__load(const char *text, int *bad)
 {
     Sj *root = sj_parse(text);
     if (!root || root->type != SJ_ARR) { *bad = 1; sj_free(root); return; }
-    for (Sj *e = root->child; e; e = e->next) {
-        if (e->type != SJ_OBJ || !sj_has(e, "id")) continue;
-        WatchSession s;
-        memset(&s, 0, sizeof s);
-        s.id = sj_ll(e, "id", 0);
-        long long cid = sj_ll(e, "channel_id", 0);
-        snprintf(s.channel_id, sizeof s.channel_id, "%d", (int)cid);   /* WatchSession.channelId is an int */
-        snprintf(s.channel_login, sizeof s.channel_login, "%s", sj_str(e, "channel_login"));
-        snprintf(s.channel_name, sizeof s.channel_name, "%s", sj_str(e, "channel_name"));
-        snprintf(s.category, sizeof s.category, "%s", sj_str(e, "category"));
-        s.is_vod = flag(e, "is_vod");
-        s.is_clip = flag(e, "is_clip");
-        s.played_sec = sj_ll(e, "played_sec", 0);
-        snprintf(s.day, sizeof s.day, "%s", sj_str(e, "day"));
-        s.hour = (int)sj_ll(e, "hour", 0);
-        put(&s);
-    }
+    WatchSession s;
+    for (Sj *e = root->child; e; e = e->next) if (row_of(e, &s)) put(&s);
     sj_free(root);
+}
+
+/* Rows of a backup file (data.md 7.3) or the session a crash left behind: new ones, and those that were watched longer
+ * there; a row whose day is none would stop every statistics page (stats_calc.c) and is left out. Returns how many were taken. */
+int stats__merge(const struct Sj *arr)
+{
+    int taken = 0, at, y, m, d;
+    WatchSession s;
+    for (const Sj *e = arr->child; e; e = e->next) {
+        if (!row_of(e, &s) || s.id <= 0 || s.played_sec <= 0 || s.hour < 0 || s.hour > 23 || !parse_day(s.day, &y, &m, &d) ||
+            (find(s.id, &at) && rows[at].played_sec >= s.played_sec)) continue;
+        put(&s);
+        taken++;
+    }
+    if (taken) { stats_prune(); store__changed(ST_STATS); }
+    return taken;
 }

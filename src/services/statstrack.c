@@ -3,19 +3,25 @@
  * (stats/WatchSessionTracker.kt) and of how PlayerViewModel drives it.
  *
  * Played time is the wall time during which the player reported "playing", not the playback position: buffering and
- * pause do not count. A session starts when the player opens something (the previous one ends first); it is written
- * every 60 s while it runs (so a pulled plug costs at most a minute) and at its end, once it reaches 60 s (a clip:
- * 5 s). The row id is the start in epoch ms, so a checkpoint and the end replace the same row (store.h
- * stats_upsert). Nothing is recorded while pref_watch_stats is off.
+ * pause do not count. A session starts when the player opens something (the previous one ends first); once it reaches
+ * 60 s (a clip: 5 s) it is written about once a minute while it plays (so a pulled plug costs at most a minute), then as
+ * one small file (store.h stats_checkpoint), and at its end into the statistics (stats_upsert). The
+ * row id is the start in epoch ms, so a checkpoint and the end replace the same row. Nothing is recorded while
+ * pref_watch_stats is off.
+ *
+ * The live history (Android fills it only by hand): a live stream that played for a minute puts its
+ * channel at the front of it, once a session, whether or not the statistics are on. pref_live_history_auto off: only the
+ * card's menu adds, as on Android.
  *
  * Driven by EV_PLAYER (player.h, P26/P27 emit it): PEV_OPENED starts a session (not playing yet), PEV_ITEM_CHANGED
  * starts the next one, or only fills in the channel when it is the same item (a clip opened by link learns its
  * channel later: WatchSessionTracker.updateChannel; a stream opened by link or by its channel id learns its display
- * name and category from the player's lookups, which announce it this way), PEV_PLAYING / PEV_PAUSED are onIsPlayingChanged,
- * PEV_CHECKPOINT and EV_FOREGROUND(0) write the running session (pauseForBackground), PEV_CLOSED ends it. Android's
- * checkpoint loop runs every 60 s while a player exists; here a 60 s timer runs while a session is open, so an idle
- * app has no timer. On quit the running session is written (Android loses up to the last minute when the process
- * dies; writing it is free here).
+ * name and category from the player's lookups, which announce it this way), PEV_PLAYING /
+ * PEV_PAUSED are onIsPlayingChanged,
+ * PEV_CHECKPOINT (every 60 s of playing) writes the checkpoint, EV_FOREGROUND(0) the statistics (pauseForBackground),
+ * PEV_CLOSED ends the session. Android's checkpoint loop runs every 60 s while a player exists; here a 60 s timer runs
+ * while a session is open, so an idle app has no timer. On quit the running session is written (Android loses up to the
+ * last minute when the process dies; writing it is free here).
  *
  * The core below takes its clocks and its writer from a TrackerEnv like Android's constructor, so
  * tests/test_statstrack.c runs it with a fake clock.
@@ -39,13 +45,17 @@
 typedef struct {
     long long (*elapsed_ms)(void);                 /* monotonic */
     long long (*epoch_ms)(void);                   /* wall clock */
-    int (*enabled)(void);
+    int (*enabled)(void);                          /* the statistics */
     void (*save)(const WatchSession *w);
+    void (*checkpoint)(const WatchSession *w);     /* while it runs */
     void (*local)(long long epoch_ms, struct tm *out);
+    int (*hist_on)(void);                          /* the live history fills itself */
+    void (*hist_add)(const char *channel_id);
 } TrackerEnv;
 
 /* Shorter sessions do not count (decided 2026-11-04); a clip counts after 5 s. */
-enum { WST_MIN_SECONDS = 60, WST_MIN_CLIP_SECONDS = 5, WST_CHECKPOINT_MS = 60000 };
+enum { WST_MIN_SECONDS = 60, WST_MIN_CLIP_SECONDS = 5, WST_CHECKPOINT_MS = 60000,
+       WST_GAP_SECONDS = 30 };     /* the timer and the player's checkpoints together: one write a minute, none in a pause */
 
 static TrackerEnv env;
 static struct {
@@ -53,10 +63,12 @@ static struct {
     WatchSession start;
     long long played_ms;
     long long playing_since;      /* -1 = not playing */
+    long long written_sec;        /* what the last checkpoint wrote, 0 = none yet */
+    int stats;                    /* the statistics were on when it started */
+    int in_hist;                  /* its channel went to the live history */
 } sess;
 
 void wst_set_env(const TrackerEnv *e) { env = *e; }
-int  wst_open(void) { return sess.open; }
 
 static long long played_sec(void)
 {
@@ -66,13 +78,22 @@ static long long played_sec(void)
 
 static int min_seconds(void) { return sess.start.is_clip ? WST_MIN_CLIP_SECONDS : WST_MIN_SECONDS; }
 
-static void write_if_long(void)
+static int id_known(const char *id) { return id && *id && strcmp(id, "0") && id[0] != '-'; }
+
+static void write_if_long(int running)
 {
     long long sec = played_sec();
     if (sec < min_seconds()) return;
+    if (!sess.in_hist && !sess.start.is_vod && id_known(sess.start.channel_id) && env.hist_on()) {
+        sess.in_hist = 1;
+        env.hist_add(sess.start.channel_id);
+    }
+    if (!sess.stats || !env.enabled()) return;
+    if (running && sess.written_sec && sec - sess.written_sec < WST_GAP_SECONDS) return;
     WatchSession w = sess.start;
     w.played_sec = sec;
-    env.save(&w);
+    if (running) { sess.written_sec = sec; env.checkpoint(&w); }
+    else env.save(&w);
 }
 
 /* Ends the session and writes it if it is long enough. */
@@ -80,21 +101,22 @@ void wst_stop(void)
 {
     if (!sess.open) return;
     sess.open = 0;
-    if (!env.enabled()) return;
-    write_if_long();
+    write_if_long(0);
 }
 
-/* Starts a session; an open one ends first. Nothing is recorded while the switch is off. */
+/* Starts a session; an open one ends first. Nothing is recorded while the switches are off. */
 void wst_start(const char *channel_id, const char *login, const char *channel_name, const char *category, int is_vod,
                int playing_now, int is_clip)
 {
     wst_stop();
-    if (!env.enabled()) return;
+    int stats = env.enabled();
+    if (!stats && !env.hist_on()) return;
     long long at = env.epoch_ms();
     struct tm tm;
     env.local(at, &tm);
     memset(&sess, 0, sizeof sess);
     sess.open = 1;
+    sess.stats = stats;
     sess.start.id = at;
     snprintf(sess.start.channel_id, sizeof sess.start.channel_id, "%s", channel_id ? channel_id : "");
     snprintf(sess.start.channel_login, sizeof sess.start.channel_login, "%s", login ? login : "");
@@ -107,8 +129,6 @@ void wst_start(const char *channel_id, const char *login, const char *channel_na
     sess.start.hour = tm.tm_hour;
     sess.playing_since = playing_now ? env.elapsed_ms() : -1;
 }
-
-static int id_known(const char *id) { return id && *id && strcmp(id, "0") && id[0] != '-'; }
 
 /* ASCII case-insensitive equality (logins and the names that stand in for them) */
 static int same_ci(const char *a, const char *b)
@@ -152,8 +172,13 @@ void wst_playing(int is_playing)
 /* Checkpoint: writes the running session if it is long enough. */
 void wst_tick(void)
 {
-    if (!sess.open || !env.enabled()) return;
-    write_if_long();
+    if (sess.open) write_if_long(1);
+}
+
+/* The app goes to the background, where it may be killed: like the end, but the session runs on. */
+void wst_save(void)
+{
+    if (sess.open) write_if_long(0);
 }
 
 /* ---- the app's environment ---- */
@@ -173,7 +198,10 @@ static long long app_elapsed(void)
 static long long app_epoch(void) { return wall_ms(); }
 static int app_enabled(void) { return pref_bool(PREF_pref_watch_stats); }
 static void app_save(const WatchSession *w) { stats_upsert(w); }
+static void app_checkpoint(const WatchSession *w) { stats_checkpoint(w); }
 static void app_local(long long ms, struct tm *out) { local_time(ms, out); }
+static int app_hist_on(void) { return pref_bool(PREF_pref_live_history_auto); }
+static void app_hist_add(const char *id) { livehist_add(id); }
 
 /* ---- the player's events (PlayerViewModel.startWatchSession and its listener calls) ---- */
 
@@ -254,13 +282,13 @@ static void on_player(int ev, int a, void *data, void *ud)
 static void on_foreground(int ev, int a, void *data, void *ud)
 {
     (void)ev; (void)data; (void)ud;
-    if (!a) wst_tick();           /* the process may be killed while hidden: write what has been counted */
+    if (!a) wst_save();           /* the process may be killed while hidden: write what has been counted */
 }
 
 REGISTER_INIT(statstrack_init, INIT_SERVICES + 20);
 int statstrack_init(void)
 {
-    TrackerEnv e = { app_elapsed, app_epoch, app_enabled, app_save, app_local };
+    TrackerEnv e = { app_elapsed, app_epoch, app_enabled, app_save, app_checkpoint, app_local, app_hist_on, app_hist_add };
     last_ticks = now_ms();
     wst_set_env(&e);
     app_listen(EV_PLAYER, on_player, NULL);

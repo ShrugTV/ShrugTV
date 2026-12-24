@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">Trasparente</string>
+    <string name="webos_switcher_hold_multi">tieni: Multivisione</string>
+    <string name="webos_vod_muted_note">Audio rimosso da Twitch\nOK per saltare</string>
+    <string name="webos_vod_muted_plain">Audio rimosso da Twitch</string>
+    <string name="webos_vod_muted_skip">Salta la parte muta</string>
+    <string name="webos_captions_on">Attiva i sottotitoli</string>
+    <string name="webos_captions_off">Disattiva i sottotitoli</string>
+</resources>

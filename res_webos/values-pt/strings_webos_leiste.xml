@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">Transparente</string>
+    <string name="webos_switcher_hold_multi">segurar: Multiview</string>
+    <string name="webos_vod_muted_note">Som removido pela Twitch\nOK para pular</string>
+    <string name="webos_vod_muted_plain">Som removido pela Twitch</string>
+    <string name="webos_vod_muted_skip">Pular parte sem som</string>
+    <string name="webos_captions_on">Ativar legendas</string>
+    <string name="webos_captions_off">Desativar legendas</string>
+</resources>

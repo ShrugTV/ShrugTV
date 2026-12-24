@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- webOS-only strings of P31: crash and freeze hint. -->
 <resources>
-    <string name="webos_crash_notice">ShrugTV s\'est fermé de façon inattendue la dernière fois. Le rapport est dans l\'onglet Journal du compagnon.</string>
-    <string name="webos_freeze_notice">ShrugTV ne répondait plus la dernière fois. Le rapport est dans l\'onglet Journal du compagnon.</string>
+    <string name="webos_crash_notice">ShrugTV s\'est fermé de façon inattendue la dernière fois. Le rapport est dans « Téléphone et navigateur », onglet « Journal ».</string>
+    <string name="webos_freeze_notice">ShrugTV ne répondait plus la dernière fois. Le rapport est dans « Téléphone et navigateur », onglet « Journal ».</string>
 </resources>

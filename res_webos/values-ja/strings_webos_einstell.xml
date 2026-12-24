@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <string name="webos_ctx_hidden">「%1$s」を非表示にしました。元に戻すには: 設定 → %2$s → %3$s</string>
+    <string name="webos_stats_under_minute">1分未満</string>
+    <string name="webos_stats_minutes">%1$d分</string>
+    <string name="webos_stats_hours_minutes">%1$d時間%2$02d分</string>
+    <string name="webos_stats_colon">%1$d:%2$02d 時間</string>
+    <string name="webos_stats_decimal">%1$.1f 時間</string>
+    <string name="webos_stats_seconds">%1$d秒</string>
+    <string name="webos_set_search_hint">設定を検索</string>
+    <string name="webos_set_search_tip">「フォント」「時計」「チャット」など、1語で検索できます。</string>
+    <string name="webos_on">オン</string>
+    <string name="webos_off">オフ</string>
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|文字サイズ 大きく 小さく</item>
+        <item>prefs_chat_font_size|文字サイズ 大きく</item>
+        <item>pref_show_chat|字幕</item>
+        <item>pref_app_language|言語 翻訳 日本語</item>
+        <item>pref_skin|テーマ デザイン ダーク</item>
+        <item>pref_theme_accent|色 紫</item>
+        <item>pref_theme_animations|動き 速い</item>
+        <item>prefs_video_quality_v3|解像度 画質</item>
+        <item>prefs_VOD_video_quality_v3|解像度 画質</item>
+        <item>pref_low_latency|遅延 バッファ</item>
+        <item>pref_clock_time_format|時刻 24時間</item>
+        <item>pref_notification_on|お知らせ 通知</item>
+        <item>pref_notification_quiet|夜 おやすみ</item>
+        <item>pref_mqtt_enabled|スマートホーム</item>
+        <item>pref_companion_enabled|携帯 リモコン スマートフォン</item>
+        <item>pref_companion_pair|qrコード ペアリング</item>
+        <item>pref_player_burn_in|焼き付き 有機el</item>
+        <item>pref_player_rest_after|スクリーンセーバー</item>
+        <item>pref_clear_caches|容量 ストレージ 削除</item>
+        <item>pref_update_check|バージョン 新しい</item>
+        <item>pref_show_advanced|すべて 上級</item>
+        <item>pref_start_last_channel|自動起動</item>
+        <item>pref_mainscreen_row_visibility|順番 並べ替え</item>
+        <item>prefs_video_card_size|サムネイル 大きく</item>
+        <item>pref_live_rewind|一時停止 巻き戻し</item>
+        <item>pref_player_vod_next|自動再生</item>
+        <item>pref_clips_autoplay|自動再生</item>
+        <item>pref_player_end_of_stream|自動再生 レイド</item>
+        <item>pref_chat_emotes_7tv|絵文字</item>
+        <item>pref_filter_users|ブロック ミュート</item>
+        <item>pref_filter_words|ブロック ミュート</item>
+        <item>pref_filtering_channels|ブロック 非表示</item>
+        <item>pref_verbose_log|エラー デバッグ</item>
+        <item>pref_watch_stats|視聴時間</item>
+        <item>pref_player_self_heal|フリーズ 止まる</item>
+        <item>pref_player_controls_timeout|ボタン 隠す</item>
+        <item>pref_theme_font|書体</item>
+        <item>pref_theme_reset|初期化 リセット</item>
+        <item>pref_clear_vod_history|続きを見る</item>
+        <item>pref_win_ui_scale|拡大 倍率</item>
+        <item>pref_splash_style|ロゴ</item>
+    </string-array>
+    <string name="webos_set_page_home">起動とホーム画面</string>
+    <string name="webos_set_page_playback">再生</string>
+    <string name="webos_set_page_controls">操作</string>
+    <string name="webos_set_page_clips_stats">クリップと統計</string>
+    <string name="webos_set_page_phone">スマホとHome Assistant</string>
+    <string name="webos_set_page_hide">チャンネルとカテゴリーを非表示</string>
+    <string name="webos_set_cat_keys">ボタン</string>
+    <string name="webos_set_cat_bar">コントロールバー</string>
+    <string name="webos_set_cat_messages">メッセージ</string>
+    <string name="webos_set_cat_updates">アップデート</string>
+    <string name="webos_set_cat_data">データの消去</string>
+    <string name="webos_set_cat_info">情報</string>
+    <string name="webos_set_row_move">%1$d番目 · ◀ ▶ で行を移動</string>
+    <string name="webos_theme_animations_windows">スキンに従う: Windowsの設定に合わせます。</string>
+</resources>

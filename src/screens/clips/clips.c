@@ -4,6 +4,8 @@
  * NAV_CLIPS opens it (nav rail "Clips"). One state for four layouts (FINE, STAGE, CHARTS, CLIP TV; pref_clips_layout):
  * the choices are the pref_clips_* settings, read when the page opens and written back when changed here; a change
  * clears the list at once and loads the pool again (the 10 min cache of clipsfeed.c answers a choice seen before).
+ * Every layout has the same header (cu_head_draw): the four choices as menus with their value; what
+ * is chosen ("Time frame") is the title of the open menu.
  * Opening the page shows a pool kept in memory at once, an old one is loaded again behind it;
  * without one in memory the pool the last app run left on disk is shown and loaded again behind it. Loading again
  * behind a shown list runs as JP_BACKGROUND (the page counts as there, page_watch's "content"); the first load with
@@ -21,6 +23,7 @@
 #include "clips_page.h"
 
 #include "account.h"
+#include "anim.h"
 #include "app.h"
 #include "events.h"
 #include "gfx.h"
@@ -58,7 +61,7 @@ static const ClipsLayoutOps *ops_of(int layout)
 }
 #define OPS(P) ops_of((P)->layout)
 #define NOTE_HOLD_MS 3000u           /* the layout note (layout_note) */
-#define NOTE_FADE_MS 400u
+#define NOTE_FADE_MS ((Uint32)ANIM_NORMAL)
 
 #ifdef SHRUG_DESKTOP
 static void report(const ClipsPage *P)
@@ -181,7 +184,7 @@ static void load_done(void *ud, int dropped)
             items_free(&P->clips);
             P->clips = j->pool;
             memset(&j->pool, 0, sizeof j->pool);
-            P->failed = j->failed;
+            P->failed = j->failed || cp_no_sign_in(P);
             P->loading = 0;
             P->visible = P->set.count;                               /* remember(clips, settings) */
             new_clips(P);
@@ -218,7 +221,13 @@ static void start_load_ex(ClipsPage *P, int more, int refresh)
     j->s.no_wait = !more && !refresh;
     if (more) { j->seq = ++P->more_seq; P->loading_more = 1; }
     else if (refresh) { j->seq = ++P->load_seq; P->refreshing = 1; }
-    else { j->seq = ++P->load_seq; P->loading = 1; P->failed = 0; P->refreshing = 0; w_net_mark(&P->net); }
+    else {
+        j->seq = ++P->load_seq;
+        P->loading = 1;
+        P->failed = P->refreshing = 0;
+        P->sign_in = !acc_signed_in();
+        w_net_mark(&P->net);
+    }
     /* refresh: its own tag, so a load after a choice change does not wait behind it (same tag = one at a time) */
     char tag[48];
     snprintf(tag, sizeof tag, "clips_%s_%u", more ? "more" : refresh ? "refresh" : "load", P->gen);
@@ -266,8 +275,13 @@ static void reload(ClipsPage *P)
     rebuild_shown(P);
 }
 
+/* Signed out there is no followed list to take clips from: the page's note is about the sign-in then, and its button
+ * opens it */
+int cp_no_sign_in(const ClipsPage *P) { return P->clips.n == 0 && !acc_signed_in(); }
+
 void cp_retry(ClipsPage *P)
 {
+    if (cp_no_sign_in(P)) { nav_go(NAV_LOGIN, NULL); return; }
     P->retry_tick++;
     reload(P);
 }
@@ -288,8 +302,6 @@ static void change(ClipsPage *P, PrefId id, const char *value)
     if (same_choices(&before, &P->set)) return;
     reload(P);
 }
-
-void cp_pick_period(ClipsPage *P, int period) { change(P, PREF_pref_clips_period, CLIPS_PERIOD_KEYS[period]); }
 
 void cp_watch(ClipsPage *P, int i)
 {
@@ -359,7 +371,7 @@ void cp_context(ClipsPage *P, const Item *it)
 
 /* ---- the choice popup ---- */
 
-void cp_open_menu(ClipsPage *P, int kind, float bx, float by)
+void cp_open_menu(ClipsPage *P, int kind, float bx)
 {
     int n = 0, sel = -1;
     switch (kind) {
@@ -388,13 +400,14 @@ void cp_open_menu(ClipsPage *P, int kind, float bx, float by)
         break;
     }
     }
-    menu_init(&P->menu, NULL, sel);
+    menu_init(&P->menu, cu_menu_label(kind), sel);
     for (int i = 0; i < n; i++) menu_add(&P->menu, P->menu_text[i], IC_NONE);
-    P->menu.glass = 0;
+    P->menu.glass = P->layout == CL_TV;                              /* over Clip TV's picture the player's look */
     P->menu_open = 1;
     P->menu_kind = kind;
-    P->menu_x = bx;
-    P->menu_y = by + 110;                                            /* IntOffset(0, 110): raw px */
+    float right = CU_RIGHT - menu_width(&P->menu);                   /* never past the last button's edge */
+    P->menu_x = bx < right ? bx : right;
+    P->menu_y = cu_body_y() - SPACE(3);                              /* 8 px under the buttons */
     app_dirty();
 }
 
@@ -402,7 +415,7 @@ static void menu_picked(ClipsPage *P, int i)
 {
     P->menu_open = 0;
     switch (P->menu_kind) {
-    case MK_PERIOD: cp_pick_period(P, i); break;
+    case MK_PERIOD: change(P, PREF_pref_clips_period, CLIPS_PERIOD_KEYS[i]); break;
     case MK_SOURCE: change(P, PREF_pref_clips_source, CLIPS_SOURCE_KEYS[i]); break;
     case MK_SORT: change(P, PREF_pref_clips_sort, CLIPS_SORT_KEYS[i]); break;
     default: {
@@ -484,7 +497,8 @@ static void clips_resume(Screen *s)
 {
     ClipsPage *P = s->st;
     P->resumes++;                                                    /* seen marks again (dim / hide at once) */
-    rebuild_shown(P);
+    if (P->sign_in && acc_signed_in() && !P->loading) reload(P);     /* back from the sign-in its note offered */
+    else rebuild_shown(P);
 }
 
 static void next_layout(ClipsPage *P)
@@ -583,11 +597,11 @@ static void layout_note(const ClipsPage *P)
 {
     Uint32 age = app_now() - P->note_at;
     if (age >= NOTE_HOLD_MS + NOTE_FADE_MS) return;
-    float a = age <= NOTE_HOLD_MS ? 1.0f : 1.0f - (float)(age - NOTE_HOLD_MS) / NOTE_FADE_MS;
+    float a = age <= NOTE_HOLD_MS ? 1.0f : 1.0f - ease(EASE_GO, (float)(age - NOTE_HOLD_MS) / NOTE_FADE_MS);
     char t[160];
     const char *name = tr_arr(A_display_clips_layout, P->layout);
     TRF(t, sizeof t, S_clips_layout_switch, TA_S(name ? name : CLIPS_LAYOUT_KEYS[P->layout]));
-    TextStyle ts = text_style(11, FW_SEMIBOLD);
+    TextStyle ts = text_style(FS_NOTE, FW_SEMIBOLD);
     float tw = text_measure(t, &ts, NULL).w, lh = text_line_height(&ts);
     float w = tw + 2 * dp(10), h = lh + 2 * dp(5);
     float x = SCREEN_W - dp(14) - w, y = SCREEN_H - dp(14) - h;
@@ -608,10 +622,7 @@ static void clips_draw(Screen *s)
     P->zone = zone;
     rail_draw_st(&P->rail, &P->rail, RAIL_CLIPS);
     layout_note(P);
-    if (P->menu_open) {
-        float max_h = SCREEN_H - P->menu_y - dp(8);
-        menu_draw(&P->menu, P->menu_x, P->menu_y, max_h > dp(60) ? max_h : 0);
-    }
+    if (P->menu_open) menu_draw(&P->menu, P->menu_x, P->menu_y, SCREEN_H - P->menu_y - SPACE(4));
 }
 
 static void clips_event(Screen *s, int ev, int a, void *data)
@@ -624,7 +635,8 @@ static void clips_event(Screen *s, int ev, int a, void *data)
         OPS(P)->list_changed(P);
         app_dirty();
     }
-    if (ev == EV_ACCOUNT && nav_top() == s) reload(P);                /* signed in or out: another followed list */
+    /* signed in or out: another followed list; an expired sign-in keeps the clips on screen (they need no account) */
+    if (ev == EV_ACCOUNT && nav_top() == s && !(acc_login_dead() && P->n_shown > 0)) reload(P);
     /* the network is back after the load failed on it: once more, as "Try again" but without its sticky cache bypass */
     if (w_net_retry(&P->net, s, ev, a, P->failed && !P->loading)) reload(P);
 }
@@ -661,7 +673,7 @@ int td_clips_layout_is(const char *args)
     return 0;
 }
 
-/* clips_focus_is <zone> [index]: none head body retry side; head index = chip period / menu kind as "c2" / "m3" */
+/* clips_focus_is <zone> [index]: none head body retry side; head index = the menu (MenuKind) as "m3" */
 REGISTER_TD("clips_focus_is", td_clips_focus_is);
 int td_clips_focus_is(const char *args)
 {
@@ -679,9 +691,9 @@ int td_clips_focus_is(const char *args)
     }
     if (strcmp(zones[P->zone], av[0])) { td_fail("clips_focus_is: zone %s, expected %s", zones[P->zone], av[0]); return 1; }
     if (n > 1 && P->zone == Z_HEAD) {
-        char want[16];
-        snprintf(want, sizeof want, "%c%d", P->head_type == H_CHIP ? 'c' : 'm', P->head_idx);
-        if (strcmp(want, av[1])) { td_fail("clips_focus_is: head %s, expected %s", want, av[1]); return 1; }
+        char is[16];
+        snprintf(is, sizeof is, "m%d", P->head);
+        if (strcmp(is, av[1])) { td_fail("clips_focus_is: head %s, expected %s", is, av[1]); return 1; }
     }
     return 0;
 }
@@ -694,9 +706,9 @@ int td_clips_state(const char *args)
     ClipsPage *P = page();
     if (!P) { td_fail("clips_state: page not open"); return 1; }
     td_log("clips: layout %s period %s source %s sort %s seen %d | pool %d shown %d visible %d cats %d | loading %d "
-           "failed %d more %d | zone %d head %d/%d", CLIPS_LAYOUT_KEYS[P->layout], CLIPS_PERIOD_KEYS[P->set.period],
+           "failed %d more %d | zone %d head %d", CLIPS_LAYOUT_KEYS[P->layout], CLIPS_PERIOD_KEYS[P->set.period],
            CLIPS_SOURCE_KEYS[P->set.source], CLIPS_SORT_KEYS[P->set.sort], P->set.seen, P->clips.n, P->n_shown,
-           cp_visible(P), P->n_cats, P->loading, P->failed, P->loading_more, P->zone, P->head_type, P->head_idx);
+           cp_visible(P), P->n_cats, P->loading, P->failed, P->loading_more, P->zone, P->head);
     return 0;
 }
 

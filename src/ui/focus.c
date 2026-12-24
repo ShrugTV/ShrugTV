@@ -7,8 +7,8 @@
  *    unfocused glow (none), so a held OK drops the glow and keeps the frame;
  *  - SurfaceBorderNode.draw: canvas inset by -inset (outwards), outline of the shape for that size, drawOutline with
  *    Stroke(width): the stroke is centred on the outline.
- * The theme's "animations" switch does not stop the focus scale (theme.md 4.4: it only drives cross-fades and the
- * splash), so this file starts its tweens itself instead of through tween_to.
+ * "Animations: Reduced" does not stop the focus scale (theme.md 4.4: it only drives cross-fades and the splash), "Off"
+ * makes it jump (anim_still).
  * Per kind (Android sources): card = CardDefaults.scale(focusScale) + focusFrame + focusGlow 14 dp (Widgets.kt);
  * nav = home IconButton: library 1.1, no frame; library button = plain tv-material Button 1.1 without frame
  * (theme-v3); swatch = colour dialog swatch: ClickableSurface 1.1 with a fixed 3 dp frame in the focus colour.
@@ -27,6 +27,7 @@
 #include "keys.h"
 #include "theme.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -129,7 +130,7 @@ static float kind_scale(FocusKind k)
 static void start(Tween *tw, float to, int ms)
 {
     float cur = tween_value(tw);
-    if (cur == to && !tw->running) { tween_set(tw, to); return; }
+    if ((cur == to && !tw->running) || anim_still()) { tween_set(tw, to); return; }
     tw->from = cur;
     tw->to = to;
     tw->t0 = app_now();
@@ -176,6 +177,9 @@ FocusLook focus_fx(FocusId id, FocusKind kind, int focused, int pressed)
         }
         e->seen = frame_no;
         f.scale = tween_value(&e->tw);
+        /* as good as there: the rect it rests with. 1e-7 wider, a pill of 202.5 px rounded the other way, and shape.c
+         * baked it in a size no later frame draws */
+        if (fabsf(f.scale - target) < 1e-6f) f.scale = target;
     } else {
         f.scale = target;
     }
@@ -231,12 +235,13 @@ static int open_note(void)
 
 static void hit_add(FocusId id, Rectf r, int focused)
 {
+    if (focus_covered()) return;         /* a modal overlay takes every key: nothing under it can be clicked */
     Rectf fr = gfx_frame_rect(r);
     if (fr.w <= 0 || fr.h <= 0) return;
     Hit *h = hits[cur_hits];
     int n = n_hits[cur_hits];
     for (int i = n - 1; i >= 0; i--)
-        if (h[i].id == id) { h[i].r = fr; return; }   /* glow then ring: one entry, the later rect */
+        if (id && h[i].id == id) { h[i].r = fr; return; }   /* glow then ring: one entry, the later rect */
     if (n >= HITS) return;
     if (focused < 0) {
         Ent *e = find(id);
@@ -250,7 +255,7 @@ static void hit_add(FocusId id, Rectf r, int focused)
     n_hits[cur_hits] = n + 1;
 }
 
-void focus_hit_rect(FocusId id, Rectf r, int focused) { hit_add(id, r, focused != 0 && !focus_covered()); }
+void focus_hit_rect(FocusId id, Rectf r, int focused) { hit_add(id, r, focused != 0); }
 
 static void hit_last(Rectf r)
 {
@@ -264,6 +269,7 @@ int focus_hit_at(float x, float y, FocusId *id, Rectf *r)
     const Hit *h = hits[!cur_hits];
     for (int i = n_hits[!cur_hits] - 1; i >= 0; i--)
         if (inside(h[i].r, x, y)) {
+            if (!h[i].id) return 0;      /* a panel: it hides what lies beneath */
             if (id) *id = h[i].id;
             if (r) *r = h[i].r;
             return 1;
@@ -405,6 +411,12 @@ void focus_ring_circle(float cx, float cy, float r, const FocusLook *f)
 {
     hit_last(rectf(cx - r, cy - r, 2 * r, 2 * r));
     if (f->border_w > 0) gfx_circle_stroke(cx, cy, r + f->border_inset + f->border_w / 2, f->border_w, f->border);
+}
+
+void focus_over_video(FocusLook *f)
+{
+    f->border = ARGB(ARGB_A(f->border), TV.c.focus);
+    f->glow = ARGB(ARGB_A(f->glow), TV.c.focus);
 }
 
 int focus_draw_order(int i, int focus_i, int n)

@@ -15,6 +15,7 @@
 #include "clock.h"
 #include "filter.h"
 #include "jobs.h"
+#include "jw.h"
 #include "scr.h"
 #include "sj.h"
 #include "store.h"
@@ -58,6 +59,10 @@ static int get(const char *path, Sj **root)
     if (st < 200 || st > 299 || !*root) { sj_free(*root); *root = NULL; return -1; }
     return 0;
 }
+
+/* A failed Helix request that found the sign-in expired (tapi.c): from here on it is like signed out, so the page's
+ * first load goes on over GQL at once instead of showing an error. */
+static int went_out(const char *cursor) { return !acc_signed_in() && !(cursor && *cursor); }
 
 static void after(char *q, size_t n, const char *cursor)
 {
@@ -130,7 +135,10 @@ int twb_category_streams(const char *game_id, const char *language, const char *
     else snprintf(q, sizeof q, "streams?&first=100&game_id=%s", game_id);
     after(q, sizeof q, cursor);
     Sj *root;
-    if (get(q, &root)) { out->cursor[0] = 0; return -1; }
+    if (get(q, &root)) {
+        out->cursor[0] = 0;
+        return went_out(cursor) ? twb_streams_sorted(game_id, language, TWB_SORT_VIEWERS, "", out) : -1;
+    }
     const Sj *data = sj_get(root, "data");
     int rc = data && data->type == SJ_ARR
         ? parse_streams(data, out, language && *language ? ROW_CATEGORY_LANG : ROW_CATEGORY) : 0;
@@ -168,24 +176,31 @@ static void lower_cp(char *dst, size_t n, const char *src)
     dst[i] = 0;
 }
 
+/* sj_str gives "" for a missing name; here def takes its place */
+static const char *str_or(const Sj *n, const char *key, const char *def)
+{
+    const char *v = sj_str(n, key);
+    return v[0] ? v : def;
+}
+
 /* a GQL stream node as tapi_item_stream would have made it from Helix (the preview as Helix's template) */
 static int gql_stream(Item *it, const Sj *n)
 {
     const Sj *b = sj_get(n, "broadcaster"), *g = sj_get(n, "game");
-    if (!b || !sj_str(b, "login")) return -1;
+    if (!b || !sj_str(b, "login")[0]) return -1;
     it->kind = IT_STREAM;
-    snprintf(it->id, sizeof it->id, "%s", sj_str(n, "id") ? sj_str(n, "id") : "");
-    snprintf(it->user_id, sizeof it->user_id, "%s", sj_str(b, "id") ? sj_str(b, "id") : "");
+    snprintf(it->id, sizeof it->id, "%s", sj_str(n, "id"));
+    snprintf(it->user_id, sizeof it->user_id, "%s", sj_str(b, "id"));
     snprintf(it->login, sizeof it->login, "%s", sj_str(b, "login"));
-    snprintf(it->name, sizeof it->name, "%s", sj_str(b, "displayName") ? sj_str(b, "displayName") : it->login);
-    snprintf(it->title, sizeof it->title, "%s", sj_str(n, "title") ? sj_str(n, "title") : "");
-    snprintf(it->game_id, sizeof it->game_id, "%s", g && sj_str(g, "id") ? sj_str(g, "id") : "");
-    snprintf(it->game, sizeof it->game, "%s", g && sj_str(g, "displayName") ? sj_str(g, "displayName") : "");
+    snprintf(it->name, sizeof it->name, "%s", str_or(b, "displayName", it->login));
+    snprintf(it->title, sizeof it->title, "%s", sj_str(n, "title"));
+    snprintf(it->game_id, sizeof it->game_id, "%s", g ? sj_str(g, "id") : "");
+    snprintf(it->game, sizeof it->game, "%s", g ? sj_str(g, "displayName") : "");
     lower_cp(it->language, sizeof it->language, sj_str(sj_get(b, "broadcastSettings"), "language"));
-    snprintf(it->type, sizeof it->type, "%s", sj_str(n, "type") ? sj_str(n, "type") : "live");
+    snprintf(it->type, sizeof it->type, "%s", str_or(n, "type", "live"));
     snprintf(it->thumb, sizeof it->thumb, "https://static-cdn.jtvnw.net/previews-ttv/live_user_%s-{width}x{height}.jpg",
              it->login);
-    snprintf(it->avatar, sizeof it->avatar, "%s", sj_str(b, "profileImageURL") ? sj_str(b, "profileImageURL") : "");
+    snprintf(it->avatar, sizeof it->avatar, "%s", sj_str(b, "profileImageURL"));
     it->viewers = (long long)sj_dbl(n, "viewersCount", 0);
     it->started_ms = parse_rfc3339_ms(sj_str(n, "createdAt"));
     if (it->started_ms < 0) it->started_ms = 0;
@@ -219,7 +234,7 @@ int twb_gql_channel(const char *user_id, const char *login, Item *user, Item *st
     Sj *root;
     if (gql(body, &root)) return -1;
     const Sj *u = sj_get(sj_get(root, "data"), "user");
-    if (!u || u->type != SJ_OBJ || !sj_str(u, "id") || !sj_str(u, "login")) { sj_free(root); return -1; }
+    if (!u || u->type != SJ_OBJ || !sj_str(u, "id")[0] || !sj_str(u, "login")[0]) { sj_free(root); return -1; }
     if (user) {
         memset(user, 0, sizeof *user);
         user->kind = IT_CHANNEL;
@@ -300,16 +315,16 @@ int twb_top_games(const char *cursor, ItemList *out)
     const Sj *edges = sj_get(conn, "edges");
     for (int i = 0; i < sj_len(edges); i++) {
         const Sj *n = sj_get(sj_at(edges, i), "node");
-        if (!sj_str(n, "id")) continue;
+        if (!sj_str(n, "id")[0]) continue;
         Item *it = items_add(out);
         if (!it) break;
         it->kind = IT_GAME;
         it->row = ROW_TOP_CATEGORIES;
         snprintf(it->id, sizeof it->id, "%s", sj_str(n, "id"));
         snprintf(it->game_id, sizeof it->game_id, "%s", it->id);
-        snprintf(it->name, sizeof it->name, "%s", sj_str(n, "displayName") ? sj_str(n, "displayName") : "");
+        snprintf(it->name, sizeof it->name, "%s", sj_str(n, "displayName"));
         snprintf(it->game, sizeof it->game, "%s", it->name);
-        snprintf(it->box_art, sizeof it->box_art, "%s", sj_str(n, "boxArtURL") ? sj_str(n, "boxArtURL") : "");
+        snprintf(it->box_art, sizeof it->box_art, "%s", sj_str(n, "boxArtURL"));
         it->viewers = (long long)sj_dbl(n, "viewersCount", 0);
         if (filter_hides_item(it)) out->n--;
     }
@@ -318,24 +333,9 @@ int twb_top_games(const char *cursor, ItemList *out)
     return 0;
 }
 
-int twb_category_clips(const char *game_id, const char *cursor, ItemList *out)
-{
-    char q[512], since[32];
-    twb_started_at(wall_ms(), since);
-    snprintf(q, sizeof q, "clips?game_id=%s&first=50&started_at=%s", game_id, since);
-    after(q, sizeof q, cursor);
-    Sj *root;
-    if (get(q, &root)) { out->cursor[0] = 0; return -1; }
-    const Sj *data = sj_get(root, "data");
-    int rc = data && data->type == SJ_ARR ? parse_clips(data, out, ROW_CATEGORY, "") : 0;
-    take_cursor(root, out);
-    sj_free(root);
-    return rc < 0 ? -1 : 0;
-}
-
-/* ---- channel page signed out: recordings and clips over GQL ----
+/* ---- signed out: recordings and clips over GQL (channel page, category) ----
  * Helix answers 401 without a user token, so signed out the rows came back empty. The fields map onto what
- * tapi_item_video / tapi_item_clip make from Helix (measured against gql.twitch.tv on 2026-12-21). */
+ * tapi_item_video / tapi_item_clip make from Helix (measured against gql.twitch.tv on 2026-12-21 and 22). */
 
 /* a page cursor goes into the query text: Twitch's are digits, letters, "|", ":", "=", "-", "+", "/", "." */
 static int gql_cursor_safe(const char *c)
@@ -369,7 +369,7 @@ static int gql_channel_videos(const char *user_id, const char *type, const char 
     const Sj *edges = sj_get(conn, "edges");
     for (int i = 0; i < sj_len(edges); i++) {
         const Sj *n = sj_get(sj_at(edges, i), "node"), *o = sj_get(n, "owner");
-        if (!sj_str(n, "id")) continue;
+        if (!sj_str(n, "id")[0]) continue;
         Item *it = items_add(out);
         if (!it) break;
         it->kind = IT_VOD;
@@ -397,27 +397,28 @@ static int gql_channel_videos(const char *user_id, const char *type, const char 
     return 0;
 }
 
-static int gql_channel_clips(const char *user_id, const char *cursor, const char *avatar, ItemList *out)
+/* the clips of a channel (field "user", avatar the page's own) or of a category (field "game", avatars in the answer) */
+static int gql_clips(const char *field, const char *id, const char *cursor, const char *avatar, RowType row, ItemList *out)
 {
     char aft[260], body[1200];
-    if (!gql_safe(user_id, 1) || !gql_cursor_safe(cursor)) { out->cursor[0] = 0; return -1; }
+    if (!gql_safe(id, 1) || !gql_cursor_safe(cursor)) { out->cursor[0] = 0; return -1; }
     gql_after(aft, sizeof aft, cursor);
     /* LAST_WEEK = the 7 days of twb_started_at, most viewed first like Helix's clips */
-    snprintf(body, sizeof body, "{\"query\":\"query{user(id:\\\"%s\\\"){clips(first:50,criteria:{period:LAST_WEEK,"
+    snprintf(body, sizeof body, "{\"query\":\"query{%s(id:\\\"%s\\\"){clips(first:50,criteria:{period:LAST_WEEK,"
              "sort:VIEWS_DESC}%s){pageInfo{hasNextPage} edges{cursor node{slug title viewCount durationSeconds createdAt "
-             "thumbnailURL language videoOffsetSeconds video{id} game{id} broadcaster{id login displayName} "
-             "curator{displayName}}}}}}\"}", user_id, aft);
+             "thumbnailURL language videoOffsetSeconds video{id} game{id} broadcaster{id login displayName%s} "
+             "curator{displayName}}}}}}\"}", field, id, aft, avatar ? "" : " profileImageURL(width:70)");
     Sj *root;
     if (gql(body, &root)) { out->cursor[0] = 0; return -1; }
-    const Sj *conn = sj_get(sj_get(sj_get(root, "data"), "user"), "clips");
+    const Sj *conn = sj_get(sj_get(sj_get(root, "data"), field), "clips");
     const Sj *edges = sj_get(conn, "edges");
     for (int i = 0; i < sj_len(edges); i++) {
         const Sj *n = sj_get(sj_at(edges, i), "node"), *b = sj_get(n, "broadcaster");
-        if (!sj_str(n, "slug")) continue;
+        if (!sj_str(n, "slug")[0]) continue;
         Item *it = items_add(out);
         if (!it) break;
         it->kind = IT_CLIP;
-        it->row = ROW_CHANNEL_CLIPS;
+        it->row = row;
         it->progress_pct = -1;
         cp(it->id, sizeof it->id, sj_str(n, "slug"));          /* Helix's clip id is the slug */
         cp(it->user_id, sizeof it->user_id, sj_str(b, "id"));
@@ -433,14 +434,33 @@ static int gql_channel_clips(const char *user_id, const char *cursor, const char
         if (it->duration_s < 1) it->duration_s = 1;
         it->published_ms = parse_rfc3339_ms(sj_str(n, "createdAt"));
         if (it->published_ms < 0) it->published_ms = 0;
-        it->vod_id = atoll(sj_str(sj_get(n, "video"), "id") ? sj_str(sj_get(n, "video"), "id") : "");
+        it->vod_id = atoll(sj_str(sj_get(n, "video"), "id"));
         const Sj *off = sj_get(n, "videoOffsetSeconds");
         it->offset_s = off && off->type == SJ_NUM ? (int)off->num : -1;
-        cp(it->avatar, sizeof it->avatar, avatar);
+        cp(it->avatar, sizeof it->avatar, avatar ? avatar : sj_str(b, "profileImageURL"));
     }
     gql_cursor(conn, out);
     sj_free(root);
     return 0;
+}
+
+int twb_category_clips(const char *game_id, const char *cursor, ItemList *out)
+{
+    if (!acc_signed_in()) return gql_clips("game", game_id, cursor, NULL, ROW_CATEGORY, out);
+    char q[512], since[32];
+    twb_started_at(wall_ms(), since);
+    snprintf(q, sizeof q, "clips?game_id=%s&first=50&started_at=%s", game_id, since);
+    after(q, sizeof q, cursor);
+    Sj *root;
+    if (get(q, &root)) {
+        out->cursor[0] = 0;
+        return went_out(cursor) ? gql_clips("game", game_id, "", NULL, ROW_CATEGORY, out) : -1;
+    }
+    const Sj *data = sj_get(root, "data");
+    int rc = data && data->type == SJ_ARR ? parse_clips(data, out, ROW_CATEGORY, "") : 0;
+    take_cursor(root, out);
+    sj_free(root);
+    return rc < 0 ? -1 : 0;
 }
 
 int twb_channel_videos(const char *user_id, const char *type, const char *cursor, const char *avatar, ItemList *out)
@@ -450,7 +470,10 @@ int twb_channel_videos(const char *user_id, const char *type, const char *cursor
     snprintf(q, sizeof q, "videos?user_id=%s&first=50&type=%s", user_id, type);
     after(q, sizeof q, cursor);
     Sj *root;
-    if (get(q, &root)) { out->cursor[0] = 0; return -1; }
+    if (get(q, &root)) {
+        out->cursor[0] = 0;
+        return went_out(cursor) ? gql_channel_videos(user_id, type, "", avatar, out) : -1;
+    }
     const Sj *data = sj_get(root, "data");
     int from = out->n;
     int rc = data && data->type == SJ_ARR ? tapi_items(out, data, tapi_item_video, ROW_CHANNEL_VIDEOS) : 0;
@@ -466,13 +489,17 @@ int twb_channel_videos(const char *user_id, const char *type, const char *cursor
 
 int twb_channel_clips(const char *user_id, const char *cursor, const char *avatar, ItemList *out)
 {
-    if (!acc_signed_in()) return gql_channel_clips(user_id, cursor, avatar, out);
+    if (!avatar) avatar = "";
+    if (!acc_signed_in()) return gql_clips("user", user_id, cursor, avatar, ROW_CHANNEL_CLIPS, out);
     char q[512], since[32];
     twb_started_at(wall_ms(), since);
     snprintf(q, sizeof q, "clips?broadcaster_id=%s&first=50&started_at=%s", user_id, since);
     after(q, sizeof q, cursor);
     Sj *root;
-    if (get(q, &root)) { out->cursor[0] = 0; return -1; }
+    if (get(q, &root)) {
+        out->cursor[0] = 0;
+        return went_out(cursor) ? gql_clips("user", user_id, "", avatar, ROW_CHANNEL_CLIPS, out) : -1;
+    }
     const Sj *data = sj_get(root, "data");
     int rc = data && data->type == SJ_ARR ? parse_clips(data, out, ROW_CHANNEL_CLIPS, avatar) : 0;
     take_cursor(root, out);
@@ -482,16 +509,16 @@ int twb_channel_clips(const char *user_id, const char *cursor, const char *avata
 
 int twb_live_stream(const char *user_id, Item *out)
 {
-    /* signed out Helix answers 401: the same over GQL */
-    if (!acc_signed_in()) {
+    char q[96];
+    snprintf(q, sizeof q, "streams?user_id=%s", user_id);
+    Sj *root;
+    if (!acc_signed_in() || get(q, &root)) {
+        if (acc_signed_in()) return -1;
+        /* signed out Helix answers 401: the same over GQL */
         int live = twb_gql_channel(user_id, NULL, NULL, out);
         if (live > 0) out->row = ROW_CHANNEL_VIDEOS;
         return live;
     }
-    char q[96];
-    snprintf(q, sizeof q, "streams?user_id=%s", user_id);
-    Sj *root;
-    if (get(q, &root)) return -1;
     const Sj *data = sj_get(root, "data");
     int live = 0;
     if (data && data->type == SJ_ARR && sj_len(data) > 0) {
@@ -569,13 +596,84 @@ static void drop_filtered(ItemList *l, int from)
     }
 }
 
-int twb_search_section(const char *text, int sec, TwbStop stop, void *ud, ItemList *out)
+/* ---- the search signed out ----
+ * Helix answers 401 without a user token; GQL's searchFor (measured against gql.twitch.tv on 2026-12-22) gives the ten
+ * best channels with their streams and the best categories. The three rows take what Helix would give them, at most 5
+ * each; the live row is the live ones among those channels. The user's text goes in as a variable, never into the
+ * query. */
+
+/* a "User" of searchFor as item_channel_hit makes it from Helix's search/channels */
+static void gql_channel_hit(Item *it, const Sj *u)
+{
+    const Sj *b = sj_get(u, "broadcastSettings"), *g = sj_get(b, "game"), *s = sj_get(u, "stream");
+    it->kind = IT_CHANNEL;
+    cp(it->id, sizeof it->id, sj_str(u, "id"));
+    cp(it->user_id, sizeof it->user_id, sj_str(u, "id"));
+    cp(it->login, sizeof it->login, sj_str(u, "login"));
+    cp(it->name, sizeof it->name, sj_str(u, "displayName"));
+    cp(it->title, sizeof it->title, sj_str(b, "title"));
+    cp(it->game, sizeof it->game, sj_str(g, "displayName"));
+    cp(it->game_id, sizeof it->game_id, sj_str(g, "id"));
+    cp(it->type, sizeof it->type, "rerun");
+    cp(it->avatar, sizeof it->avatar, sj_str(u, "profileImageURL"));
+    cp(it->thumb, sizeof it->thumb, it->avatar);
+    lower_cp(it->language, sizeof it->language, sj_str(b, "language"));
+    it->live = s && s->type == SJ_OBJ;
+}
+
+static int gql_search(const char *text, int sec, ItemList *out)
+{
+    static const char channels[] = "query($q:String!){searchFor(userQuery:$q,platform:\"web\"){channels{edges{item{"
+        "... on User{id login displayName profileImageURL(width:300) broadcastSettings{language title "
+        "game{id displayName}} stream{" GQL_NODE_FIELDS "}}}}}}}";
+    static const char games[] = "query($q:String!){searchFor(userQuery:$q,platform:\"web\"){games{edges{item{"
+        "... on Game{id displayName boxArtURL(width:285,height:380)}}}}}}";
+    JsonW w;
+    jw_init(&w, 0);
+    jw_obj(&w);
+    jw_kstr(&w, "query", sec == 2 ? games : channels);
+    jw_key(&w, "variables");
+    jw_obj(&w);
+    jw_kstr(&w, "q", text ? text : "");
+    jw_end(&w);
+    jw_end(&w);
+    Sj *root;
+    int rc = gql(jw_cstr(&w), &root);
+    jw_free(&w);
+    if (rc) return -1;
+    const Sj *edges = sj_get(sj_get(sj_get(sj_get(root, "data"), "searchFor"), sec == 2 ? "games" : "channels"), "edges");
+    for (int i = 0; i < sj_len(edges) && out->n < 5; i++) {
+        const Sj *hit = sj_get(sj_at(edges, i), "item");
+        const char *id = sj_str(hit, "id");
+        if (!id || !*id) continue;
+        Item *it = items_add(out);
+        if (!it) break;
+        int ok = 1;
+        if (sec == 0) {
+            ok = gql_stream(it, sj_get(hit, "stream")) == 0;
+        } else if (sec == 1) {
+            gql_channel_hit(it, hit);
+        } else {
+            it->kind = IT_GAME;
+            cp(it->id, sizeof it->id, id);
+            cp(it->game_id, sizeof it->game_id, id);
+            cp(it->name, sizeof it->name, sj_str(hit, "displayName"));
+            cp(it->game, sizeof it->game, it->name);
+            cp(it->box_art, sizeof it->box_art, sj_str(hit, "boxArtURL"));
+        }
+        it->row = ROW_SEARCH;
+        if (!ok || filter_hides_item(it)) out->n--;
+    }
+    sj_free(root);
+    return 0;
+}
+
+static int helix_search(const char *text, int sec, TwbStop stop, void *ud, ItemList *out)
 {
     char q[1600], path[2000];
     twb_url_encode(text, q, sizeof q);
     Sj *root;
     const Sj *data;
-    if (stop && stop(ud)) return 1;                  /* a newer text came while this one waited for a worker */
     if (sec == 0) {
         /* live: ids of the live channel hits, then their streams */
         snprintf(path, sizeof path, "search/channels?query=%s&first=5&live_only=true", q);
@@ -609,11 +707,12 @@ int twb_search_section(const char *text, int sec, TwbStop stop, void *ud, ItemLi
     return 0;
 }
 
-int twb_search(const char *text, ItemList out[3])
+int twb_search_section(const char *text, int sec, TwbStop stop, void *ud, ItemList *out)
 {
-    int failed = 0;
-    for (int sec = 0; sec < 3; sec++) failed |= twb_search_section(text, sec, NULL, NULL, &out[sec]) != 0;
-    return failed ? -1 : 0;
+    if (stop && stop(ud)) return 1;                  /* a newer text came while this one waited for a worker */
+    int r = acc_signed_in() ? helix_search(text, sec, stop, ud, out) : -1;
+    if (r < 0 && !acc_signed_in()) r = gql_search(text, sec, out);   /* signed out, or found expired just now */
+    return r;
 }
 
 /* ---- AppState.buildLanguageNames (AppState.kt:132-163): proper names, the same in every UI language ---- */

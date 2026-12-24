@@ -274,13 +274,15 @@ static int blank(const char *s)
     }
 }
 
+int chatline_has_text(const ChatMsg *m) { return !blank(m->text); }
+
 int chatline_notice_text(const ChatMsg *m, char *out, size_t n)
 {
     if (!n) return 0;
     out[0] = 0;
     /* IRC: the user's message is the trailing part, absent or empty when there is none (EventSub: message.text null
      * or blank). Both there -> joined; else system; else the text; nothing -> no line. */
-    int has_text = m->text[0] && !blank(m->text);
+    int has_text = chatline_has_text(m);
     if (m->system[0] && has_text) {
         size_t sl = strlen(m->system), tl = strlen(m->text);
         if (sl + 1 + tl + 1 > n) tl = n > sl + 2 ? n - sl - 2 : 0;
@@ -334,6 +336,7 @@ int chatlines_init(ChatLines *l, long long merge_window_ms)
 {
     memset(l, 0, sizeof *l);
     l->v = calloc(CHATLINES_MAX, sizeof *l->v);
+    l->max = CHATLINES_MAX;
     l->merge_window_ms = merge_window_ms;
     return l->v ? 0 : -1;
 }
@@ -342,6 +345,22 @@ void chatlines_free(ChatLines *l)
 {
     free(l->v);
     memset(l, 0, sizeof *l);
+}
+
+int chatlines_set_max(ChatLines *l, int max)
+{
+    if (!l->v || max < 1) return -1;
+    if (max == l->max) return 0;
+    if (l->n > max) {
+        memmove(l->v, l->v + (l->n - max), (size_t)max * sizeof *l->v);
+        l->n = max;
+        l->version++;
+    }
+    ChatLine *v = realloc(l->v, (size_t)max * sizeof *v);
+    if (!v) return -1;
+    l->v = v;
+    l->max = max;
+    return 0;
 }
 
 void chatlines_clear(ChatLines *l)
@@ -373,7 +392,7 @@ static void remember(ChatLines *l, const char *id)
 
 static int merge_into(ChatLines *l, const ChatMsg *m, long long t)
 {
-    if (m->flags & CHAT_NOTICE) return 0;
+    if (m->flags & (CHAT_NOTICE | CHAT_DELETED)) return 0;
     char key[1100], other[1100];
     if (!chat_merge_key(m->text, key, sizeof key)) return 0;
     int from = l->n - CHATLINES_MERGE_LOOKBACK;
@@ -404,17 +423,20 @@ int chatlines_add(ChatLines *l, const ChatMsg *m, long long now_ms, long long wa
         while (at > 0 && !(l->v[at - 1].msg.flags & CHAT_HISTORY)) at--;
     }
     if (at == l->n && l->merge_window_ms > 0 && merge_into(l, m, now_ms)) return 2;
-    if (l->n == CHATLINES_MAX) {
+    if (l->n == l->max) {
         if (at == 0) return 1;      /* a history line in front of 200 live lines would drop at once (takeLast) */
-        memmove(l->v, l->v + 1, (size_t)(CHATLINES_MAX - 1) * sizeof *l->v);
-        l->n--;
-        at--;
+        int drop = l->max > CHATLINES_MAX ? l->max / 10 : 1;
+        if (drop > at) drop = at;
+        memmove(l->v, l->v + drop, (size_t)(l->n - drop) * sizeof *l->v);
+        l->n -= drop;
+        at -= drop;
     }
     memmove(l->v + at + 1, l->v + at, (size_t)(l->n - at) * sizeof *l->v);
     ChatLine *line = &l->v[at];
     memset(line, 0, sizeof *line);
     line->id = l->next_id++;
     line->msg = *m;
+    line->deleted = (m->flags & CHAT_DELETED) != 0;     /* a history line that was removed before */
     line->added_ms = now_ms;
     line->wall_ms = wall_ms;
     line->repeat = 1;

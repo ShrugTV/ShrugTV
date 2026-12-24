@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">Nie można zapisać: pamięć jest pełna lub zablokowana. ShrugTV będzie ponawiać próby.</string>
+    <string name="webos_backup_title">Zapis i przywracanie danych</string>
+    <string name="webos_backup_summary">Jako plik w telefonie: połącz go i otwórz tam „Ustawienia”. Plik zawiera ustawienia, ulubione, historię, statystyki i własne motywy, bez logowania.</string>
+    <string name="webos_privacy_h_copy">Druga kopia</string>
+    <string name="webos_privacy_copy">Aplikacja przechowuje drugą kopię tych danych (z logowaniem) i używa jej, gdy pliku brakuje lub jest uszkodzony: w Windows w folderze %LOCALAPPDATA%\\ShrugTV\\backup (wersja przenośna: data\\copy), na Android TV we własnej pamięci aplikacji, której inne aplikacje nie mogą odczytać. Deinstalator w Windows usuwa ją razem z danymi, Android razem z aplikacją.</string>
+    <string name="webos_privacy_h_file">Plik z danymi</string>
+    <string name="webos_privacy_file">„Zapisz dane” na stronie telefonu zapisuje ustawienia, ulubione, postęp oglądania, historię, statystyki i własne motywy do pliku na telefonie lub komputerze, na którym to naciśniesz. Logowania w nim nie ma. ShrugTV nigdzie tego pliku nie wysyła.</string>
+    <string name="webos_live_history_auto">Zapamiętuj oglądane kanały</string>
+    <string name="webos_live_history_auto_summary">Po minucie oglądania transmisja jest pierwsza tutaj i w przełączniku kanałów. Jedną usuniesz w menu jej karty, wszystkie przez „Wyczyść historię”.</string>
+    <string name="webos_past_broadcasts_week">Tylko ostatnie siedem dni</string>
+    <string name="webos_vods_seen_summary">Obejrzane w 90 % lub więcej albo co najmniej w połowie na żywo; na stronie kanału i w wierszach strony głównej</string>
+</resources>

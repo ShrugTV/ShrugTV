@@ -8,6 +8,7 @@
 #include "focus.h"
 #include "keys.h"
 #include "menu.h"
+#include "scale.h"
 #include "scr.h"
 #include "scroll.h"
 #include "siderail.h"
@@ -21,11 +22,6 @@
 
 typedef enum { MK_PERIOD, MK_SOURCE, MK_CATEGORY, MK_SORT, MK__N } MenuKind;
 typedef enum { Z_NONE, Z_HEAD, Z_BODY, Z_RETRY, Z_SIDE } Zone;   /* Z_SIDE: Clip TV stations */
-enum { H_CHIP, H_MENU };
-
-/* one focusable element of a layout's header row (chips and choice menus), with its geometry */
-typedef struct { int type, idx, labelled; float x, y, w, h; } HItem;
-#define HEAD_MAX 10
 
 typedef struct { const char *title; int key; int n; int numbered, watched; int idx[40]; } StageRow;   /* key: see stage */
 typedef struct { char key[32]; const char *name; int n, off; } Station;   /* off: into tv.st_idx */
@@ -39,6 +35,7 @@ typedef struct ClipsPage {
     int n_shown, cap_shown;
     int visible;                  /* visibleCount, capped by n_shown when read (cu_visible) */
     int loading, failed, retry_tick, loading_more;
+    int sign_in;                  /* the last load ran signed out: a new sign-in loads again */
     NetMark net;                  /* the network when the last load started (EV_NET 1 retries) */
     unsigned load_seq, more_seq;
     char game_filter[24];         /* "" = all categories */
@@ -53,7 +50,7 @@ typedef struct ClipsPage {
 
     /* focus */
     int zone;
-    int head_type, head_idx;      /* the focused header element by identity (a menu may come and go) */
+    int head;                     /* the focused menu of the header (MenuKind) */
     int pressed;
 
     /* the choice popup */
@@ -67,7 +64,7 @@ typedef struct ClipsPage {
     /* per layout (reset on a layout switch: Android keeps them inside the layout composable) */
     struct { GridNav grid; float *row_y, *row_h; int n_rows; } fine;
     struct { RowsNav nav; StageRow rows[STAGE_MAX_ROWS]; int n_rows; char hero[ITEM_ID_MAX]; Scroller vert; } stage;
-    struct { int idx; Scroller vert; char hero[ITEM_ID_MAX]; int head_menu_side; } charts;
+    struct { int idx; Scroller vert; char hero[ITEM_ID_MAX]; } charts;
     struct { Station st[CLIPS_MAX_STATIONS]; int n_st; int *st_idx; int st_cap; char station[32]; int focus_st;
              int strip; char focus_clip[ITEM_ID_MAX]; char on_air[ITEM_ID_MAX]; Scroller side, strip_sc; } tv;
     SideRail rail;                /* home's icon rail, "Clips" marked */
@@ -80,48 +77,47 @@ void cp_watch(ClipsPage *P, int i);                    /* ClipsUi.Watch(i) */
 void cp_play(ClipsPage *P, const Item *it, const Item *const *queue, int n_queue);   /* ClipsUi.play */
 void cp_play_shown_from(ClipsPage *P, int i, int queue_whole);   /* play shown[i]; queue = shown, or shown.drop(i) */
 void cp_context(ClipsPage *P, const Item *it);         /* Destinations.contextMenu */
-void cp_open_menu(ClipsPage *P, int kind, float bx, float by);
-void cp_pick_period(ClipsPage *P, int period);
+void cp_open_menu(ClipsPage *P, int kind, float bx);   /* under the menu button that starts at bx */
 void cp_retry(ClipsPage *P);
+int  cp_no_sign_in(const ClipsPage *P);                /* no clips because nobody is signed in: cp_retry opens the sign-in */
 int  cp_ranked(const ClipsPage *P);
 int  cp_rank_of(const ClipsPage *P, const char *slug);   /* 1-based place in shown, 0 = none */
 
 /* ---- clipsui.c (ClipsCommon.kt building blocks) ---- */
 const char *cu_period_name(int p);
-const char *cu_menu_label(int kind);                   /* "Time frame", ... */
-const char *cu_menu_value(const ClipsPage *P, int kind);
-float cu_menu_width(const ClipsPage *P, int kind, int labelled, float max_w);
-/* the one title block of the clips page: title 26 sp extra bold, an optional sub line (count)
- * 12 sp muted and bottom-aligned with it, centred in a row of height h from y; video = over a picture (white texts).
- * Width of the title alone or with the sub line (sub NULL or "": none). */
-float cu_title_width(const char *title, const char *sub);
-void  cu_title_draw(const char *title, const char *sub, float x, float y, float h, int video);
-void  cu_menu_draw(const ClipsPage *P, int kind, int labelled, float x, float y, float w, int focused);
-float cu_chip_width(const ClipsPage *P, int period);
-#define CU_BTN_H 80.0f                                 /* tv Button min height 40 dp */
-void  cu_head_draw(ClipsPage *P, const HItem *h, int n);
-int   cu_head_find(const ClipsPage *P, const HItem *h, int n);   /* focused index or -1 */
-int   cu_head_nearest(const HItem *h, int n, float cx);
-void  cu_head_focus(ClipsPage *P, const HItem *h);
-int   cu_head_key(ClipsPage *P, const HItem *h, int n, const KeyEv *k);   /* Left/Right/OK in the header row; 1 = used */
+const char *cu_menu_label(int kind);                   /* "Time frame", ...: the title of the open menu */
+
+/* The header, the same in all four layouts: "Clips" and a sub line (the count) at the left, the
+ * four menus with their values alone right-aligned (time frame, channels, category, sort), CU_HEAD_Y down. It asks
+ * nothing of the layout but the sub line and whether it lies on a picture (white texts, video glass). */
+#define CU_X0 160.0f                                   /* the content's left edge: home's icon rail is before it (#629) */
+#define CU_RIGHT (SCREEN_W - 80.0f)                    /* 1840 on the TV */
+#define CU_HEAD_Y 48.0f
+float cu_body_y(void);                                 /* where the layout's own content starts */
+void  cu_count(const ClipsPage *P, char *out, size_t n);   /* "360 clips", "" without any */
+void  cu_head_draw(ClipsPage *P, const char *sub, int video);
+void  cu_head_enter(ClipsPage *P, float cx);           /* the focus goes up into the header: the menu nearest to cx */
+float cu_head_cx(const ClipsPage *P);                  /* the centre of the focused menu (Down goes on from it) */
+int   cu_head_key(ClipsPage *P, const KeyEv *k);       /* Left/Right/OK in the header; 1 = used */
 void  cu_picture(const char *url, Rectf r, float radius, int circle, unsigned group, float alpha);
 /* the same for a hero (crossfade 1: the old picture stays until the new one is there; one per size and page) */
 void  cu_picture_fade(const char *url, Rectf r, float radius, int circle, unsigned group, float alpha, int crossfade);
 /* the hero of a layout: its picture, and with pref_clips_live_preview its muted clip under it (preview.h) */
 void  cu_video(ClipsPage *P, const Item *it, Rectf r, float radius);
 void  cu_shade_bottom(Rectf r, float radius);          /* the card shade: transparent at 55 % -> black 78 % */
-void  cu_clip_picture(const ClipsPage *P, const Item *it, Rectf r, float radius, int rank, int big, int show_length);
-void  cu_tile(const ClipsPage *P, FocusId id, const Item *it, Rectf r, float radius, int rank, int big, int show_length,
-              int focused);
+/* a clip's picture as a focusable card (RAD_M): rank badge (0 = none), views and length on it */
+void  cu_tile(const ClipsPage *P, FocusId id, const Item *it, Rectf r, int rank, int focused);
 float cu_channel_line(const ClipsPage *P, const Item *it, float x, float y, float avatar_px, float sp, const char *extra,
                       float max_w, Argb color);        /* returns the row height */
-float cu_note(ClipsPage *P, float x, float y, float w);   /* EmptyNote: height, 0 when shown is not empty */
+/* EmptyNote: nothing while there are clips; else the page's empty state, centred in the whole content width: no layout
+ * shows anything beside it */
+void  cu_note(ClipsPage *P);
 void  cu_ago(const Item *it, char *out, size_t n);
 void  cu_upper(const char *in, char *out, size_t n);   /* String.uppercase() (Locale.ROOT) for the kickers */
 void  cu_views(const Item *it, char *out, size_t n);   /* "21,239 views" (clips_views), "" when 0 */
 TextStyle cu_btn_style(float sp, int weight);   /* text in a tv Button: 0.1 sp letter spacing */
-float cu_text(const char *s, float sp, int weight, float line_h_sp, float max_w, int max_lines, float x, float y, Argb c,
-              int draw);                               /* a Compose Text block; returns its height */
+/* a text block of at most max_lines lines in max_w; returns its height */
+float cu_text(const char *s, float sp, int weight, float max_w, int max_lines, float x, float y, Argb c, int draw);
 void  cu_dim_begin(Rectf bounds, int dim, int *layered);
 void  cu_dim_end(int dim, int layered);
 

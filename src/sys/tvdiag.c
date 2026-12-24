@@ -4,11 +4,13 @@
  * of the last runs stay on the TV (app.c keeps HOME/logs/shrugtv.<n>.log); tools/tvdiag.py pulls and checks them.
  *
  *   diag <UTC time> up <s> s rss <kB> kB vsz <kB> kB threads <n> fds <n> cpu <%> sys <kB> kB page <name> log <kB> kB
- *        anon <kB> kB malloc <kB> kB free <kB> kB mmap <kB> kB   (RssAnon; mallinfo2: in use, free in the arenas, mmapped)
+ *        anon <kB> kB malloc <kB> kB free <kB> kB mmap <kB> kB   (RssAnon; heap.c: in use, free in the arenas, mmapped)
  *        tex <kB> kB img <kB> kB text <kB> kB layer <kB> kB glyph <kB> kB   (texture bytes of PerfStats)
  *        texts <n> emo <kB> kB pers <n> sw <entitlements>/<sets> bridge <kB> kB
  *          (text cache entries; emote lists and tables, personal tables, 7TV entitlements and personal sets held, the
  *           HLS bridges' buffers: what is not a texture and could grow while a stream plays)
+ *        swap <kB> kB frames <n> loops <n>   (VmSwap: not part of rss; frames drawn and passes of the main loop since the
+ *           line before: a resting screen has none, behind another app there must be none)
  *   diag fg <0|1>                       the app went to the background / came back
  *
  * cpu is the process's share of one core over the last minute (/proc/self/stat), sys is MemAvailable.
@@ -21,6 +23,7 @@
  */
 #include "app.h"
 #include "events.h"
+#include "heap.h"
 #include "reg.h"
 #include "scr.h"
 #include "emotes.h"
@@ -37,7 +40,6 @@
 
 #ifndef SHRUG_DESKTOP
 #include <dirent.h>
-#include <dlfcn.h>
 #include <unistd.h>
 
 #define DIAG_PERIOD_MS 60000
@@ -48,7 +50,7 @@
 #define CAP_PERIOD_MS 5000
 #define MAX_PARTS 3
 
-static unsigned long long last_ticks;
+static unsigned long long last_ticks, last_frames, last_loops;
 static Uint32 last_at;
 static char run_head[160];          /* the log's first line ("run start ..."), repeated in every part */
 static int part;
@@ -160,26 +162,6 @@ void tvdiag_trim_logs(const char *home)
     }
 }
 
-/* malloc's own view: in use, free inside the arenas, and mmapped blocks. mallinfo2 is looked up
- * at run time (glibc 2.33+, the C3 has 2.39), so a build against an older SDK libc still links. */
-struct shrug_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
-
-static int malloc_kb(long *used, long *freed, long *mapped)
-{
-    static struct shrug_mallinfo2 (*mi2)(void);
-    static int looked;
-    if (!looked) {
-        looked = 1;
-        *(void **)&mi2 = dlsym(RTLD_DEFAULT, "mallinfo2");
-    }
-    if (!mi2) return -1;
-    struct shrug_mallinfo2 m = mi2();
-    *used = (long)(m.uordblks / 1024);
-    *freed = (long)(m.fordblks / 1024);
-    *mapped = (long)(m.hblkhd / 1024);
-    return 0;
-}
-
 static void beat(void *ud)
 {
     (void)ud;
@@ -190,8 +172,8 @@ static void beat(void *ud)
         vsz = status_kb(st, "VmSize:");
         threads = status_kb(st, "Threads:");
     }
-    long anon = status_kb(st, "RssAnon:"), m_used = -1, m_free = -1, m_map = -1;
-    malloc_kb(&m_used, &m_free, &m_map);
+    long anon = status_kb(st, "RssAnon:"), swap = status_kb(st, "VmSwap:"), m_used = -1, m_free = -1, m_map = -1;
+    heap_kb(&m_used, &m_free, &m_map);
     if (!read_file("/proc/meminfo", mi, sizeof mi)) avail = status_kb(mi, "MemAvailable:");
     unsigned long long ticks = cpu_ticks();
     Uint32 now = SDL_GetTicks();
@@ -214,11 +196,15 @@ static void beat(void *ud)
     sw_stats(&sw);
     fprintf(stderr, "diag %s up %u s rss %ld kB vsz %ld kB threads %ld fds %d cpu %.1f %% sys %ld kB page %s log %ld kB "
             "anon %ld kB malloc %ld kB free %ld kB mmap %ld kB tex %zu kB img %zu kB text %zu kB layer %zu kB "
-            "glyph %zu kB texts %d emo %zu kB pers %d sw %d/%d bridge %zu kB\n",
+            "glyph %zu kB texts %d emo %zu kB pers %d sw %d/%d bridge %zu kB swap %ld kB frames %llu loops %llu\n",
             when, now / 1000, rss, vsz, threads, count_fds(), cpu, avail, page, ftell(stderr) / 1024,
             anon, m_used, m_free, m_map, pf->tex_bytes >> 10, pf->img_bytes >> 10, pf->text_bytes >> 10,
             pf->layer_bytes >> 10, pf->glyph_bytes >> 10,   /* texture sizes beside malloc */
-            texts, em.bytes >> 10, em.personal, sw.users, sw.sets_kept, bridge_mem_bytes() >> 10);
+            texts, em.bytes >> 10, em.personal, sw.users, sw.sets_kept, bridge_mem_bytes() >> 10, swap,
+            pf->frames - last_frames, pf->loops - last_loops);
+    last_frames = pf->frames;
+    last_loops = pf->loops;
+    heap_look(m_free, rss);
 }
 
 static void on_foreground(int ev, int on, void *data, void *ud)

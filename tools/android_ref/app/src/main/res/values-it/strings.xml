@@ -18,20 +18,18 @@
     <string name="pref_notification_font_size">Dimensione del testo</string>
     <string name="pref_notification_type_title">Tipo</string>
     <string name="pref_summary_Notification">Nell\'app puoi impostare dei canali come preferiti. Compariranno prima nella sezione \"Canali seguiti\" e potrai limitare le notifiche solo a questi canali.</string>
-    <string name="pref_summary_autorefresh">Dopo aver guardato uno stream, una registrazione, una categoria o un canale per i minuti impostati, alla chiusura la schermata di partenza (Home o categoria) viene aggiornata.</string>
+    <string name="pref_summary_autorefresh">Dopo questo tempo in una diretta, una registrazione o un canale, la categoria sottostante si ricarica al ritorno. La Home lo fa sempre.</string>
     <string name="pref_summary_clear_vod_history">Cancella tutta la cronologia delle registrazioni. Non influisce sul punto di ripresa di ogni registrazione.</string>
     <string name="pref_summary_double_tap_back">Per evitare chiusure accidentali</string>
     <string name="pref_summary_filter_tip">\"Filtra categorie\" nasconde anche i singoli stream trasmessi in quella categoria</string>
     <string name="pref_summary_filtering_exclude">Questi elementi vengono nascosti e non compaiono in nessuna lista</string>
-    <string name="pref_summary_live_notification">Avvisa mentre ShrugTV è aperto quando uno streamer che segui va in diretta.</string>
-    <string name="pref_summary_live_notification3">Se \"Notifica di prova\" non mostra nulla (dovrebbe), controlla che le notifiche siano attive per questa app: Impostazioni Android → App → App scaricate → ShrugTV. Le notifiche devono essere attivate.</string>
+    <string name="pref_summary_live_notification">Breve notifica quando un canale seguito va in diretta, finché ShrugTV è aperto. Con la scheda qui sopra disattivata, anche durante la visione.</string>
     <string name="pref_tip">Suggerimento:</string>
     <string name="settings_guide">Guida</string>
     <string name="settings_guide_show">Mostra la guida</string>
     <string name="pref_title_Live_Notification">Notifica</string>
     <string name="pref_title_Notification">Notifiche</string>
     <string name="pref_title_accent_color">Colore di accento</string>
-    <string name="pref_title_auto_refresh">Aggiornamento automatico</string>
     <string name="pref_title_chatsettings">Chat</string>
     <string name="pref_title_clear_vod_history">Cancella la cronologia delle registrazioni</string>
     <string name="pref_title_default_VOD_video_quality">Qualità predefinita delle registrazioni</string>
@@ -41,7 +39,6 @@
     <string name="pref_title_filter_categories">Filtra categorie</string>
     <string name="pref_title_filter_channels">Filtra canali</string>
     <string name="pref_title_filter_reruns">Filtra le repliche</string>
-    <string name="pref_title_filtering">Nascondi nella Home</string>
     <string name="pref_title_filtering_exclude">Escludi</string>
     <string name="pref_title_appearance">Aspetto</string>
     <string name="pref_title_languagestream">Lingue degli stream</string>
@@ -53,12 +50,11 @@
     <string name="pref_title_show_incoming_raid_notification">Mostra la notifica dei raid in arrivo</string>
     <string name="pref_title_stream_preview_quality">Qualità dell\'anteprima</string>
     <string name="pref_title_use_filtering">Usa i filtri</string>
-    <string name="pref_title_vod_history">Cronologia registrazioni</string>
     <string name="settings_notification_type_detailed">Dettagliata</string>
     <string name="settings_notification_type_minimal">Minima</string>
     <string name="settings_summaryOFF_chat_show_subscriptions">I messaggi di abbonamento sono nascosti</string>
     <string name="settings_summaryON_chat_show_subscriptions">I messaggi di abbonamento compaiono nella chat</string>
-    <string name="settings_summary_chat_recent_messages">Carica i messaggi precedenti di ogni canale a cui accedi tramite il servizio di terzi \"https://recent-messages.robotty.de\". Attivando questa opzione lo accetti e acconsenti all\'uso di questa funzione.</string>
+    <string name="settings_summary_chat_recent_messages">Carica gli ultimi messaggi di un canale dal servizio di terzi https://recent-messages.robotty.de, che riceve il nome del canale. Attivo di fabbrica.</string>
     <string name="settings_summary_chat_show_timestamp">Ora nella chat live (24 ore), posizione nelle registrazioni</string>
     <string name="settings_title_chat_background_opacity">Opacità dello sfondo della chat</string>
     <string name="settings_title_chat_default_position">Posizione predefinita della chat</string>
@@ -102,7 +98,7 @@
     <string name="settings_player_info_corner">Info del canale in alto a sinistra</string>
     <string name="settings_player_info_corner_summary">Immagine del profilo, spettatori, durata della diretta, categoria e titolo mentre la barra dei comandi è aperta</string>
     <string name="settings_player_bar_labels">Nomi nella barra dei comandi</string>
-    <string name="settings_player_bar_labels_highlighted">Solo sotto il pulsante selezionato (entrano più pulsanti)</string>
+    <string name="settings_player_bar_labels_highlighted">Solo il selezionato (entrano più pulsanti)</string>
     <string name="settings_player_bar_labels_all">Sotto ogni pulsante</string>
     <string name="settings_switcher_screen">Selettore dei canali</string>
     <string name="settings_switcher_screen_summary">Quali liste scorrono Su/Giù</string>
@@ -130,7 +126,7 @@
     <string name="settings_player_end_suggest">Suggerisci soltanto il canale successivo (OK per passare)</string>
     <string name="settings_player_end_off">Non fare nulla</string>
     <string name="settings_player_raid_summary">Quando il canale fa un raid su un altro, una scheda propone di seguirlo: OK per unirti, Indietro per restare</string>
-    <string name="settings_chat_layout_tip">Scegli dove va la chat in Chat → Layout → \"Layout della chat\": accanto al video (non copre nulla), sopra il video o trasparente. Nel player, il pulsante \"Layout della chat\" nella barra dei comandi alterna con una pressione tra accanto al video e sopra il video; \"Altro\" → \"Regola la chat\" cambia layout, larghezza e lato in tempo reale con ◀ ▶.</string>
+    <string name="settings_chat_layout_tip">Dove va la chat: accanto al video (non copre nulla), sopra il video o trasparente. Nel player, il pulsante \"Layout della chat\" nella barra dei comandi alterna con una pressione tra accanto al video e sopra il video; \"Altro\" → \"Regola la chat\" cambia layout, larghezza e lato in tempo reale con ◀ ▶.</string>
     <string name="settings_chat_highlight_tip">Separa parole o nomi utente con virgole, maiuscole e minuscole non contano. Le parole ricevono uno sfondo, i messaggi di questi utenti (e dello streamer, dei moderatori o dei VIP se attivato) una barra a sinistra e uno sfondo chiaro, tutto nel colore di evidenziazione. Le menzioni del tuo nome sono sempre evidenziate.</string>
     <string name="settings_mqtt_category">Home Assistant (MQTT)</string>
     <string name="settings_mqtt_connection_category">Connessione</string>
@@ -162,7 +158,7 @@
     <string name="settings_mqtt_entities_category">Entità in Home Assistant</string>
     <string name="settings_mqtt_entities_tip">Scegli quali entità ricevere in Home Assistant. Disattivare un gruppo rimuove le sue entità da Home Assistant in modo pulito, riattivarlo le riporta. Nelle impostazioni del browser ogni gruppo mostra quante entità contiene.</string>
     <string name="settings_mqtt_entities_info">Cosa è in riproduzione</string>
-    <string name="settings_mqtt_entities_info_summary">Stato, canale, titolo, categoria, spettatori, durata della diretta</string>
+    <string name="settings_mqtt_entities_info_summary">Stato, canale, titolo, categoria, spettatori, durata della diretta, schermo non necessario</string>
     <string name="settings_mqtt_entities_avatar">Immagine del canale</string>
     <string name="settings_mqtt_entities_avatar_summary">Immagine del profilo del canale in riproduzione</string>
     <string name="settings_mqtt_entities_preview">Anteprima dello stream</string>
@@ -170,14 +166,14 @@
     <string name="settings_mqtt_entities_followed">Canali seguiti</string>
     <string name="settings_mqtt_entities_followed_summary">Due sensori con i canali che segui e chi è in diretta (titolo, gioco, spettatori) come attributi, per una dashboard dinamica; il topic si aggiorna ogni minuto finché l’app è aperta</string>
     <string name="settings_mqtt_entities_events">Eventi</string>
-    <string name="settings_mqtt_entities_events_summary">Raid, stream terminato, canale seguito in diretta – per le automazioni</string>
+    <string name="settings_mqtt_entities_events_summary">Raid, stream terminato, canale seguito in diretta, cambio di categoria – per le automazioni</string>
     <string name="settings_companion_category">Telefono e browser</string>
     <string name="settings_companion_tip">Il telefono come telecomando e tastiera, senza app: attiva, scegli «Collega un telefono» e scansiona il codice QR nella stessa Wi-Fi. Il telefono mostra cosa va in onda, comanda la TV, scrive in chat e invia canali. Nel browser di un computer (indirizzo e PIN accanto al QR) cambi ogni impostazione e segui il log dal vivo. I dispositivi associati si ricollegano da soli.</string>
-    <string name="settings_companion_enabled">Telefono come telecomando</string>
+    <string name="settings_companion_enabled">Telefono e browser</string>
     <string name="settings_companion_pair">Collega un telefono</string>
     <string name="settings_companion_pair_summary">Mostra un codice QR e un PIN per il telefono</string>
     <string name="settings_companion_chat">Consenti la chat dal telefono</string>
-    <string name="settings_companion_chat_summary">I messaggi vengono inviati con l\'account Twitch di questo TV</string>
+    <string name="settings_companion_chat_summary">I telefoni associati scrivono con l\'account Twitch di questo TV</string>
     <string name="settings_companion_settings">Consenti le impostazioni dal browser</string>
     <string name="settings_companion_settings_summary">I telefoni e i computer collegati possono cambiare tutte le impostazioni di questa app</string>
     <string name="settings_companion_skin">Skin della TV sulla pagina del telefono</string>
@@ -187,7 +183,7 @@
     <string name="settings_companion_disconnect">Dimentica tutti i dispositivi</string>
     <string name="settings_companion_disconnect_summary">Ogni telefono e computer dovrà inquadrare di nuovo il codice QR o inserire il PIN</string>
     <string name="settings_companion_require_pin">Richiedi il PIN</string>
-    <string name="settings_companion_require_pin_summary">Attivo: un telefono o un computer deve essere associato una volta con il codice QR o il PIN. Disattivo (predefinito): ogni dispositivo della tua rete domestica apre subito la pagina all\'indirizzo indicato e può usare il telecomando, la chat con l\'account Twitch di questo TV e, se consentito più sotto, tutte le impostazioni. Mai raggiungibile dall\'esterno della tua rete.</string>
+    <string name="settings_companion_require_pin_summary">Attivo: un telefono o un computer deve essere associato una volta con il codice QR o il PIN. Disattivo (predefinito): ogni dispositivo della tua rete domestica apre subito la pagina all\'indirizzo indicato e può usare il telecomando, leggere la chat e, se consentito più sotto, modificare tutte le impostazioni; solo uno associato può scrivere in chat. Mai raggiungibile dall\'esterno della tua rete.</string>
     <string name="settings_companion_remember">Ricorda i dispositivi collegati</string>
     <string name="settings_companion_remember_summary">I telefoni e i computer associati una volta si riconnettono da soli, anche dopo un riavvio, senza un nuovo codice</string>
     <string name="settings_companion_devices_summary">Telefoni e computer ricordati, con l\'ultimo utilizzo; rimuovi i singoli dispositivi</string>
@@ -199,9 +195,8 @@
     <string name="companion_devices_paired">Associato %1$s</string>
     <string name="companion_devices_just_now">proprio ora</string>
     <string name="companion_devices_confirm">Premi di nuovo OK per rimuovere questo dispositivo</string>
-    <string name="settings_chat_look_category">Aspetto</string>
     <string name="settings_chat_look_tip">Rende la chat più leggibile dal divano (come l\'estensione 7TV per browser): colori dei nomi (come scelti, resi leggibili o tutti nel colore di accento), sfondi delle righe alternati, una linea sottile tra i messaggi, spaziatura compatta per più messaggi sullo schermo e badge attivi o no. Le modifiche valgono dal prossimo canale che apri.</string>
-    <string name="settings_clock_summary">Mostra l\'ora in alto a destra mentre la barra dei comandi del player è aperta. Formato e data più sotto; gli orologi mondiali non hanno ancora effetto.</string>
+    <string name="settings_clock_summary">In alto a destra nel player finché la barra dei comandi è aperta. Automatico: 24 ore, in inglese 12.</string>
     <string name="settings_vod_chapters">Categorie delle registrazioni</string>
     <string name="settings_vod_chapters_summary">Segna sulla timeline le categorie (giochi) di una registrazione e aggiunge pulsanti e tasti (canale su/giù, successivo/precedente) per passare alla categoria successiva o precedente. Premendo più volte sinistra/destra lo spostamento procede a passi sempre più grandi.</string>
     <string name="settings_chat_vod_chat">Chat per le registrazioni</string>
@@ -244,8 +239,6 @@
     <string name="settings_chat_highlight_vips_summary">Messaggi dei VIP con barra e sfondo</string>
     <string name="settings_chat_highlight_color">Colore di evidenziazione</string>
     <string name="settings_chat_highlight_color_summary">Per parole, utenti e ruoli evidenziati</string>
-    <string name="settings_chat_history_category">Cronologia della chat</string>
-    <string name="settings_chat_history_tip">Mostra gli ultimi messaggi precedenti all\'apertura del canale, così la chat non è vuota all\'inizio. Provengono dal servizio di terzi recent-messages.robotty.de, che conserva i messaggi recenti dei canali pubblici di Twitch; finché è attivo, il nome del canale viene inviato lì. Attivo per impostazione predefinita.</string>
     <string name="clips_empty">Nessuna clip trovata. Prova un periodo più lungo o più canali.</string>
     <string name="clips_empty_favorites">Nessuna clip dai tuoi preferiti. Metti la stella ai canali o passa a tutti quelli che segui.</string>
     <string name="clips_source_followed">Tutti i seguiti</string>
@@ -335,13 +328,13 @@
     <string name="info_privacy_intro">ShrugTV non ha un proprio server e non raccoglie dati per sé. Questa pagina elenca cosa è salvato su questo dispositivo e quali servizi l\'app contatta direttamente. Ognuno di essi riceve il tuo indirizzo IP e i dettagli tecnici della richiesta.</string>
     <string name="info_privacy_h_controller">Chi è responsabile</string>
     <string name="info_privacy_h_device">Salvato su questo dispositivo</string>
-    <string name="info_privacy_device">L\'accesso a Twitch (token di accesso), le tue impostazioni, i preferiti, l\'avanzamento dei video, le statistiche di visione (quali canali hai guardato, quando e per quanto tempo; conservate 25 mesi, in un database non incluso nei backup, eliminabili nella pagina Statistiche) e un log locale degli errori. Niente di tutto ciò lascia il dispositivo. La disconnessione rimuove l\'accesso; cancellare i dati dell\'app nelle impostazioni di sistema rimuove tutto.</string>
+    <string name="info_privacy_device">L\'accesso a Twitch (token di accesso), le tue impostazioni, i preferiti, l\'avanzamento dei video, le statistiche di visione (quali canali hai guardato, quando e per quanto tempo; conservate 25 mesi, eliminabili nella pagina Statistiche) e un log locale degli errori. Niente di tutto ciò lascia il dispositivo. La disconnessione rimuove l\'accesso; cancellare i dati dell\'app nelle impostazioni di sistema rimuove tutto.</string>
     <string name="info_privacy_h_twitch">Twitch</string>
-    <string name="info_privacy_twitch">Stream, video, chat, dati dei canali, accesso ed eventi live arrivano direttamente da Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc-ws.chat.twitch.tv, eventsub.wss.twitch.tv, static-cdn.jtvnw.net; le registrazioni e le loro anteprime di avanzamento, dai server video indicati da Twitch, su cloudfront.net). Twitch tratta questi dati secondo la propria informativa sulla privacy (twitch.tv/p/legal/privacy-notice). Base giuridica: art. 6, par. 1, lett. b) GDPR, l\'uso di Twitch da te richiesto.</string>
+    <string name="info_privacy_twitch">Stream, video, clip, chat, dati dei canali e accesso arrivano direttamente da Twitch Interactive, Inc. (id.twitch.tv, api.twitch.tv, gql.twitch.tv, usher.ttvnw.net, irc.chat.twitch.tv; le immagini, da static-cdn.jtvnw.net e clips-media-assets2.twitch.tv; il video in diretta, dai server video indicati da Twitch, su ttvnw.net; le registrazioni, le loro anteprime di avanzamento e le clip, da quelli su cloudfront.net). L\'app legge la chat senza il tuo accesso e con una connessione cifrata; senza cifratura solo se la rete non ne lascia passare. Twitch tratta questi dati secondo la propria informativa sulla privacy (twitch.tv/p/legal/privacy-notice). Base giuridica: art. 6, par. 1, lett. b) GDPR, l\'uso di Twitch da te richiesto.</string>
     <string name="info_privacy_h_emotes">Servizi di emote</string>
-    <string name="info_privacy_emotes">Per mostrare nella chat le emote di terzi, l\'app carica elenchi e immagini di emote da BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) e 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Questi servizi vengono a sapere quale canale stai guardando. Base giuridica: art. 6, par. 1, lett. f) GDPR, la chat mostrata come su Twitch.</string>
+    <string name="info_privacy_emotes">Per mostrare nella chat le emote di terzi, l\'app carica elenchi e immagini di emote da BetterTTV (api.betterttv.net, cdn.betterttv.net, sockets.betterttv.net), FrankerFaceZ (api.frankerfacez.com, cdn.frankerfacez.com) e 7TV (7tv.io, cdn.7tv.app, events.7tv.io). Questi servizi vengono a sapere quale canale stai guardando. Le GIF inviate nella chat provengono da Giphy (giphy.com e sottodomini), che vede quindi il tuo indirizzo IP; «Mostra le GIF» nelle impostazioni delle emote le disattiva. Base giuridica: art. 6, par. 1, lett. f) GDPR, la chat mostrata come su Twitch.</string>
     <string name="info_privacy_h_optional">Altri servizi</string>
-    <string name="info_privacy_optional">Cronologia della chat: quando apri una chat, recent-messages.robotty.de fornisce gli ultimi messaggi del canale e così sa di quale canale si tratta. Attiva per impostazione predefinita; puoi disattivarla nelle impostazioni della chat. Controllo aggiornamenti (versione pubblica): una volta al giorno l\'app scarica da github.com l\'elenco dell\'ultima versione; GitHub vede il tuo indirizzo IP. Attivo per impostazione predefinita; Impostazioni → App → Cerca aggiornamenti lo disattiva. Home Assistant: l\'app si collega al broker MQTT che indichi. Pagina per il telefono: l\'app apre una piccola pagina web nella tua rete domestica. Entrambe sono disattivate finché non le attivi nelle impostazioni. Base giuridica per la cronologia della chat e il controllo aggiornamenti: art. 6, par. 1, lett. f) GDPR, una chat che non inizia vuota e l\'avviso delle nuove versioni.</string>
+    <string name="info_privacy_optional">Cronologia della chat: quando apri una chat, recent-messages.robotty.de fornisce gli ultimi messaggi del canale e così sa di quale canale si tratta. Attiva per impostazione predefinita; puoi disattivarla nelle impostazioni della chat. Controllo aggiornamenti (versione pubblica): una volta al giorno l\'app scarica da github.com e release-assets.githubusercontent.com l\'elenco dell\'ultima versione, e la nuova versione stessa solo quando premi «Installa ora» (Windows e Android); GitHub vede il tuo indirizzo IP. Attivo per impostazione predefinita; Impostazioni → App → Cerca aggiornamenti lo disattiva. Home Assistant: l\'app si collega al broker MQTT che indichi. Pagina per il telefono: l\'app apre una piccola pagina web nella tua rete domestica. Entrambe sono disattivate finché non le attivi nelle impostazioni. Base giuridica per la cronologia della chat e il controllo aggiornamenti: art. 6, par. 1, lett. f) GDPR, una chat che non inizia vuota e l\'avviso delle nuove versioni.</string>
     <string name="info_privacy_h_rights">I tuoi diritti</string>
     <string name="info_privacy_rights">Hai diritto di accesso, rettifica, cancellazione, limitazione e opposizione (artt. da 15 a 21 GDPR) e di proporre reclamo a un\'autorità di controllo per la protezione dei dati. Poiché l\'app conserva i tuoi dati solo sul tuo dispositivo, la maggior parte di questi diritti li eserciti tu stesso disconnettendoti o cancellando i dati dell\'app. Per i dati detenuti da Twitch o dai servizi di emote, rivolgiti a loro.</string>
     <string name="info_licences_intro">ShrugTV è realizzato con i seguenti componenti open source. Grazie ai loro autori.</string>
@@ -454,7 +447,7 @@
     <string name="companion_pair_step_3">Oppure apri questo indirizzo in un browser e inserisci il PIN</string>
     <string name="companion_pin">PIN %1$s</string>
     <string name="companion_qr_valid">Valido per 2 minuti e un solo telefono. Indietro chiude.</string>
-    <string name="companion_no_network">Nessuna rete: collega il TV al Wi-Fi o a Ethernet e attiva \"Telefono come telecomando\" nelle impostazioni.</string>
+    <string name="companion_no_network">Nessuna rete: collega il TV al Wi-Fi o a Ethernet e attiva \"Telefono e browser\" nelle impostazioni.</string>
     <string name="companion_phone_connected">Telefono collegato: %1$s</string>
     <string name="player_more_phone">Telefono</string>
     <string name="player_btn_back10">−10 s</string>
@@ -517,10 +510,8 @@
     <string name="dialog_menu_history_added">Aggiunto alla cronologia</string>
     <string name="dialog_menu_history_remove">Rimuovi dalla cronologia delle dirette</string>
     <string name="dialog_menu_history_removed">Rimosso dalla cronologia</string>
-    <string name="dialog_menu_use_filters">Usa i filtri</string>
     <string name="dialog_menu_hide_channel">Nascondi il canale</string>
     <string name="dialog_menu_hide_category">Nascondi la categoria</string>
-    <string name="dialog_menu_hide_reruns">Nascondi le repliche</string>
     <string name="settings_account">Account</string>
     <string name="settings_signed_in">%1$s · connesso</string>
     <string name="settings_not_signed_in">Non connesso</string>
@@ -554,22 +545,20 @@
     <string name="settings_pref_language_row_games">Usa la \"Riga lingua degli stream\" nelle categorie</string>
     <string name="settings_pref_language_row_primary">Metti la riga della lingua come prima riga nella categoria</string>
     <string name="settings_pref_select_language">Seleziona la lingua</string>
-    <string name="settings_pref_live_history">Cronologia delle dirette</string>
     <string name="settings_pref_watch_stats_category">Statistiche</string>
     <string name="settings_pref_watch_stats">Registra le statistiche di visione</string>
     <string name="settings_pref_watch_stats_card">Riepilogo a inizio mese</string>
     <string name="settings_pref_watch_stats_card_summary">Nei primi giorni del mese la Home mostra una volta una scheda con gli ultimi 30 giorni.</string>
-    <string name="settings_pref_watch_stats_summary">Conta quali canali guardi e per quanto tempo, solo su questo dispositivo e non nei backup. Il pulsante Statistiche nella Home le mostra; l\'eliminazione si fa lì. Una sessione conta da un minuto.</string>
+    <string name="settings_pref_watch_stats_summary">Conta quali canali guardi e per quanto tempo, solo su questo dispositivo. Il pulsante Statistiche nella Home le mostra; l\'eliminazione si fa lì. Una sessione conta da un minuto.</string>
     <string name="settings_pref_start_last_channel">Apri l\'ultimo canale all\'avvio</string>
     <string name="settings_pref_start_last_channel_summary">All\'avvio dell\'app si apre subito l\'ultimo stream guardato se è in diretta; altrimenti arrivi nella Home. Indietro dal player porta alla Home. Vengono ricordati solo gli stream avviati con questa opzione attiva, e solo su questo dispositivo.</string>
     <string name="settings_pref_use_auto_refresh">Usa l\'aggiornamento automatico</string>
-    <string name="settings_pref_minutes">Minuti</string>
-    <string name="settings_pref_auto_refresh_tip">Puoi avviare un aggiornamento tenendo premuta una scheda. Funziona nella Home e nelle categorie. Unica eccezione è la riga Canali seguiti: la pressione lunga imposta il canale come preferito.</string>
+    <string name="settings_pref_minutes">Aggiorna dopo (minuti)</string>
     <string name="settings_pref_video_card_size">Dimensione delle schede video</string>
     <string name="settings_pref_stream_preview_category">Anteprima dello stream</string>
     <string name="settings_pref_show_stream_preview">Mostra l\'anteprima dello stream</string>
     <string name="settings_pref_show_stream_preview_summary">Nelle schede della Home, delle categorie o della ricerca puoi guardare un\'anteprima dello stream selezionato</string>
-    <string name="settings_pref_clear_history">Cancella la cronologia</string>
+    <string name="settings_pref_clear_history">Cancella la cronologia delle dirette</string>
     <string name="settings_pref_favorites_first">Preferiti prima degli stream seguiti</string>
     <string name="settings_pref_favorites_first_summary">I tuoi canali preferiti (⭐) compaiono prima della sezione degli stream seguiti</string>
     <string name="settings_pref_filter_users">Filtra utenti</string>
@@ -577,15 +566,12 @@
     <string name="settings_pref_filter_words">Filtra parole</string>
     <string name="settings_pref_filter_words_dialog">non distingue maiuscole e minuscole, separa le parole con una virgola</string>
     <string name="settings_pref_filter_bots">Nascondi i bot</string>
-    <string name="settings_pref_clock">Impostazioni dell\'orologio</string>
-    <string name="settings_pref_show_clock">Mostra l\'orologio</string>
-    <string name="settings_pref_time_format">Formato dell’orologio</string>
+    <string name="settings_pref_clock">Orologio</string>
+    <string name="settings_pref_time_format">Ora</string>
     <string name="settings_pref_date_format">Formato data</string>
-    <string name="settings_pref_local_clock">Orologio locale</string>
-    <string name="settings_pref_show_local_time">Mostra l\'ora locale</string>
-    <string name="settings_pref_show_local_date">Mostra la data locale</string>
-    <string name="settings_pref_use_live_notification">Usa la notifica di diretta</string>
-    <string name="settings_pref_live_card">Avviso di diretta nel player</string>
+    <string name="settings_pref_show_local_date">Mostra la data</string>
+    <string name="settings_pref_use_live_notification">Su tutte le altre pagine: notifica</string>
+    <string name="settings_pref_live_card">Durante la visione: scheda nel player</string>
     <string name="settings_summary_live_card">Mentre guardi, una scheda compare quando un canale seguito va in diretta (al massimo ogni 2 minuti, per 10 secondi). OK per passare, Indietro per restare.</string>
     <string name="settings_pref_favorites_only">Mostra solo i miei canali preferiti</string>
     <string name="settings_pref_tip_favorites">Suggerimento: canali preferiti</string>
@@ -619,25 +605,18 @@
     <string name="preview_msg_4">Questo messaggio è stato rimosso</string>
     <string name="preview_msg_5">Prima volta qui, adoro il setup</string>
     <string name="preview_msg_6">Grazie a tutti per essere entrati</string>
-    <string name="pref_title_home">Home</string>
-    <string name="pref_title_player">Player</string>
-    <string name="pref_title_connections">Connessioni</string>
     <string name="pref_title_advanced">Avanzate</string>
     <string name="pref_title_about">App</string>
     <string name="cat_home_start">Avvio</string>
     <string name="cat_home_content">Schermata Home</string>
-    <string name="cat_language">Lingua</string>
-    <string name="cat_quality">Qualità e video</string>
-    <string name="cat_controls">Comandi</string>
     <string name="cat_live">Comportamento in diretta</string>
     <string name="cat_protection">Protezione dello schermo</string>
     <string name="cat_layout">Layout</string>
-    <string name="cat_events">Eventi e messaggi</string>
     <string name="settings_show_advanced">Mostra le impostazioni avanzate</string>
-    <string name="settings_show_advanced_summary">Mostra le impostazioni usate di rado (tempi, dettagli 7TV, topic MQTT, aspetto delle notifiche) e la pagina \"Avanzate\". Nascondendole non si disattiva nulla.</string>
+    <string name="settings_show_advanced_summary">Mostra le impostazioni usate di rado: singoli colori, grafici delle statistiche, tempi, dettagli 7TV, topic MQTT. Nascondendole non si disattiva nulla.</string>
     <string name="settings_verbose_log">Log dettagliato</string>
     <string name="settings_verbose_log_summary">Scrive nel log pagine, tasti, passaggi del player ed eventi di finestra e di rete per la ricerca dei problemi. Mai token, password o ciò che digiti. Il log cresce più in fretta finché è attivo.</string>
-    <string name="settings_home_tip" formatted="false">La Home riunisce ciò che vedi per primo: avvio, righe, cosa nascondere, aggiornamento e dimensione delle schede; l’anteprima a destra mostra schede e schermata d’avvio. Le registrazioni viste al 90 % sono attenuate o nascoste. Il tasto menu (≡) apre il menu di una scheda, un canale o un clip, come tenere premuto OK; altrove cambia la vista o apre «Altro» nel player.</string>
+    <string name="settings_home_tip" formatted="false">Cosa mostra la Home e quanto in grande. Il tasto menu (≡) apre il menu di una scheda, un canale o un clip, come tenere premuto OK; altrove cambia la vista o apre «Altro» nel player.</string>
     <string name="settings_quality_tip">La qualità predefinita per le dirette e per le registrazioni, la bassa latenza e l\'adattamento della frequenza dei fotogrammi. Nel player il pulsante Qualità la cambia per lo stream che stai guardando.</string>
     <string name="settings_live_tip">Cosa fa il player con una diretta: il pulsante Torna alla diretta, il riavvolgimento della diretta, il riavvio automatico di uno stream bloccato, il pulsante replay e cosa succede quando uno stream termina o inizia un raid.</string>
     <string name="pref_title_row_order">Ordine delle righe</string>
@@ -654,7 +633,7 @@
     <string name="settings_quiet_from">Dalle</string>
     <string name="settings_quiet_to">Alle</string>
     <string name="settings_update_check">Cerca aggiornamenti</string>
-    <string name="settings_update_check_summary">Una volta al giorno l\'app chiede alla pagina delle versioni di ShrugTV su GitHub se esiste una versione più recente e te lo dice. Non scarica né installa nulla; GitHub vede il tuo indirizzo IP. Attivato per impostazione predefinita.</string>
+    <string name="settings_update_check_summary">Una volta al giorno l\'app chiede alla pagina delle versioni di ShrugTV su GitHub se esiste una versione più recente e te lo dice. Non scarica né installa nulla da sola; GitHub vede il tuo indirizzo IP. Attivato per impostazione predefinita.</string>
     <string name="settings_update_check_now">Controlla ora</string>
     <string name="settings_update_check_now_summary">Chiede subito, senza il limite giornaliero</string>
     <string name="update_available">La versione %1$s è disponibile: %2$s</string>
@@ -667,12 +646,12 @@
     <string name="update_install">Installa ora</string>
     <string name="update_downloading">Download in corso … %1$d %%</string>
     <string name="update_verifying">Controllo del download …</string>
-    <string name="update_need_permission">Consenti a ShrugTV di installare app nella schermata successiva, poi torna e riprova</string>
-    <string name="update_permission_unavailable">Questa TV non ha una schermata per quel permesso. Attiva «Installa app sconosciute» per ShrugTV nelle impostazioni di sistema o usa il codice Downloader</string>
-    <string name="update_no_file">Questa versione non ha checksum o file per l\'app. Usa il codice QR o il codice Downloader</string>
-    <string name="update_bad_checksum">Il download non corrisponde al checksum ed è stato eliminato</string>
+    <string name="update_need_permission">Consenti a ShrugTV di installare app nella schermata successiva, poi torna e riprova.</string>
+    <string name="update_permission_unavailable">Questa TV non ha una schermata per quel permesso. Attiva «Installa app sconosciute» per ShrugTV nelle impostazioni di sistema o usa il codice Downloader.</string>
+    <string name="update_no_file">Questa versione non ha checksum o file per l\'app. Usa il codice QR o il codice Downloader.</string>
+    <string name="update_bad_checksum">Il download non corrisponde al checksum ed è stato eliminato.</string>
     <string name="update_install_failed">Installazione non riuscita: %1$s</string>
-    <string name="update_download_failed">Download non riuscito, riprova più tardi</string>
+    <string name="update_download_failed">Download non riuscito, riprova più tardi.</string>
     <string name="update_up_to_date">ShrugTV è aggiornato</string>
     <string name="update_failed">Impossibile cercare aggiornamenti, riprova più tardi</string>
     <string name="settings_clear_caches">Svuota le cache</string>
@@ -686,7 +665,7 @@
     <string name="theme_preview">Anteprima</string>
     <string name="theme_preview_line">Il tuo design, dal vivo: ogni modifica compare qui e in tutta l\'app subito.</string>
     <string name="theme_skin">Tema</string>
-    <string name="theme_skin_summary">Un tema imposta insieme colori, angoli, focus e carattere. Sceglierne uno cancella le tue modifiche qui sotto; poi regola i singoli valori come preferisci. Temi personali, esportazione e importazione: nel browser sul telefono (Impostazioni → Connessioni → Telefono e browser).</string>
+    <string name="theme_skin_summary">Un tema imposta insieme colori, angoli, focus e carattere. Sceglierne uno cancella le tue modifiche qui sotto; poi regola i singoli valori come preferisci. Temi personali, esportazione e importazione: nel browser sul telefono (Impostazioni → Telefono e Home Assistant → Telefono e browser).</string>
     <string name="theme_group_colors">Colori</string>
     <string name="theme_group_shapes">Angoli e focus</string>
     <string name="theme_group_surfaces">Superfici</string>
@@ -719,11 +698,11 @@
     <string name="theme_background_style">Sfondo della pagina</string>
     <string name="theme_background_style_summary">Tinta unita, una sfumatura morbida o un accenno del colore di accento.</string>
     <string name="theme_font">Carattere</string>
-    <string name="theme_font_summary">Inter è incluso nell\'app; gli altri provengono dal dispositivo.</string>
+    <string name="theme_font_summary">Tutti i caratteri sono inclusi nell\'app.</string>
     <string name="theme_text_scale">Dimensione del testo</string>
-    <string name="theme_text_scale_summary">Tutto il testo dell\'app, in aggiunta alla dimensione impostata sul dispositivo.</string>
+    <string name="theme_text_scale_summary">Testo dell\'app; la chat ha una dimensione propria.</string>
     <string name="theme_animations">Animazioni</string>
-    <string name="theme_animations_summary">Disattivato: nessuna dissolvenza di immagini, pagine e schermata iniziale.</string>
+    <string name="theme_animations_summary">Ridotte: nessuna dissolvenza di immagini, pagine e schermata iniziale. Disattivate: non si muove più nulla, focus ed elenchi saltano e le emote della chat restano ferme.</string>
     <string name="theme_reset">Ripristina tutto al tema</string>
     <string name="theme_reset_none">Nessuna modifica, tutto proviene dal tema</string>
     <string name="theme_from_skin">Dal tema</string>
@@ -752,15 +731,14 @@
     <string name="status_retry">Riprova</string>
     <string name="settings_vods_seen">Registrazioni che ho guardato</string>
     <string name="settings_vods_seen_summary">Guardate fino al 90 % o più; nella pagina del canale e nelle righe della Home</string>
-    <string name="settings_rows_tip">Un gruppo per ogni riga della Home, nell’ordine della Home. «Mostra nella Home» attiva o disattiva una riga; «Sposta su» la porta su di un posto, la prima va in fondo. «Torna all’ordine predefinito» annulla ogni spostamento. Cosa mostrano le righe dei clip si imposta in Home → Clip.</string>
+    <string name="settings_rows_tip">OK attiva o disattiva una riga, ◀ ▶ la sposta; sul telefono lo fa «Sposta su». «Torna all’ordine predefinito» annulla ogni spostamento. Cosa mostrano le righe dei clip si imposta in «Clip e statistiche».</string>
     <string name="settings_row_move_up">Sposta su</string>
     <string name="settings_languages_tip">Una lingua di trasmissione per tutta l’app, scelta in «Seleziona la lingua». Con l’interruttore delle categorie attivo, ogni categoria ha una scheda con solo gli stream in quella lingua, e l’interruttore sotto apre le categorie su quella scheda. Anche i clip impostati su «Solo la lingua dei miei stream» la usano.</string>
-    <string name="settings_appearance_tip">Il tema definisce tutto l’aspetto; colori, forme, superfici e testo ne cambiano singole parti, e «Dal tema» torna a seguire il tema. L’anteprima mostra subito ogni modifica. «Ripristina tutto al tema» toglie le tue modifiche. Una nuova lingua riavvia le impostazioni perché cambi ogni schermata.</string>
-    <string name="settings_clock_tip">L’orologio in alto a destra nel player finché la sua barra è aperta. «Formato dell’orologio» (24 o 12 ore) vale anche per lo schermo a riposo, il formato della data per la riga della data. In «Orologio locale» attivi o disattivi ora e data.</string>
+    <string name="settings_appearance_tip">Il tema definisce tutto l’aspetto; colori, forme, superfici e testo ne cambiano singole parti, e «Dal tema» torna a seguire il tema. L’anteprima mostra subito ogni modifica. «Ripristina tutto al tema» toglie le tue modifiche.</string>
     <string name="settings_chat_filter_tip">Nasconde i messaggi della chat prima che compaiano: degli utenti e con le parole delle due liste, dei bot o i comandi. «Nascondi i bot» prende bot noti come Nightbot, moderatori il cui nome finisce in «bot» e tutti i comandi; «Nascondi i comandi della chat» solo i messaggi che iniziano con «!».</string>
     <string name="settings_pref_filter_bots_summary">Bot noti (es. Nightbot), moderatori il cui nome finisce in «bot» e tutti i comandi della chat (!…)</string>
     <string name="settings_developer_tip">Solo per la diagnosi. Tipo e variante di build e l’ID utente (un breve hash del tuo account) aiutano nelle segnalazioni di errori. Sei volte OK su «Tipo di build» esce dalla modalità sviluppatore, tre volte su «Variante di build» apre la pagina di debug.</string>
-    <string name="settings_about_tip">Versione e manutenzione: «Mostra le impostazioni avanzate» mostra le impostazioni usate di rado e il gruppo «Avanzate», «Svuota le cache» libera immagini e la Home salvata. Dove questa edizione cerca aggiornamenti, i suoi interruttori sono qui. Sei volte OK sul codice della versione attiva la modalità sviluppatore.</string>
+    <string name="settings_about_tip">Impostazioni usate di rado e aiuto per trovare errori. Sei volte OK sul codice della versione attiva la modalità sviluppatore.</string>
     <string name="settings_join_chat_summary">Spento: ShrugTV non entra in nessuna chat, né live né nelle registrazioni, e le impostazioni della chat qui sotto non hanno effetto</string>
     <string name="settings_show_chat_summary">Spento: la chat gira nascosta, la apri nel player</string>
     <string name="stats_total_label">Tempo guardato</string>
@@ -780,14 +758,10 @@
     <string name="stats_live_title">Dirette e registrazioni</string>
     <string name="stats_legend_live">Diretta</string>
     <string name="stats_legend_recordings">Registrazioni</string>
-    <string name="settings_stats_screen">Pagina delle statistiche</string>
-    <string name="settings_stats_screen_summary">Schede, grafici, formato dell\'ora ed elenchi dei più guardati</string>
     <string name="settings_stats_tip">Dà forma alla pagina delle statistiche (pulsante nella Home): periodo iniziale, quali schede appaiono, lunghezza delle classifiche, grafici e formato della durata. «Vista» sceglie uno di cinque aspetti; sulla pagina lo cambia il pulsante «Vista» o il tasto menu (≡). «Conserva i dati per» cancella le sessioni vecchie al prossimo avvio.</string>
-    <string name="settings_stats_cat_page">Pagina</string>
     <string name="settings_stats_cat_cards">Schede</string>
     <string name="settings_stats_cat_lists">Elenchi dei più guardati</string>
     <string name="settings_stats_cat_charts">Grafici</string>
-    <string name="settings_stats_cat_data">Dati</string>
     <string name="settings_stats_period">Si apre con</string>
     <string name="settings_stats_time_format">Formato della durata</string>
     <string name="settings_stats_compare">Confronta con il periodo precedente</string>
@@ -821,13 +795,13 @@
     <string name="stats_tab_30_days">Ultimi 30 giorni</string>
     <string name="stats_tab_year">Ultimo anno</string>
     <string name="stats_tab_month">Mese</string>
-    <string name="stats_empty">Ancora nulla registrato per questo periodo. La registrazione è iniziata con la versione 1.21; la pagina si riempie man mano che guardi (una sessione conta da un minuto).</string>
+    <string name="stats_empty">Ancora nulla registrato per questo periodo. La pagina si riempie man mano che guardi (una sessione conta da un minuto).</string>
     <string name="stats_vs_before">%1$s rispetto al periodo precedente</string>
     <string name="stats_top_channels">Canali più guardati</string>
     <string name="stats_top_categories">Categorie più guardate</string>
     <string name="stats_delete">Elimina le statistiche</string>
     <string name="stats_delete_confirm">Eliminare davvero? Ancora OK</string>
-    <string name="stats_hint">Salvate solo su questo dispositivo, non nei backup. Disattivabili nelle impostazioni.</string>
+    <string name="stats_hint">Salvate solo su questo dispositivo. Disattivabili nelle impostazioni.</string>
     <string name="home_nav_stats">Statistiche</string>
     <string name="home_stats_card_title">Ultimi 30 giorni: %1$s</string>
     <string name="home_stats_card_top">Più guardato: %1$s</string>
@@ -1018,8 +992,10 @@
         <item>In basso a destra</item>
     </string-array>
     <string-array name="display_time_format">
-        <item>Orologio a 12 ore</item>
-        <item>Orologio a 24 ore</item>
+        <item>Automatico</item>
+        <item>24 ore</item>
+        <item>12 ore</item>
+        <item>Disattivato</item>
     </string-array>
     <string-array name="display_video_card_size">
         <item>Normale (100%)</item>
@@ -1124,6 +1100,7 @@
     <string-array name="display_theme_animations">
         <item>Dal tema</item>
         <item>Attive</item>
+        <item>Ridotte</item>
         <item>Disattivate</item>
     </string-array>
     <string-array name="display_player_replay_seconds">

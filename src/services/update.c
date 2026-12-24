@@ -12,17 +12,21 @@
  * greyed out (it depends on the switch, as on Android); the companion's button still asks.
  *
  * The notice, only on the home screen and never over the player or another dialog: the first time per version a
- * dialog (webOS: "Open Homebrew Channel" / "Later"; Windows: the release page with "Open in browser" / "Later"
- *; Android: the release page as text); for a version already offered
+ * dialog (webOS: "Open Homebrew Channel" / "Later"; Android and an installed Windows app: "Install now" / "Later"
+ *, which opens the card of updcard.c; else the release page, on Windows with "Open in
+ * browser" / "Later"); for a version already offered
  * at most one toast a day. Not on home when the answer comes: asked again every 20 s while the app is in front. The
  * action "Check now" (settings) shows the dialog over the settings page for any newer version and otherwise the toast
  * "up to date" / "could not check".
+ *
+ * "Install now" is there only while update_key.h holds the public key of the release signature; without one, and in a
+ * portable copy, the notice names the release page.
  *
  * Only builds of the released edition ask (update_supported): a build rolled out another way has its own numbering, and
  * an offered "update" would replace it.
  *
  * State in priv/update.json (never in the settings export): {"last_check":ms,"latest":"3.2.0","notified":"3.2.0",
- * "toast":ms}. The companion's Version tab reads a snapshot under `lock` (httpd thread); everything else runs on the
+ * "toast":ms,"resume":ms}. The companion's Version tab reads a snapshot under `lock` (httpd thread); everything else runs on the
  * main thread.
  */
 #include "update.h"
@@ -45,6 +49,11 @@
 #include "strings_ids.h"
 #include "toast.h"
 #include "tr.h"
+#ifdef UPDATE_IN_APP
+#include "updget.h"
+#include "updinst.h"
+#include "update_key.h"
+#endif
 
 #include <pthread.h>
 #include <stdint.h>
@@ -65,6 +74,7 @@
 #define START_DELAY_MS  8000
 #define RETRY_MS        20000
 #define TOAST_MS        8000
+#define RESUME_MS       (10LL * 60 * 1000)
 
 static struct {
     int64_t last_check, toast_at;
@@ -75,6 +85,7 @@ static struct {
     int pending_ui;
     int started;            /* the start check ran */
     int requested;          /* update_check_now posted a check that has not started yet (companion: "checking") */
+    int resumed;            /* the app ended on Android's permission page: offer the version again at once */
     int dialogs, toasts;    /* shown since start (testdrive update_count) */
     AppTimer retry;
 } up;
@@ -98,12 +109,14 @@ static void load(void)
         up.toast_at = (int64_t)sj_num(o, "toast");
         snprintf(up.latest, sizeof up.latest, "%s", sj_str(o, "latest"));
         snprintf(up.notified, sizeof up.notified, "%s", sj_str(o, "notified"));
+        int64_t left = wall_ms() - (int64_t)sj_num(o, "resume");
+        up.resumed = left >= 0 && left < RESUME_MS;
     }
     sj_free(o);
     free(json);
 }
 
-static void save(void)
+static void save_resume(int64_t resume)
 {
     JsonW w;
     jw_init(&w, 0);
@@ -112,9 +125,36 @@ static void save(void)
     jw_kstr(&w, "latest", up.latest);
     jw_kstr(&w, "notified", up.notified);
     jw_kint(&w, "toast", up.toast_at);
+    if (resume) jw_kint(&w, "resume", resume);
     jw_end(&w);
     if (priv_write("update", jw_cstr(&w)) != 0) LOGW(TAG, "Could not save the update state");
     jw_free(&w);
+}
+
+static void save(void) { save_resume(0); }
+
+#ifdef UPDATE_IN_APP
+void update_expect_return(void) { save_resume(wall_ms()); }
+
+const char *update_pubkey(void)
+{
+#ifdef UPDINST_TEST
+    /* the key of tests/net/P38/install: everybody can compute its secret half (make.py there), so only this build
+     * knows it */
+    if (updinst_test) return "RWRURVNULS0tLXIwCizIsvVm3X6ao6sffZEBRD1QxYycCoTi6T2lXDV/";
+#endif
+    return UPDATE_PUBKEY;
+}
+#endif
+
+/* 1 = "Install now": the app can do it, and it can check what it installs */
+static int in_app(void)
+{
+#ifdef UPDATE_IN_APP
+    return updinst_can() && update_pubkey()[0];
+#else
+    return 0;
+#endif
 }
 
 /* ---- the notice ---- */
@@ -194,6 +234,9 @@ static void dialog_done(int choice, const char *text, void *ud)
 {
     (void)text; (void)ud;
     if (choice != 1) return;
+#ifdef UPDATE_IN_APP
+    if (in_app()) { update_card_open(up.latest); return; }
+#endif
 #ifdef SHRUG_WINDOWS
     if (SDL_OpenURL(UPDATE_RELEASES "/latest")) LOGW(TAG, "No browser for the release page: %s", SDL_GetError());
 #endif
@@ -202,9 +245,16 @@ static void dialog_done(int choice, const char *text, void *ud)
 
 static void show_dialog(void)
 {
-    char title[160], text[400];
+    char title[160], text[600];
     TRF(title, sizeof title, S_update_title, TA_S(up.latest));
     LOGI(TAG, "Offering version %s (running %s)", up.latest, app_version());
+#ifdef UPDATE_IN_APP
+    if (in_app()) {
+        TRF(text, sizeof text, updinst_asks() ? S_webos_updcard_android : S_webos_updcard_windows, TA_S(app_version()));
+        dialog_confirm(title, text, tr(S_update_install), tr(S_update_later), 0, dialog_done, NULL);
+        return;
+    }
+#endif
     if (hbchannel_ui()) {
         TRF(text, sizeof text, S_webos_update_hint, TA_S(app_version()));
         dialog_confirm(title, text, tr(S_webos_update_open), tr(S_update_later), 0, dialog_done, NULL);
@@ -220,8 +270,11 @@ static void show_dialog(void)
 
 static void show_toast(void)
 {
-    char text[300];
-    if (hbchannel_ui()) TRF(text, sizeof text, S_webos_update_toast, TA_S(up.latest));
+    char text[300], title[160];
+    if (in_app()) {                     /* where the dialog comes again */
+        TRF(title, sizeof title, S_update_title, TA_S(up.latest));
+        snprintf(text, sizeof text, "%s – %s", title, tr(S_home_update_card_hint));
+    } else if (hbchannel_ui()) TRF(text, sizeof text, S_webos_update_toast, TA_S(up.latest));
     else update_text(text, sizeof text);
     toast_hint(text, TOAST_MS);
     LOGI(TAG, "Reminded of version %s", up.latest);
@@ -245,7 +298,8 @@ static void offer(int ui)
         return;
     }
     up.pending = up.pending_ui = 0;
-    if (ui || strcmp(up.notified, up.latest)) {
+    if (ui || up.resumed || strcmp(up.notified, up.latest)) {
+        up.resumed = 0;
         show_dialog();
         up.dialogs++;
         snprintf(up.notified, sizeof up.notified, "%s", up.latest);
@@ -361,10 +415,18 @@ static void daily(void)
     else offer(0);
 }
 
+#ifdef UPDATE_IN_APP
+static void drop_download(void *ud) { (void)ud; updinst_drop(); }
+#endif
+
 static void start_timer(void *ud)
 {
     (void)ud;
-    daily();
+#ifdef UPDATE_IN_APP
+    if (!nav_top() || !top_is("updcard")) io_submit(drop_download, NULL);     /* what the last update left behind */
+#endif
+    if (up.resumed) offer(0);
+    else daily();
 }
 
 static void on_home_ready(int ev, int a, void *data, void *ud)
@@ -372,7 +434,7 @@ static void on_home_ready(int ev, int a, void *data, void *ud)
     (void)ev; (void)a; (void)data; (void)ud;
     if (up.started) return;
     up.started = 1;
-    app_timer(START_DELAY_MS, start_timer, NULL);
+    app_timer(up.resumed ? 500 : START_DELAY_MS, start_timer, NULL);
 }
 
 static void on_foreground(int ev, int a, void *data, void *ud)
@@ -485,6 +547,23 @@ int td_update_age(const char *td_args_)
     up.toast_at -= (int64_t)h * 3600 * 1000;
     up.last_check -= (int64_t)h * 3600 * 1000;
     return 0;
+}
+
+/* testdrive "update_ui lg|windows|android [off|nopage]": the notice offers and installs like that system, with a test
+ * key and without starting an installer. off, nopage: Android's "Install unknown apps" is off, its page is missing.
+ * Only in the PC test build: the Windows app knows no test key */
+REGISTER_TD("update_ui", td_update_ui);
+int td_update_ui(const char *td_args_)
+{
+    char sys[12] = "", sw[12] = "";
+    if (sscanf(td_args_ ? td_args_ : "", "%11s %11s", sys, sw) < 1) return 1;
+#ifdef UPDINST_TEST
+    updinst_test = !strcmp(sys, "windows") ? 1 : !strcmp(sys, "android") ? 2 : 0;
+    updinst_test_ok = !strcmp(sw, "off") ? 0 : !strcmp(sw, "nopage") ? -1 : 1;
+    return 0;
+#else
+    return 1;
+#endif
 }
 
 REGISTER_TD("update_reset", td_update_reset);

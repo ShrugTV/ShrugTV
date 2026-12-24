@@ -1,0 +1,22 @@
+name: Idea
+description: Something you miss, or that should work differently
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [All, LG webOS, Fire TV, Android TV or Google TV, Windows, Phone page in the browser]
+    validations: {required: true}
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you miss, or what gets in your way?
+      description: What you want to do, not only how it could look.
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work? (optional)
+      description: On a TV everything has to be reachable with arrows, OK and Back.

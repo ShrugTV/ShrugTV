@@ -32,7 +32,7 @@ static int same_style(const ThemeStyle *a, const ThemeStyle *b)
     return a->cornerScale == b->cornerScale && a->focusScale == b->focusScale && a->borderWidth == b->borderWidth &&
            a->glass == b->glass && a->heroDim == b->heroDim && a->textScale == b->textScale &&
            a->focusStyle == b->focusStyle && a->background == b->background && a->font == b->font &&
-           a->animations == b->animations;
+           a->animations == b->animations && a->still == b->still;
 }
 
 static double s2l(double c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
@@ -95,6 +95,14 @@ static void test_skins_and_compose(void)
     s = theme_skin(9); CHECK(s->s.borderWidth == 4.0f && s->s.focusScale == 1.1f && s->s.glass == 0.6f && s->s.textScale == 1.1f);
     s = theme_skin(1); CHECK(s->s.glass == 0.5f && s->s.heroDim == 1.1f);
     for (int i = 0; i < 10; i++) CHECK(theme_skin(i)->s.animations == 1);
+
+    /* the LIVE badge's text: at least 4.5 : 1 on every skin's red, white wherever that is enough */
+    for (int i = 0; i < 10; i++) {
+        Theme t = resolve_kv(theme_skin(i)->id, NULL, 0);
+        int white = contrast(0xFFFFFFFF, t.c.live) >= 4.5;
+        CHECK(contrast(t.on_live, t.c.live) >= 4.5 && t.on_live == (white ? 0xFFFFFFFF : 0xFF111111));
+        if (i < 3) CHECK(white);
+    }
 
     /* Compose ground truth: the stored skins exactly, lerp_oklab within 1 per channel, on_color exactly */
     FILE *f = fopen("tests/fixtures/P08/compose_lerp.txt", "r");
@@ -224,7 +232,27 @@ static void test_override_order(void)
                          "pref_theme_background_style", "TINT", "pref_theme_font", "Serif", "pref_theme_animations", "On" };
     t = resolve_kv(NULL, r3, 6);
     CHECK(t.s.cornerScale == 2.4f && t.s.glass == 1.0f && t.s.focusStyle == FOCUS_SCALE && t.s.background == BG_TINT &&
-          t.s.font == FONT_SERIF && t.s.animations == 1);   /* "On" is not "on": the skin's value stays */
+          t.s.font == FONT_SERIF && t.s.animations == 1 && !t.s.still);   /* "On" is not "on": the skin's value stays */
+    /* the three steps of "Animations": on, off = "Reduced", none = "Off", which is both */
+    const char *an[] = { "pref_theme_animations", "off" };
+    t = resolve_kv(NULL, an, 1);
+    CHECK(!t.s.animations && !t.s.still);
+    an[1] = "none";
+    t = resolve_kv(NULL, an, 1);
+    CHECK(!t.s.animations && t.s.still && !same_style(&t.s, &def->s));
+    /* the system asks for no motion: "From the skin" follows it, an own choice stays */
+    theme_system_still(1);
+    t = resolve_kv(NULL, NULL, 0);
+    CHECK(!t.s.animations && t.s.still);
+    an[1] = "on";
+    t = resolve_kv(NULL, an, 1);
+    CHECK(t.s.animations && !t.s.still);
+    an[1] = "off";
+    t = resolve_kv(NULL, an, 1);
+    CHECK(!t.s.animations && !t.s.still);
+    theme_system_still(0);
+    t = resolve_kv(NULL, NULL, 0);
+    CHECK(t.s.animations && !t.s.still);
     /* the last pair wins for a key given twice (a later override) */
     const char *dup[] = { "pref_theme_live", "#010203", "pref_theme_live", "#040506" };
     t = resolve_kv(NULL, dup, 2);
@@ -303,6 +331,8 @@ static void test_live_update(void)
     CHECK(TV.c.background == 0xFF0B0B0E && TV.c.accent == 0xFF7B3FE4 && same_style(&TV.s, &T.s));
     CHECK(TV.c.accentLight == lerp_oklab(0xFF7B3FE4, 0xFFEFEFF1, 0.4f) && TV.c.onAccent == on_color(0xFF7B3FE4));
     CHECK(TV.c.surfaceHigh == 0xFF1F1F25);   /* the hand-tuned shrugtv values, not derived */
+    /* glass over video is white there, not the light skin's ink */
+    CHECK(glass(0.2f) == ARGB(glass_a(0.2f), 0xFF141418) && glass_tv(0.2f) == ARGB(glass_a(0.2f), 0xFFFFFFFF));
 
     prefs_raw_set_str("pref_theme_text", "#00FF00");
     theme_reset_overrides();

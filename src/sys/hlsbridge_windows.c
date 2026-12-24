@@ -28,6 +28,7 @@
 #include "media_windows.h"
 #include "net.h"
 #include "playerr.h"
+#include "mutedparts.h"
 #include "playlist.h"
 #include "prefs_ids.h"
 #include "quality.h"
@@ -160,10 +161,10 @@ static int SDLCALL serve(void *ud)
         if (ok) {
             memcpy(text, b.data, b.len + 1);
             n = pl_unmute(text, b.len);
-            int ad = strstr(text, "stitched") != NULL;
+            int held = strstr(text, "stitched") != NULL;
             if (hook) n = hook(slot, text, n, PL_CAP);
             /* the hook kept no segment of a section it hides: the picture waits on purpose */
-            if (ad && hook && !strstr(text, "#EXTINF")) held_at = SDL_GetTicks() | 1;
+            if (held && hook && !strstr(text, "#EXTINF")) held_at = SDL_GetTicks() | 1;
             /* the segments still being made, which Twitch announces for low latency: as ordinary ones (as on the TV) */
             n = pl_prefetch_to_segments(text, n, PL_CAP, NULL);
         }
@@ -231,7 +232,7 @@ int bridge_init(void)
 /* A recording's variant (slot's generation already counted up): its text, rewritten where parts are muted and with
  * absolute segment URLs, on the local server, so mpv's only playlist request stays on this PC and a recording costs
  * no more round trips to Twitch than before. 0; when the variant could not be read in 4 s, out keeps its URL. */
-static int vod_variant(const char *variant, int slot, char *out, int n)
+static int vod_variant(const char *master_url, const char *variant, int slot, char *out, int n)
 {
     snprintf(out, (size_t)n, "%s", variant);
     if (!port) return 0;
@@ -240,6 +241,7 @@ static int vod_variant(const char *variant, int slot, char *out, int n)
     net_request_ex(variant, &o, &v);
     int muted = v.status == 200 && v.data && strstr(v.data, "unmuted");
     char *text = v.status == 200 && v.data ? pl_vod_serveable(v.data, variant) : NULL;
+    if (text) muted_put_text(master_url, v.data);
     long st = v.status;
     buf_free(&v);
     if (!text) {
@@ -291,7 +293,7 @@ int bridge_resolve(const char *master_url, char *out, int n, int ahead, int slot
                     if (master_hook) master_hook(slot, master_url, b.data, q[k].url);
                     snprintf(out, (size_t)n, "http://127.0.0.1:%d/%d/%d/live.m3u8", port, slot, g);
                 } else if (!live) {
-                    vod_variant(q[k].url, slot, out, n);
+                    vod_variant(master_url, q[k].url, slot, out, n);
                 }
             }
             fprintf(stderr, "bridge (win): variant %s%s\n", q[k].name, live && port ? ", over the local server" : "");
@@ -333,8 +335,11 @@ int bridge_resolve_vod(const char *master_url, char *out, int n, long start_ms, 
 
 int bridge_prepare_vod(const char *key, const char *master_url) { (void)key; (void)master_url; return -1; }
 int bridge_refresh_prepared_vod(const char *key) { (void)key; return -1; }
+int bridge_prepare_live(const char *master_url, int cap) { (void)master_url; (void)cap; return -1; }
 int bridge_halts(int slot) { (void)slot; return 0; }
 size_t bridge_mem_bytes(void) { return 0; }
+size_t bridge_release_halted(void) { return 0; }
+int bridge_pieces(int slot, double *secs) { (void)slot; if (secs) *secs = 0; return 0; }
 
 int bridge_held_ms(void)
 {

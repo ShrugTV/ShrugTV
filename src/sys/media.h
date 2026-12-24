@@ -23,7 +23,6 @@ void media_play(const char *hls_url);     /* loads and plays; replaces what play
 void media_stop(void);
 void media_pump(void);                    /* luna callbacks; app.c once per loop pass */
 int  media_state(void);
-int  media_shows_video(void);             /* 0 in the PC build */
 const char *media_error(void);
 void media_quit(void);
 
@@ -42,7 +41,6 @@ int  media_stats(char *out, int n);       /* resolution, fps, bitrate, dropped f
 void media_set_window(Rectf r);           /* video rect (side-by-side chat shrink); full screen by default */
 void media_set_volume(int pct);           /* 0..100 (hub "volume") */
 int  media_volume(void);
-void media_keep_last_frame(int on);       /* player_live-v4: no black flash on live<->recording/channel switch */
 void media_sim(int what);                 /* PC only: 1 ENDED, 2 ERROR, 3 stall 5 s, 4 resume, 5 frozen picture
                                              (PLAYING, position stops; ended by 4) */
 /* v1 append (P18): 1 = a live stream can be seeked within its window. 0 for the bridge's live.mp4

@@ -15,6 +15,8 @@ typedef struct {
     char *data;     /* zero-terminated */
     size_t len;
     long status;    /* HTTP status, 0 = no answer */
+    long wait_s;    /* v1 append, with status 429: seconds until the server answers again
+                       (Ratelimit-Reset, Retry-After), 0 = it did not say */
 } Buf;
 
 typedef enum { NETP_PLAY = 0, NETP_PREFETCH = 1, NETP_VISIBLE = 2, NETP_IMAGE = 3, NETP_BACKGROUND = 4 } NetPrio;
@@ -25,11 +27,19 @@ typedef struct {
     const char *const *headers;     /* NULL-terminated "Name: value" list, or NULL */
     const char *body;               /* NULL = GET (unless method says otherwise) */
     const char *method;             /* NULL = GET/POST by body; "DELETE", "PATCH", "PUT" */
-    long max_bytes;                 /* 0 = unlimited */
+    long max_bytes;                 /* of the unpacked answer; a larger one fails (NETE_OTHER). 0 = NET_MAX_BYTES */
+    int no_redirect;                /* v1 append: 1 = a 3xx answer is the answer, not followed */
 } NetOpts;
+
+/*: every answer is held in memory. The largest seen are an animated emote with 4.9 MB and the
+ * playlist of a recording with 150 KB; a media segment of 10 s passes 16 MB from about 13 Mbit/s on. */
+#define NET_MAX_BYTES (16L << 20)
+#define NET_MAX_MEDIA (64L << 20)   /* the bridge's playlists and segments (hlsbridge.c) */
 
 /* Loads libcurl; ca_file is the CA bundle shipped with the app (NULL: the library's default). 0 = ok. */
 int  net_init(const char *ca_file);
+/* The same on a thread (the Windows app); the first request waits for the rest of it. */
+void net_start(const char *ca_file);
 /* 0 = an answer came (any status). Thread-safe; blocks the calling worker. */
 int  net_request_ex(const char *url, const NetOpts *o, Buf *out);
 /* Legacy form: NETP_VISIBLE, 10 s. headers: NULL-terminated list. */
@@ -60,6 +70,11 @@ void net_log_url(const char *url, char *out, size_t n);
  * net_request_ex. Once *cancel != 0 the request ends early: before the gate, right after it, on every received block
  * and from libcurl's progress callback (at least once a second while it waits). Returns -1 with status 0 then. */
 int  net_request_cancel(const char *url, const NetOpts *o, const volatile int *cancel, Buf *out);
+/* v1 append: net_request_cancel that hands the body of a 200 answer to take as it arrives (on the
+ * calling thread, blocks of up to 16 KB); out keeps only the status then, and the body of any other answer. take returns
+ * 0 to go on. When the answer breaks off (-1), what take had stands. */
+int  net_request_stream(const char *url, const NetOpts *o, const volatile int *cancel,
+                        int (*take)(void *ud, const char *p, size_t n), void *ud, Buf *out);
 
 /* v1 append: what kind of failure the last request of the calling thread had, from its
  * CURLcode and HTTP status (net_classify). NETE_OK = an answer with a status below 400. A worker reads it right after
@@ -78,6 +93,7 @@ typedef enum {
 } NetErr;
 NetErr net_classify(int curl_rc, long status);
 NetErr net_last_error(void);
+void net_clear_error(void);                         /* back to NETE_OK, before work that may fail without a request */
 const char *net_err_name(NetErr e);                 /* "offline", "dns", ... for the log */
 
 #endif

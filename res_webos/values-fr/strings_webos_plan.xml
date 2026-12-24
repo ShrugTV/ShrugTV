@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the streaming schedule (src/twitch/tw_schedule.c) and of the search suggestions. -->
+<resources>
+    <string name="webos_plan_row">Bientôt en direct</string>
+    <string name="webos_plan_row_summary">Favoris (⭐) avec un stream prévu dans les prochaines 24 heures</string>
+    <string name="webos_plan_next">Prochain stream : %1$s</string>
+    <string name="webos_plan_when">%1$s, %2$s</string>
+    <string name="webos_search_recent">Recherches récentes</string>
+    <string name="webos_search_clear">Effacer l\'historique</string>
+</resources>

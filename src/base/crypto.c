@@ -96,6 +96,40 @@ void sha256(const void *d, size_t n, unsigned char out[32])
     for (int i = 0; i < 8; i++) put_be(h[i], out + 4 * i);
 }
 
+void sha256_init(Sha256 *s)
+{
+    static const uint32_t H[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+    memcpy(s->h, H, sizeof H);
+    s->n = 0;
+}
+
+void sha256_add(Sha256 *s, const void *d, size_t n)
+{
+    const unsigned char *p = d;
+    size_t have = (size_t)(s->n % 64);
+    s->n += n;
+    if (have) {
+        size_t k = 64 - have < n ? 64 - have : n;
+        if (k) memcpy(s->buf + have, p, k);
+        if (have + k < 64) return;
+        sha256_blk(s->h, s->buf);
+        p += k;
+        n -= k;
+    }
+    for (; n >= 64; p += 64, n -= 64) sha256_blk(s->h, p);
+    if (n) memcpy(s->buf, p, n);
+}
+
+void sha256_end(Sha256 *s, unsigned char out[32])
+{
+    unsigned char tail[72] = { 0x80 };
+    size_t have = (size_t)(s->n % 64), pad = (have < 56 ? 56 : 120) - have;
+    uint64_t bits = s->n * 8;
+    for (int k = 0; k < 8; k++) tail[pad + 7 - (size_t)k] = (unsigned char)(bits >> (8 * k));
+    sha256_add(s, tail, pad + 8);
+    for (int i = 0; i < 8; i++) put_be(s->h[i], out + 4 * i);
+}
+
 uint32_t crc32_java(const void *d, size_t n)
 {
     static uint32_t table[256];

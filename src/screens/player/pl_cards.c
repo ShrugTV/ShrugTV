@@ -15,6 +15,7 @@
 #include "player_int.h"
 
 #include "clock.h"
+#include "fmt.h"
 #include "gfx.h"
 #include "hub.h"
 #include "img.h"
@@ -48,7 +49,7 @@ static void rest_move(void);
 
 /*: when a note came (its fade-in), and the focus on the raid card's buttons and the status card's
  * pills (0 = the first: what OK did before there were buttons) */
-static Uint32 raid_at, notice_at;
+static Uint32 raid_at, raid_seen, notice_at;   /* raid_seen: its first frame on screen, 0 = none yet */
 static int raid_sel, card_sel, card_sig = -1;
 
 /* ---- raid card (5.1) ---- */
@@ -63,6 +64,7 @@ void pl_raid_offer(const char *target_id, const char *target_name)
     snprintf(pl.raid_target, sizeof pl.raid_target, "%s", target_name ? target_name : "");
     snprintf(pl.raid_target_id, sizeof pl.raid_target_id, "%s", target_id);
     raid_at = app_now();
+    raid_seen = 0;
     raid_sel = 0;
     pl.raid_until = raid_at + RAID_MS;
     app_dirty_at(pl.raid_until);
@@ -308,7 +310,8 @@ int pl_status_card_shown(void)
 }
 
 /* No picture for 4 s (no network, a retry that waits): "Loading" instead of a bare black screen. A normal start is
- * long over by then and never sees it. */
+ * long over by then and never sees it. In the background the stream is stopped on purpose
+ * (player.c, EV_FOREGROUND): nothing waits there, the 4 s start over in front. */
 #define SLOW_MS 4000
 static void wake(void *ud) { (void)ud; }
 
@@ -317,7 +320,7 @@ static int slow_tick(Uint32 now)
     int was = slow;
     /* IDLE with an item: the start waits for its next retry */
     int waiting = pl.status == PS_BUFFERING || (pl.status == PS_IDLE && pl.has_item);
-    if (!waiting || pl.mode || pl.covered || pl.bg_paused) {
+    if (!waiting || pl.mode || pl.covered || pl.bg_paused || pl.hidden) {
         wait_at = 0;
         slow = 0;
     } else if (!wait_at) {
@@ -379,7 +382,7 @@ int pl_cards_tick(Uint32 now)
 static float stack_top(void)
 {
     float y = dp(28);
-    if (pref_bool(PREF_pref_clock_showclock) && pref_bool(PREF_pref_clock_showlocal)) {
+    if (strcmp(pref_str(PREF_pref_clock_time_format), "off")) {
         TextStyle ts = text_style(22, FW_SEMIBOLD), ds = text_style(12, FW_REGULAR);
         y += text_line_height(&ts) + dp(16);
         if (pref_bool(PREF_pref_clock_show_date_v2)) y += text_line_height(&ds);
@@ -446,6 +449,7 @@ static void note_raid(Uint32 now)
     float w = (mt.w > bw ? mt.w : bw) + 2 * NOTE_PAD_H, h = NOTE_PAD_V + mt.h + dp(10) + bh + NOTE_PAD_V;
     Rectf r;
     if (!ns_place(w, h, &r)) return;
+    if (!raid_seen) raid_seen = now;
     float a = ns_fade(raid_at, now);
     gfx_tag("pl_note_raid");
     gfx_push_alpha(a);
@@ -540,8 +544,11 @@ static void card_icon(float cx, float cy, int kind)
     }
 }
 
-/* No picture for 4 s: the channel's avatar in a turning ring (one revolution in 1.1 s), "Loading" below. Twelve short
- * round-capped lines a frame while it waits; nothing is rasterised. */
+/* No picture for 4 s: the channel's avatar in a turning ring (one revolution in 1.1 s), "Loading" below. The arc is one
+ * baked texture (gfx_arc) and the page is drawn 20 times a second for it, not as often as it can be: a stalled stream
+ * is no reason to load the CPU. */
+#define RING_TURN_MS 1100
+#define RING_STEP_MS 50
 static void loading_ring(Rectf va, Uint32 now)
 {
     float ar = dp(28), rr = ar + dp(8), cx = va.x + va.w / 2, cy = va.y + va.h / 2 - dp(12);
@@ -558,14 +565,8 @@ static void loading_ring(Rectf va, Uint32 now)
         gfx_circle(cx, cy, ar, 0x26FFFFFF);
     }
     gfx_circle_stroke(cx, cy, rr + dp(1), dp(2), 0x33FFFFFF);
-    const int N = 12;
-    float t0 = (float)(now % 1100) / 1100.0f * 6.2831853f, span = 1.7f;
-    for (int i = 0; i < N; i++) {
-        float a0 = t0 + span * i / N, a1 = t0 + span * (i + 1) / N;
-        gfx_line(cx + rr * cosf(a0), cy + rr * sinf(a0), cx + rr * cosf(a1), cy + rr * sinf(a1), dp(2), 1,
-                 argb_fade(0xFFFFFFFF, 0.35f + 0.65f * (float)(i + 1) / N));
-    }
-    app_animating();
+    gfx_arc(cx, cy, rr, dp(2), 97, 0.35f, (float)(now % RING_TURN_MS) / RING_TURN_MS, 0xFFFFFFFF);
+    app_dirty_at(now + RING_STEP_MS);
     TextStyle ls = text_style(13, FW_REGULAR);
     TextMetrics ml = text_measure(tr(S_home_loading), &ls, NULL);
     text_draw(tr(S_home_loading), &ls, NULL, cx - ml.w / 2, cy + rr + dp(12), white_a(0.7f));
@@ -633,7 +634,7 @@ static void centre_column(Rectf va, Uint32 now)
         float x = va.x + (va.w - hud_w) / 2;
         gfx_push_alpha(hud_a);
         gfx_rrect(rectf(x, y, hud_w, hud_h), rad(12), 0xCC000000);
-        gfx_rrect_stroke(rectf(x, y, hud_w, hud_h), rad(12), 2, glass(0.2f));
+        gfx_rrect_stroke(rectf(x, y, hud_w, hud_h), rad(12), 2, glass_tv(0.2f));
         text_draw(pl.hud, &hs, &hb, va.x + (va.w - hb.max_w) / 2, y + dp(12), 0xFFFFFFFF);
         gfx_pop_alpha();
         y += hud_h + dp(16);
@@ -722,6 +723,8 @@ int pl_cards_key(const KeyEv *k)
     return 1;
 }
 
+int pl_raid_ready(void) { return raid_sel == 1 || (raid_seen && app_now() - raid_seen >= NS_OK_AFTER_MS); }
+
 void pl_raid_ok(void)
 {
     if (raid_sel == 1) {             /* Stay: as Back */
@@ -775,12 +778,7 @@ static void rest_box(Rectf area, const char *hint)
     char t[32];
     struct tm tm;
     local_time(wall_ms(), &tm);
-    if (!strcmp(pref_str(PREF_pref_clock_time_format), "h:mm a")) {
-        int h = tm.tm_hour % 12;
-        snprintf(t, sizeof t, "%d:%02d %s", h ? h : 12, tm.tm_min, tm.tm_hour < 12 ? "AM" : "PM");
-    } else {
-        snprintf(t, sizeof t, "%d:%02d", tm.tm_hour, tm.tm_min);
-    }
+    fmt_time_of_day(tm.tm_hour, tm.tm_min, pref_str(PREF_pref_clock_time_format), t, sizeof t);
     TextStyle cs = text_style(56, FW_REGULAR), ns = text_style(22, FW_SEMIBOLD), ts = text_style(15, FW_REGULAR),
               hs = text_style(13, FW_REGULAR);
     float cx = x + dp(8), cy = y + dp(8), cw = bw - dp(16);

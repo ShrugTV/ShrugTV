@@ -1,7 +1,7 @@
 /*
  * The info pages of the settings (P29; settings.md 9; Android ui/tv/settings/InfoPages.kt, Changelog.kt, Licences.kt):
- * About, Changes, Privacy, Licences, Imprint, shown in the settings' right column like a group (the imprint in both
- * editions since).
+ * About, Changes, Privacy, Licences, Imprint, shown in the settings' right column, opened by the rows of the group "App"
+ * (SN_LINK, key "info_<id>",; the imprint in both editions since).
  *  - About: one text card (not focusable): the webOS paragraph (webos_info_about_public, the Android one names Android TV),
  *    info_about_2, the footer with the version; below it the focusable card "Tour", OK shows the tour again
  *    (src/screens/tour).
@@ -28,15 +28,6 @@
 #include <string.h>
 
 static const char *const IDS[INFO_IMPRINT + 1] = { "about", "changes", "privacy", "licences", "imprint" };
-
-const char *ip_title(int page)
-{
-    static const StrId T_[INFO_IMPRINT + 1] = { S_info_title_about, S_info_title_changes, S_info_title_privacy,
-                                                S_info_title_licences, S_info_title_imprint };
-    return page >= 0 && page < INFO__N ? tr(T_[page]) : "";
-}
-
-const char *ip_id(int page) { return page >= 0 && page < INFO__N ? IDS[page] : ""; }
 
 int ip_by_id(const char *id)
 {
@@ -118,7 +109,7 @@ static int version_header(const char *t, char **num, char **date)
 
 static char *trim_dup(const char *s, size_t n)
 {
-    while (n && isspace((unsigned char)*s)) s++, n--;
+    while (n && isspace((unsigned char)*s)) s++, n--;   /* NOLINT(clang-analyzer-core.CallAndMessage) n > 0: s is text */
     while (n && isspace((unsigned char)s[n - 1])) n--;
     return dupn(s, n);
 }
@@ -345,9 +336,9 @@ static const struct { const char *name, *licence, *note; } LICENCES[] = {
     { "SDL2, SDL2_ttf, SDL2_image", "zlib License", NULL },
     { "FreeType", "FreeType License (FTL)", "Used through SDL2_ttf; on the TV the system's copy." },
     { "libcurl", "curl License (MIT/X derivative)", "On the TV the system's copy." },
-    { "OpenSSL", "OpenSSL License and SSLeay License", "On the TV the system's copy." },
-    { "FFmpeg (libavformat, libavcodec, libavutil)", "GNU LGPL 2.1 or later", "The TV's own libraries, used by the "
-      "HLS bridge to remux MPEG-TS into fragmented MP4." },
+    { "OpenSSL", "Apache License 2.0", "On the TV the system's copy." },
+    { "FFmpeg (libavformat, libavcodec, libavutil)", "GNU LGPL 2.1 or later", "LG only: repackages MPEG-TS streams "
+      "as MP4. A small build of its own (lib/libshrugff.so, replaceable), else the TV's." },
     { "AndroidX Media3 (ExoPlayer)", "Apache License 2.0", "Android TV only: the video player." },
     { "Guava", "Apache License 2.0", "Android TV only, used by Media3." },
     { "Mbed TLS", "Apache License 2.0 or GNU GPL 2.0 or later", "Android TV only: TLS for libcurl." },
@@ -368,7 +359,10 @@ static int privacy_sections(Sect *s)
         { S_info_privacy_h_controller, S_info_privacy_controller }, { S_info_privacy_h_device, S_info_privacy_device },
 #if !defined(SHRUG_DESKTOP) && !defined(SHRUG_ANDROID)
         { S_webos_info_privacy_h_mirror, S_webos_info_privacy_mirror },   /* src/data/datamirror.c, */
+#else
+        { S_webos_privacy_h_copy, S_webos_privacy_copy },                 /* the same, */
 #endif
+        { S_webos_privacy_h_file, S_webos_privacy_file },                 /* src/companion/api_backup.c */
         { S_info_privacy_h_twitch, S_info_privacy_twitch }, { S_info_privacy_h_emotes, S_info_privacy_emotes },
         { S_info_privacy_h_optional, S_info_privacy_optional },
         { S_info_privacy_h_rights, S_info_privacy_rights },

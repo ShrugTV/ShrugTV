@@ -204,6 +204,12 @@ int main(void)
     ChatMsg hl = mk("L1", "a", "live one", CHAT_HISTORY);
     CHECK(chatlines_add(&vm, &hl, 0, 0) == 0);
     chatlines_free(&vm);
+    /* a history line removed before is a deleted one from the start and never counts as a repetition */
+    chatlines_init(&vm, 10000);
+    ChatMsg gone = mk("G1", "a", "spam", CHAT_HISTORY), gone2 = mk("G2", "b", "spam", CHAT_HISTORY | CHAT_DELETED);
+    chatlines_add(&vm, &gone, 0, 0);
+    CHECK(chatlines_add(&vm, &gone2, 0, 0) == 1 && vm.n == 2 && !vm.v[0].deleted && vm.v[1].deleted);
+    chatlines_free(&vm);
 
     /* apply: the filter runs on messages, not on client lines */
     chatlines_init(&vm, 0);
@@ -236,9 +242,29 @@ int main(void)
     chatfilter_free(&f);
     chatlines_free(&vm);
 
+    /* held: up to 500 lines stay, then a tenth goes at once; back at 200 the newest are left */
+    CHECK(chatlines_init(&vm, 0) == 0 && vm.max == CHATLINES_MAX);
+    CHECK(chatlines_set_max(&vm, CHATLINES_HELD) == 0);
+    for (int i = 0; i < CHATLINES_HELD; i++) {
+        char id[16];
+        snprintf(id, sizeof id, "h%d", i);
+        ChatMsg hm = mk(id, "u", "line", 0);
+        chatlines_add(&vm, &hm, i, i);
+    }
+    CHECK(vm.n == CHATLINES_HELD && vm.v[0].id == 0);
+    ChatMsg one = mk("h-more", "u", "line", 0);
+    CHECK(chatlines_add(&vm, &one, 1, 1) == 1);
+    CHECK(vm.n == CHATLINES_HELD - CHATLINES_HELD / 10 + 1 && vm.v[0].id == CHATLINES_HELD / 10);
+    CHECK(vm.v[vm.n - 1].id == CHATLINES_HELD);
+    CHECK(chatlines_set_max(&vm, CHATLINES_MAX) == 0 && vm.n == CHATLINES_MAX && vm.v[vm.n - 1].id == CHATLINES_HELD);
+    one = mk("h-last", "u", "line", 0);
+    CHECK(chatlines_add(&vm, &one, 1, 1) == 1 && vm.n == CHATLINES_MAX && vm.v[vm.n - 1].id == CHATLINES_HELD + 1);
+    chatlines_free(&vm);
+
     /* notice text (dispatchNotice) */
     char out[512];
-    ChatMsg nt = mk("", "x", "Great stream!", CHAT_NOTICE);
+    ChatMsg nt = mk("", "x", "Great stream!", CHAT_NOTICE), sp = mk("", "x", " \xC2\xA0 ", CHAT_NOTICE);
+    CHECK(chatline_has_text(&nt) && !chatline_has_text(&sp));
     snprintf(nt.system, sizeof nt.system, "X subscribed for 3 months!");
     CHECK(chatline_notice_text(&nt, out, sizeof out) && !strcmp(out, "X subscribed for 3 months! Great stream!"));
     nt.text[0] = 0;

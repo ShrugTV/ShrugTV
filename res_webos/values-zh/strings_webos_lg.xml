@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_device">电视无法播放此直播。</string>
+    <string name="webos_last_channel">上一个频道</string>
+    <string name="webos_last_none">还没有上一个频道</string>
+    <string name="webos_tour_key_last">0，或先上再左：回到刚才观看的频道</string>
+    <string name="webos_tour_key_last_pad">先上再左：回到刚才观看的频道</string>
+    <string name="webos_tour_key_last_pc">Tab：回到刚才观看的频道</string>
+</resources>

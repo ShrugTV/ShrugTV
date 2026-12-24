@@ -65,7 +65,7 @@ static SDL_Texture *ramp_of(int w, int h, float radius, int circle)
         }
         if (!rp->tex || rp->used < old->used) old = rp;
     }
-    if (gfx_deferring() || w <= 0 || h <= 0 || w > 1024 || h > 1024) return NULL;
+    if (w <= 0 || h <= 0 || w > 1024 || h > 1024 || gfx_defer()) return NULL;
     SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
     if (!s) return NULL;
     float kx = w > 1 ? 0.5f / (float)(w - 1) : 0, ky = h > 1 ? 0.5f / (float)(h - 1) : 0;

@@ -14,6 +14,5 @@ typedef int IconId;
 void         icon_draw(IconId id, float x, float y, float size_px, Argb tint);
 SDL_Texture *icon_tex(IconId id, int size_px, int *w, int *h);   /* nearest pre-rendered size, cached */
 IconId       icon_by_name(const char *drawable_name);   /* settings tree icon attributes; IC_NONE when unknown */
-const char  *icon_name(IconId id);
 
 #endif

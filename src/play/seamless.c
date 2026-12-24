@@ -60,7 +60,7 @@ typedef struct { char *p; size_t len, cap; } Sb;
 
 static void sb_add(Sb *b, const char *s, size_t n)
 {
-    if (b->len + n + 1 > b->cap) {
+    if (!b->p || b->len + n + 1 > b->cap) {
         size_t c = b->cap ? b->cap : 1024;
         while (b->len + n + 1 > c) c *= 2;
         char *q = realloc(b->p, c);
@@ -504,7 +504,7 @@ static char *renumber_locked(const char *url, const char *text)
         free_times(times, n);
         free(s);
     }
-    return out;
+    return out;   /* NOLINT(clang-analyzer-unix.Malloc) the list has it */
 }
 
 char *sl_renumber(const char *url, const char *text)
@@ -780,7 +780,7 @@ static void stamp_loaded_locked(const char *url, Uint32 now)
         *t = now;
         lru_put(&loaded, url, t);
     }
-}
+}   /* NOLINT(clang-analyzer-unix.Malloc) the list has it */
 
 /* Sections of URLs not loaded for STALE_MS end; caller holds the lock. 1 = a section ended */
 static int drop_stale_locked(const char *url)

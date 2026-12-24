@@ -10,6 +10,8 @@
  *   vod_play <index> [row] [start_ms]       opens the list's item in the player (rows: clips, page, link, channel,
  *                                           none; clip rows hand the list over as the queue)
  *   vod_chapters <name>:<pos s>:<dur s> ... sets the chapters without the network
+ *   vod_muted <from s>:<to s> ...           the recording's muted parts without its playlist;
+ *                                           vod_is muted <n> counts them, vod_is muted_note 0|1|2 none, text, with OK
  *   vod_is <what> <value>                   status (buffering, playing, paused, ended, error), ov (none, speed,
  *                                           chapters), hud (substring, "" = none), chapters, sugg (0-3), queue (n),
  *                                           pos (seconds, +-2), rate, title (0/1 shown), src (0/1), live (0/1),
@@ -567,6 +569,21 @@ int td_vod_chapters(const char *td_args_)
     return 0;
 }
 
+REGISTER_TD("vod_muted", td_vod_muted);
+int td_vod_muted(const char *td_args_)
+{
+    char buf[512], *argv[16];
+    int n = td_args(td_args_, argv, 16, buf, sizeof buf), k = 0;
+    PlRange r[16];
+    for (int i = 0; i < n; i++) {
+        long a, b;
+        if (sscanf(argv[i], "%ld:%ld", &a, &b) == 2) r[k++] = (PlRange){ a * 1000, b * 1000 };
+    }
+    muted_put(pv.vod_id, r, k);
+    app_dirty();
+    return 0;
+}
+
 REGISTER_TD("vod_is", td_vod_is);
 int td_vod_is(const char *td_args_)
 {
@@ -593,6 +610,8 @@ int td_vod_is(const char *td_args_)
     else if (!strcmp(w, "open")) snprintf(got, sizeof got, "%d", pv.open);
     else if (!strcmp(w, "hud")) snprintf(got, sizeof got, "%s", pv.hud_until ? pv.hud : "");
     else if (!strcmp(w, "pos")) snprintf(got, sizeof got, "%ld", pv_position() / 1000);
+    else if (!strcmp(w, "muted")) { int m; pv_muted_parts(&m); snprintf(got, sizeof got, "%d", m); }
+    else if (!strcmp(w, "muted_note")) snprintf(got, sizeof got, "%d", pv_muted_dbg());
     else if (!strcmp(w, "seeks")) snprintf(got, sizeof got, "%d", pv.seeks_sent);
     else if (!strcmp(w, "sb")) {
         static const char *sbs[] = { "idle", "loading", "ready", "none" };

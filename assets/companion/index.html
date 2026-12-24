@@ -25,6 +25,7 @@
     <button type="submit" data-i18n="connect"></button>
   </form>
   <p id="pair-error" class="error" role="alert"></p>
+  <button type="button" id="pair-back" data-i18n="back" hidden></button>
 </main>
 
 <main id="app" hidden>
@@ -58,6 +59,7 @@
   </nav>
 
   <section id="tab-remote" role="tabpanel" class="tab">
+    <div class="pad-side">
     <div class="mode" role="group" data-i18n-label="remoteMode">
       <button type="button" id="mode-pad" aria-pressed="true" data-i18n="modePad"></button>
       <button type="button" id="mode-keys" aria-pressed="false" data-i18n="modeKeys"></button>
@@ -73,6 +75,8 @@
       <button class="k right" data-key="right" data-i18n-label="right">▶</button>
       <button class="k down" data-key="down" data-i18n-label="down">▼</button>
     </div>
+    </div>
+    <div>
     <div class="row">
       <button data-key="back" data-i18n="back"></button>
       <button data-key="menu" data-i18n="more"></button>
@@ -107,6 +111,7 @@
       <h2 data-i18n="recent"></h2>
       <div id="recent" class="chips"></div>
     </div>
+    </div>
   </section>
 
   <section id="tab-chat" role="tabpanel" class="tab" hidden>
@@ -116,11 +121,12 @@
     </div>
     <div id="reply-bar" hidden><span id="reply-text"></span><button type="button" id="reply-x" data-i18n-label="replyCancel">✕</button></div>
     <div id="emotes" hidden></div>
+    <div id="chat-note" class="status-note" role="alert" hidden></div>
     <form id="chat-form">
       <label for="chat-input" class="sr-only" data-i18n="message"></label>
       <button type="button" id="emote-btn" aria-expanded="false" data-i18n-label="emotes">☺</button>
       <input id="chat-input" maxlength="500" autocomplete="off" enterkeyhint="send" data-i18n-placeholder="message">
-      <button type="submit" data-i18n="send"></button>
+      <button type="submit" id="chat-send" data-i18n="send"></button>
     </form>
     <p id="chat-off" class="muted" hidden data-i18n="chatOff"></p>
     <p id="chat-hint" class="muted" data-i18n="chatHint"></p>

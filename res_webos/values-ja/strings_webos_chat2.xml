@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the chat, part two (package chat2). -->
+<resources>
+    <!-- the bar button that holds the chat to read back (pl_bar.c) -->
+    <string name="webos_chat_read">チャットを読む</string>
+    <!-- the pill under the held chat; %1$d = lines that came since (chatpanel.c) -->
+    <string name="webos_chat_paused">一時停止中</string>
+    <string name="webos_chat_paused_new">一時停止中 · 新着 %1$d 件</string>
+    <!-- what the keys do while reading, side by side in a narrow line; %1$s = the key -->
+    <string name="webos_chat_key_reply">%1$s: 返信</string>
+    <string name="webos_chat_key_live">%1$s: 続ける</string>
+    <string name="webos_chat_key_back">戻る</string>
+    <!-- over the text of an answer; %1$s = who it answers, the message follows after a colon (chatsend.c) -->
+    <string name="webos_chat_reply_to">%1$sへの返信</string>
+    <!-- the head line of a message (chatview.c) -->
+    <string name="webos_chat_first">初めてのメッセージ</string>
+    <string name="webos_set_chat_first_message">初めてのメッセージに印を付ける</string>
+    <string name="webos_set_chat_first_message_summary">このチャットに初めて書き込んだ人が分かります</string>
+    <!-- the GIFs Twitch lets people send -->
+    <string name="webos_set_chat_gifs">GIFを表示</string>
+    <string name="webos_set_chat_gifs_summary">メッセージ内のGIFはGiphyから読み込まれます。オフのときはテキストを表示します</string>
+</resources>

@@ -179,7 +179,7 @@ int custom_value_valid(const char *key, const char *value)
     else if (!strcmp(key, "pref_theme_font")) names = FONT, count = 4;
     for (int i = 0; i < count; i++)
         if (theme_kt_ieq(value, names[i])) return 1;
-    if (!strcmp(key, "pref_theme_animations")) return !strcmp(value, "on") || !strcmp(value, "off");
+    if (!strcmp(key, "pref_theme_animations")) return !strcmp(value, "on") || !strcmp(value, "off") || !strcmp(value, "none");
     return 0;
 }
 

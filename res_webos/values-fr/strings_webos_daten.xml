@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">Enregistrement impossible : stockage plein ou verrouillé. ShrugTV continue d\'essayer.</string>
+    <string name="webos_backup_title">Sauvegarder et restaurer les données</string>
+    <string name="webos_backup_summary">En fichier sur le téléphone : connectez-le, puis ouvrez-y « Réglages ». Le fichier contient les réglages, favoris, historique, statistiques et thèmes perso, pas l\'identification.</string>
+    <string name="webos_privacy_h_copy">Deuxième copie</string>
+    <string name="webos_privacy_copy">L\'application garde une deuxième copie de ces données (avec l\'identification) et l\'utilise si un fichier manque ou est endommagé : sous Windows dans le dossier %LOCALAPPDATA%\\ShrugTV\\backup (version portable : data\\copy), sur Android TV dans le stockage propre à l\'application, illisible pour les autres applications. Le programme de désinstallation Windows la supprime avec vos données, Android avec l\'application.</string>
+    <string name="webos_privacy_h_file">Fichier avec vos données</string>
+    <string name="webos_privacy_file">« Sauvegarder les données » sur la page du téléphone écrit réglages, favoris, progression, historique, statistiques et thèmes perso dans un fichier sur le téléphone ou l\'ordinateur où vous appuyez. L\'identification n\'y est pas. ShrugTV n\'envoie ce fichier nulle part.</string>
+    <string name="webos_live_history_auto">Mémoriser les chaînes regardées</string>
+    <string name="webos_live_history_auto_summary">Après une minute de visionnage, un direct passe en tête ici et dans le sélecteur de chaînes. Retirez-en un dans le menu de sa carte, tous avec « Effacer l\'historique ».</string>
+    <string name="webos_past_broadcasts_week">Seulement les sept derniers jours</string>
+    <string name="webos_vods_seen_summary">Regardés à 90 % ou plus, ou au moins à moitié en direct ; sur la page de la chaîne et dans les rangées de l\'accueil</string>
+</resources>

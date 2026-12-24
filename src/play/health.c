@@ -18,13 +18,17 @@ void health_init(Health *h)
     h->healthy_since = 0;
     h->gave_up = 0;
     h->started = 0;
+    h->play_lost = 0;
 }
+
+void health_set_play_lost(Health *h, int lost) { h->play_lost = lost; }
 
 void health_reset(Health *h, int new_item)
 {
     h->stall_kind = HK_NONE;
     h->have_pos = 0;
     h->started = 0;
+    h->play_lost = 0;
     if (new_item) {
         h->reloads = 0;
         h->gave_up = 0;
@@ -78,7 +82,8 @@ HealthVerdict health_check(Health *h, long long now, int wants, int buffering, i
     }
     h->stall_kind = kind;
     long long ms = now - h->stall_since;
-    if (ms < HEALTH_STALL_LIMIT_MS) return verdict(HV_OK, HK_NONE, 0, 0);
+    if (ms < (h->play_lost && kind == HK_BUFFERING ? HEALTH_LOST_LIMIT_MS : HEALTH_STALL_LIMIT_MS))
+        return verdict(HV_OK, HK_NONE, 0, 0);
     if (h->reloads >= HEALTH_MAX_RELOADS) {
         h->gave_up = 1;
         return verdict(HV_GIVE_UP, kind, ms, 0);

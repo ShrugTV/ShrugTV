@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the tour's text size card (docs/arch/P29.md). Translated by Claude, review. -->
+<resources>
+    <string name="webos_tour_size_intro">앱과 채팅에 함께 적용됩니다. 그림은 선택한 단계를 실제 크기로 보여 줍니다.</string>
+    <string name="webos_tour_size_normal">보통</string>
+    <string name="webos_tour_size_large">크게</string>
+    <string name="webos_tour_size_xlarge">아주 크게</string>
+    <string name="webos_tour_size_later">나중에 바꾸기: 설정 → %1$s → %2$s</string>
+</resources>

@@ -4,9 +4,11 @@
  * assets/icons/<file>_<px>.png (white on transparent, chat badges in colour, 2 px per dp of the places that draw them)
  * and generates the id table (icons_ids.h: IC_<name>, gen_icons[] with the sizes and the coloured flag).
  * A PNG is loaded on its first use (one texture per id and size, linear filtering) and kept; nothing is rasterised at
- * draw time. icon_draw picks the smallest rendered size >= the requested one in device pixels (size x gfx_px_scale, the
- * Windows window scale; else the largest) and lets the renderer scale, so focus scaling (gfx_push_scale) and odd sizes
- * cost nothing extra.
+ * draw time. In a frame the file is read and decoded by a thread (bgload.h) and the icon shows a
+ * frame or two later, until then another size of it if there is one; the splash's logo is asked for before the first
+ * frame, where icon_tex reads at once. icon_draw picks the smallest rendered size >= the requested one in device
+ * pixels (size x gfx_px_scale, the Windows window scale; else the largest) and lets the renderer scale, so focus
+ * scaling (gfx_push_scale) and odd sizes cost nothing extra.
  * Tint: white PNG x tint (Compose Icon tints the whole vector, LocalContentColor); coloured icons keep their colours
  * and take only the tint's alpha. Every icon actually drawn gets an "icon" draw-log entry named after the drawable
  * (testdrive asserts); a PNG that fails to load draws and logs nothing, so such an assert catches a missing file.
@@ -14,12 +16,12 @@
  */
 #include "icons.h"
 #include "app.h"
+#include "bgload.h"
 #include "gfx.h"
 #include "icons_ids.h"
-#include "log.h"
 #include "reg.h"
 
-#include <SDL2/SDL_image.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -27,8 +29,10 @@
 
 typedef struct {
     SDL_Texture *tex[MAX_SIZES];
-    unsigned char failed[MAX_SIZES];
+    SDL_Surface *pic[MAX_SIZES];         /* decoded, not a texture yet */
+    unsigned char state[MAX_SIZES];
 } IconCache;
+enum { PNG_NEW, PNG_ASKED, PNG_FAILED };
 
 static IconCache cache[IC__N > 0 ? IC__N : 1];
 static size_t cache_bytes;
@@ -41,21 +45,39 @@ static int pick(const GenIcon *g, int size_px)
     return g->n - 1;
 }
 
+/* ud = id * MAX_SIZES + k */
+static SDL_Surface *read_png(void *ud)
+{
+    int id = (int)(intptr_t)ud / MAX_SIZES, k = (int)(intptr_t)ud % MAX_SIZES;
+    char rel[200];
+    snprintf(rel, sizeof rel, "icons/%s_%u.png", gen_icons[id].file, (unsigned)gen_icons[id].px[k]);
+    return bgload_png(rel);
+}
+
+static void arrived(void *ud, SDL_Surface *s)
+{
+    IconCache *c = &cache[(int)(intptr_t)ud / MAX_SIZES];
+    int k = (int)(intptr_t)ud % MAX_SIZES;
+    if (c->tex[k] || c->pic[k]) SDL_FreeSurface(s);        /* read at once meanwhile */
+    else if (!s) c->state[k] = PNG_FAILED;
+    else c->pic[k] = s;
+    app_dirty();
+}
+
 static SDL_Texture *load(IconId id, int k)
 {
     IconCache *c = &cache[id];
-    if (c->tex[k] || c->failed[k]) return c->tex[k];
-    const GenIcon *g = &gen_icons[id];
-    char path[800];
-    snprintf(path, sizeof path, "%sicons/%s_%u.png", app_asset_dir(), g->file, (unsigned)g->px[k]);
-    SDL_Surface *s = IMG_Load(path);
-    SDL_Surface *cv = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
-    if (s) SDL_FreeSurface(s);
-    if (!cv) {
-        LOGW("icons", "%s: %s", path, SDL_GetError());
-        c->failed[k] = 1;
+    if (c->tex[k] || c->state[k] == PNG_FAILED) return c->tex[k];
+    void *ud = (void *)(intptr_t)(id * MAX_SIZES + k);
+    if (!c->pic[k] && gfx_can_wait()) {
+        if (c->state[k] == PNG_NEW) { c->state[k] = PNG_ASKED; bgload(read_png, arrived, ud); }
         return NULL;
     }
+    if (!c->pic[k]) c->pic[k] = read_png(ud);
+    if (!c->pic[k]) { c->state[k] = PNG_FAILED; return NULL; }
+    if (gfx_defer()) return NULL;
+    SDL_Surface *cv = c->pic[k];
+    c->pic[k] = NULL;
     /* linear filtering for the scaled cases (focus 1.1, chat badges between sizes); the hint, not
        SDL_SetTextureScaleMode, because the TV's libSDL2 may predate 2.0.12 (as emoji.c) */
     const char *old = SDL_GetHint(SDL_HINT_RENDER_SCALE_QUALITY);
@@ -68,7 +90,7 @@ static SDL_Texture *load(IconId id, int k)
         SDL_SetTextureBlendMode(c->tex[k], SDL_BLENDMODE_BLEND);
         cache_bytes += (size_t)cv->w * (size_t)cv->h * 4;
     } else {
-        c->failed[k] = 1;
+        c->state[k] = PNG_FAILED;
     }
     SDL_FreeSurface(cv);
     return c->tex[k];
@@ -97,6 +119,7 @@ void icon_draw(IconId id, float x, float y, float size_px, Argb tint)
      * the icon snaps to whole device pixels; 1 on the TV and Android */
     float k = gfx_px_scale();
     SDL_Texture *t = icon_tex(id, (int)(size_px * k + 0.999f), NULL, NULL);
+    for (int i = 0; !t && i < gen_icons[id].n; i++) t = cache[id].tex[i];
     if (!t) return;
     Argb c = gen_icons[id].coloured ? (tint | 0x00FFFFFFu) : tint;
     if (k == 1.0f) gfx_tex(t, NULL, r, c);
@@ -110,8 +133,6 @@ IconId icon_by_name(const char *drawable_name)
         if (!strcmp(gen_icon_names[i], drawable_name)) return i;
     return IC_NONE;
 }
-
-const char *icon_name(IconId id) { return id >= 0 && id < IC__N ? gen_icon_names[id] : ""; }
 
 void icons_quit(void)
 {

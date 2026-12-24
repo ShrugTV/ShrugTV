@@ -22,8 +22,10 @@ Uint32 app_now(void);
 /* ---- frames: the screen is drawn only when something asked for it (CPU rule, 109 % lesson) ---- */
 void app_dirty(void);                         /* main thread: draw one frame soon */
 void app_dirty_at(Uint32 when_ms);            /* main thread: draw at that app_now() time (clocks, HUD expiry) */
+void app_redraw_at(Uint32 when_ms);           /* draw code: the same for what this frame shows (a minute that changes).
+                                                 The next drawn frame forgets it, so whoever still draws asks again
+                                                 and a page that is covered or left wakes nobody */
 void app_animating(void);                     /* a value still moves: draw the next vsync frame too */
-int  app_in_draw(void);                       /* 1 while the draw pass runs (draw code must not change state) */
 
 /* ---- timers (main thread; callbacks run on the main thread) ---- */
 typedef int AppTimer;                         /* 0 = none */
@@ -38,6 +40,7 @@ void app_timer_cancel(AppTimer t);
 /* Any thread: run fn(ud) on the main thread soon (wakes the loop). Ownership of ud stays with the caller's protocol. */
 void app_post(void (*fn)(void *ud), void *ud);
 /* Server threads (httpd, mqtt): run fn on the main thread and wait; 0 = ran, -1 = timed out (fn is then skipped).
+ * timeout_ms is the wait for its start: once fn runs, the call waits for its end, ud stays the caller's until then.
  * Never from the main thread (returns -1 at once), and the main thread never joins a server thread without first
  * stopping it from accepting new calls (httpd_stop/mqtt stop wake pending callers with -1). */
 int  app_call_sync(void (*fn)(void *ud), void *ud, Uint32 timeout_ms);
@@ -50,7 +53,6 @@ void app_unlisten(int handle);
 
 /* ---- lifecycle (webOS relaunch / visibility, SDL_APP_* events on the PC) ---- */
 int    app_foreground(void);
-Uint32 app_background_since(void);            /* app_now() when hidden, 0 = in front */
 void   app_restart_ui(void);                  /* language change (uncovered-5): drop every screen, open home again */
 
 /* ---- threads ---- */
@@ -65,6 +67,7 @@ void app_thread_violation(const char *file, int line);   /* logs and aborts in t
 /* ---- perf counters (PC and TV; testdrive asserts on them, the debug page shows them) ---- */
 typedef struct {
     Uint64 loops, frames;                     /* loop passes, presented frames */
+    Uint64 cover_frames;                      /* of those the ones that drew only a covering splash (nav_cover) */
     Uint64 text_renders, text_cache_hits;     /* text textures composed / served from cache */
     Uint64 glyph_renders;                     /* glyph bitmaps rasterised */
     Uint64 tex_creations, tex_uploads, tex_upload_bytes;   /* any SDL_CreateTexture / SDL_UpdateTexture */
@@ -80,7 +83,6 @@ PerfStats *app_perf_mut(void);                /* foundation modules count into i
 /* Counters bumped off the main thread (img_decodes on the image thread, net_requests on any worker) go through this
  * atomic add instead of app_perf_mut(): */
 void app_perf_add(Uint64 *counter, Uint64 n);
-void app_perf_reset(void);
 
 /* Memory budgets (bytes) the caches trim to at frame end; assumptions until measured on the C3 (P37). */
 enum {

@@ -43,7 +43,7 @@ const char *static__pick_language(const char *header)
             tag[n] = 0;
             for (int i = 0; i < N_LANGS; i++) {
                 size_t l = strlen(LANGS[i]);
-                if (!strcmp(tag, LANGS[i]) || (!strncmp(tag, LANGS[i], l) && tag[l] == '-')) return LANGS[i];
+                if (!strcmp(tag, LANGS[i]) || (!strncmp(tag, LANGS[i], l) && l < n && tag[l] == '-')) return LANGS[i];
             }
         }
         if (!comma) break;
@@ -92,7 +92,7 @@ static void manifest(HttpResp *o)
     jw_kstr(&w, "start_url", "/");
     jw_kstr(&w, "scope", "/");
     jw_kstr(&w, "display", "standalone");
-    jw_kstr(&w, "orientation", "portrait");
+    jw_kstr(&w, "orientation", "any");              /*; Android's page is portrait only */
     jw_kstr(&w, "background_color", bg);
     jw_kstr(&w, "theme_color", bg);
     jw_key(&w, "icons");

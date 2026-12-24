@@ -6,7 +6,7 @@
     <string name="webos_update_toast">Version %1$s ist da – aktualisiere sie im Homebrew Channel</string>
     <string name="webos_update_no_hbchannel">Der Homebrew Channel ließ sich nicht öffnen. Öffne ihn über die App-Liste.</string>
     <string name="win_ui_scale">Oberflächengröße</string>
-    <string name="win_ui_scale_summary">Kleinere Knöpfe und Karten, mehr pro Reihe. 100 % = wie am Fernseher.</string>
+    <string name="win_ui_scale_summary">Kleinere Buttons und Karten, mehr pro Reihe. 100 % = wie am Fernseher.</string>
     <string name="win_ui_scale_tv">100 % (Fernseher)</string>
     <string name="win_zap_warm">Nachbar vorpuffern</string>
     <string name="win_zap_warm_summary">Der nächste Kanal ist beim Wechsel sofort da. Kostet etwa einen zweiten Stream.</string>

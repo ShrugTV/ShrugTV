@@ -72,6 +72,7 @@ def literal(s):
 # Paths of this app's own that the Android companion server never had (the check below keeps typos out)
 OWN_PATHS = {
     '/api/crash',     # the crash and freeze records for the Log tab (src/services/crashwatch.c)
+    '/api/backup',    # favourites, history and statistics as a file (src/companion/api_backup.c)
 }
 
 

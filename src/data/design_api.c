@@ -33,11 +33,12 @@ int  sapi_read_body(const HttpReq *r, int *status, const char **err, Sj **body);
 void dapi_design(const Sj *body, JsonW *w);
 int  dapi_handle(const HttpReq *r, JsonW *out);
 char *dapi_normalise(const char *text);
+void dapi_write_value(JsonW *w, const Sj *v);      /* also api_backup.c */
 
 #define CUSTOM_MAX 10            /* CustomSkins.MAX */
 #define IMPORT_MAX_UNITS 20000
 
-static void write_value(JsonW *w, const Sj *v)
+void dapi_write_value(JsonW *w, const Sj *v)
 {
     switch (v->type) {
     case SJ_NULL: jw_null(w); break;
@@ -46,12 +47,12 @@ static void write_value(JsonW *w, const Sj *v)
     case SJ_STR: jw_str(w, v->str ? v->str : ""); break;
     case SJ_ARR:
         jw_arr(w);
-        for (const Sj *c = v->child; c; c = c->next) write_value(w, c);
+        for (const Sj *c = v->child; c; c = c->next) dapi_write_value(w, c);
         jw_end(w);
         break;
     case SJ_OBJ:
         jw_obj(w);
-        for (const Sj *c = v->child; c; c = c->next) { jw_key(w, c->key ? c->key : ""); write_value(w, c); }
+        for (const Sj *c = v->child; c; c = c->next) { jw_key(w, c->key ? c->key : ""); dapi_write_value(w, c); }
         jw_end(w);
         break;
     }
@@ -65,7 +66,7 @@ char *dapi_normalise(const char *text)
     if (!v) return NULL;
     JsonW w;
     jw_init(&w, 0);
-    write_value(&w, v);
+    dapi_write_value(&w, v);
     sj_free(v);
     return jw_take(&w, NULL);
 }

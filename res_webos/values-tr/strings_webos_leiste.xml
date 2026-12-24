@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">Saydam</string>
+    <string name="webos_switcher_hold_multi">basılı tut: çoklu görünüm</string>
+    <string name="webos_vod_muted_note">Twitch sesi kaldırdı\nOK ile atla</string>
+    <string name="webos_vod_muted_plain">Twitch sesi kaldırdı</string>
+    <string name="webos_vod_muted_skip">Sessiz bölümü atla</string>
+    <string name="webos_captions_on">Altyazıları aç</string>
+    <string name="webos_captions_off">Altyazıları kapat</string>
+</resources>

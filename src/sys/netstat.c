@@ -203,15 +203,6 @@ void netstat_set_probe_ms(unsigned first, unsigned cap)
     pthread_mutex_unlock(&lock);
 }
 
-void netstat_reset(void)
-{
-    pthread_mutex_lock(&lock);
-    state = NS_UNKNOWN;
-    off_kind = NETE_OK;
-    doubt = 0;
-    pthread_mutex_unlock(&lock);
-}
-
 /* Registered in every build (gen_registry.py does not evaluate #ifdef); only Windows has work here. */
 int netstat_init(void);
 REGISTER_INIT(netstat_init, INIT_SERVICES);

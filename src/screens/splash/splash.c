@@ -170,6 +170,7 @@ static void sp_enter(Screen *s, const void *arg)
     if (st->style == STYLE_FULL) tween_to(&st->extras, 1, anim_enabled() ? EXTRAS_MS : 0, EASE_FAST_OUT_SLOW_IN);
     st->listen = app_listen(EV_SPLASH_HOME_READY, on_ready, st);
     nav_cover(s, 1);
+    icon_tex(IC_shrugtv_logo, dp(160), NULL, NULL);      /* read here, not by the loader: the first frame shows it */
 }
 
 static void sp_leave(Screen *s)

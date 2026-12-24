@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_chat_layout_transparent_short">투명</string>
+    <string name="webos_switcher_hold_multi">길게: 멀티뷰</string>
+    <string name="webos_vod_muted_note">Twitch가 소리를 제거함\nOK로 건너뛰기</string>
+    <string name="webos_vod_muted_plain">Twitch가 소리를 제거함</string>
+    <string name="webos_vod_muted_skip">무음 구간 건너뛰기</string>
+    <string name="webos_captions_on">자막 켜기</string>
+    <string name="webos_captions_off">자막 끄기</string>
+</resources>

@@ -23,7 +23,16 @@ const char *fmt_month(int m0, int style);                /* style 0 short, 1 ful
 const char *fmt_weekday_short(int dow_mon0);
 void fmt_ago(int64_t then_ms, int64_t now_ms, char *out, size_t n);   /* DateUtils relative time */
 
+/* v2 append: the clock of the setting pref_clock_time_format, its value in mode: "H:mm" 14:05,
+ * "HH:mm" 09:05, "h:mm a" 2:05 PM; "auto" (and everything else) by the UI language: 12 hours in English, 24 else */
+void fmt_time_of_day(int hour, int minute, const char *mode, char *out, size_t n);
+
 /* v1 append (P01, cr_P01.md 1) */
 void fmt_hmm(long sec, char *out, size_t n);             /* StreamInfoText.uptime: "3:56" (player info corner) */
+
+/* v2 append: a coming date with its time: "Today, 20:00", "Tomorrow, 20:00", "Sat, 20:00" within
+ * a week, else the medium date. clock_mode = the value of pref_clock_time_format: "H:mm", "HH:mm" or "h:mm a", anything
+ * else by the UI language (English 12 hours, the others 24) */
+void fmt_when(int64_t then_ms, int64_t now_ms, const char *clock_mode, char *out, size_t n);
 
 #endif

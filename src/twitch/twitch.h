@@ -38,7 +38,7 @@ const char *acc__client_id(void);             /* SHRUG_CLIENT_ID */
 int  acc__device_request(DeviceCode *dc);     /* POST /oauth2/device; 0 = a device_code came */
 AccPoll acc__device_poll(const DeviceCode *dc);   /* POST /oauth2/token; saves the tokens on OK */
 /* Http.kt's authenticator: if the stored token differs from the failed one, that one; else refresh now (single
- * flight). 0 = *fresh holds a token to retry with. */
+ * flight). 0 = *fresh holds a token to retry with. A refused refresh ends the sign-in (acc_login_dead). */
 int  acc__refresh_on_401(const char *failed_token, char *fresh, size_t n);
 /* The raw exchange of tapi.c (headers, 401 retry); opts is a const TapiOpts * or NULL; *out always initialised, caller buf_free()s. */
 int  tapi__helix_raw(const void *opts, const char *method, const char *path_query, const char *json_body, Buf *out);
@@ -65,8 +65,9 @@ char *acc__deobfuscate(const char *text);
 /* Worker: the profile request of UserSession/HomeData (GET helix/users, 3000 ms, login_misc.md 3.1, home.md 4.2).
  * 1 = signed in (id, login, display name, avatar and the kept display name stored, EV_ACCOUNT), 0 = signed out (no
  * token, HTTP 401, or an error answer with status 401; tokens are never deleted), -1 = error (err: the "message" of
- * the answer or "HTTP <n>"), -2 = Twitch not reachable. A 200 answer with an empty data array changes nothing and
- * counts as signed in only when a profile came earlier in this process. */
+ * the answer or "HTTP <n>"), -2 = Twitch not reachable, also when the token had expired and the refresh got no usable
+ * answer (net_last_error() names the kind). A 200 answer with an empty data array changes nothing and counts as signed
+ * in only when a profile came earlier in this process. */
 int  acc_load_profile(char *err, size_t n);
 int  acc_profile_loaded(void);                /* any thread: AppState.userProfileLoaded */
 void tw_followed_invalidate(void);            /* FollowedChannels.invalidate: after following or unfollowing */

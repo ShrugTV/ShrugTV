@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kino_layout">홈 화면 배치</string>
+    <string name="kino_layout_classic">클래식</string>
+    <string name="kino_layout_cinema">시네마</string>
+    <string name="kino_layout_summary">시네마: 선택한 방송이 화면 전체를 채우고 아래에 큰 카드 한 줄이 놓여요.</string>
+    <string name="kino_rest_summary">홈 화면에도 적용돼요. 화면이 어두워지고 팔로우 중인 라이브 채널의 이미지가 나와요. 확인을 누르면 표시된 채널이 시작돼요.</string>
+    <string-array name="display_home_layout">
+        <item>@string/kino_layout_classic</item>
+        <item>@string/kino_layout_cinema</item>
+    </string-array>
+</resources>

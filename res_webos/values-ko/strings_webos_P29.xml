@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 또는 M: 선택한 카드의 추가 메뉴(채널 페이지, 기록, 숨기기)</string>
     <string name="webos_tour_key_back_pc">Esc, Backspace 또는 빈 곳에서 오른쪽 클릭: 한 단계 뒤로</string>
     <string name="webos_tour_key_bar_pc">아래 또는 Enter: 컨트롤 바</string>
-    <string name="webos_tour_key_chat_pc">F5: 채팅 켜기/끄기</string>
     <string name="webos_tour_colours_title_pc">단축키</string>
     <string name="webos_tour_colours_intro_pc">F2~F5는 TV 리모컨의 컬러 버튼과 같은 역할을 합니다.</string>
-    <string name="webos_tour_key_space_pc">일시정지와 재생</string>
     <string name="webos_tour_key_mini_back_pc">라이브 중 Esc를 누르면 구석에서 계속 볼지 묻습니다. Enter는 예</string>
     <string name="webos_tour_key_mini_play_pc">스페이스, F3 또는 채널 카드: 전체 화면으로 돌아가기</string>
     <string name="webos_tour_key_mini_close_pc">F2 또는 홈에서 Esc: 창 닫기</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">빨강 또는 홈에서 뒤로: 창 닫기</string>
     <string name="webos_tour_phone_title">휴대폰을 리모컨으로</string>
     <string name="webos_tour_phone_intro">앱이 필요 없습니다. 휴대폰으로 TV가 같은 Wi-Fi에서 제공하는 페이지를 엽니다.</string>
-    <string name="webos_tour_phone_step1">설정 → 연결 → %1$s: “%2$s” 켜기</string>
+    <string name="webos_tour_phone_step1">설정 → 휴대폰 및 Home Assistant → %1$s: “%2$s” 켜기</string>
     <string name="webos_tour_phone_step1b">그다음 “%1$s”</string>
     <string name="webos_tour_phone_step2">휴대폰 카메라로 QR 코드 스캔</string>
     <string name="webos_tour_phone_step3">이제 휴대폰에 재생 중인 내용이 보이고, TV를 조작하며 검색어와 채팅을 입력합니다</string>
     <string name="webos_tour_done_title">준비 완료</string>
     <string name="webos_tour_done_intro">즐겁게 시청하세요.</string>
     <string name="webos_tour_done_sign_in">아직 로그인하지 않았나요? 홈 상단의 “%1$s”에서 Twitch 계정을 연결합니다.</string>
-    <string name="webos_tour_done_again">이 둘러보기 다시 보기: 설정 → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">이 둘러보기 다시 보기: 설정 → 앱 → %1$s → %2$s</string>
     <string name="webos_tour_again_title">둘러보기</string>
     <string name="webos_tour_again_text">OK를 누르면 짧은 둘러보기를 다시 보여 줍니다: 리모컨, 플레이어, 미니 플레이어, 휴대폰, 그리고 리모컨에 있다면 컬러 버튼.</string>
     <string name="webos_whatsnew_title">버전 %1$s의 새로운 기능</string>

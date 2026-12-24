@@ -4,20 +4,27 @@
  * LiveStreamHistory, PastBroadcast), and the saved home screen of HomeCache.kt as a JSON blob.
  * Loaders run on the ui lane (jobs.h) and swallow their errors like Android: a failed row comes back empty (and
  * marked failed), so it is hidden and never fails the page (home-v1).
+ * Signed out the page shows what everybody may see: top streams, top categories and the top
+ * streams in the viewer's language, over GQL (tw_browse.h), and "Continue watching", which is local.
  */
 #include "home.h"
 
 #include "account.h"
 #include "clipsfeed.h"
+#include "clock.h"
 #include "filter.h"
 #include "jobs.h"
 #include "jw.h"
+#include "log.h"
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "sj.h"
 #include "store.h"
 #include "strings_ids.h"
+#include "tw_schedule.h"
 #include "tapi.h"
+#include "tr.h"
+#include "tw_browse.h"
 
 #include <SDL2/SDL.h>
 #include <stdio.h>
@@ -26,6 +33,7 @@
 
 static const HomeRowKind KINDS[RK__N] = {
     { "followed_live", S_home_row_followed_live, PREF_pref_show_Followed, ROW_FOLLOWED_LIVE },
+    { "upcoming", S_webos_plan_row, PREF_pref_show_upcoming, ROW_UPCOMING },
     { "live_history", S_home_row_live_history, PREF_pref_show_LiveStreamHistory, ROW_LIVE_HISTORY },
     { "continue_watching", S_home_row_continue_watching, PREF_pref_show_VodHistory, ROW_CONTINUE },
     { "followed_channels", S_home_row_followed_channels, PREF_pref_show_FollowedChannels, ROW_FOLLOWED_CHANNELS },
@@ -66,8 +74,15 @@ int home_row_order_of(const char *saved, int out[RK__N])
         if (!e) break;
         p = e + 1;
     }
-    for (int k = 0; k < RK__N; k++)
-        if (!used[k]) out[n++] = k;
+    for (int k = 0; k < RK__N; k++) {
+        if (used[k]) continue;
+        int at = n;
+        /* an order saved before the row existed: beside the live channels, not at the very end */
+        for (int i = 0; k == RK_UPCOMING && i < n; i++) if (out[i] == RK_FOLLOWED_LIVE) at = i + 1;
+        memmove(out + at + 1, out + at, sizeof *out * (size_t)(n - at));
+        out[at] = k;
+        n++;
+    }
     return n;
 }
 
@@ -79,6 +94,23 @@ int home_row_order(int out[RK__N])
 }
 
 int home_row_on(int k) { return k >= 0 && k < RK__N && pref_bool(KINDS[k].pref); }
+
+/* Streams before categories, unless the user has an order of his own. The language row is off by default, for people
+ * who have rows of their own; here it shows until the user switches it off himself. */
+int home_rows_public(int out[RK__N])
+{
+    static const int def[] = { RK_CONTINUE, RK_TOP_STREAMS, RK_TOP_CATEGORIES, RK_LANGUAGE_STREAMS };
+    enum { N = sizeof def / sizeof def[0] };
+    int order[RK__N], n = 0, total = N;
+    memcpy(order, def, sizeof def);
+    if (pref_is_set(PREF_pref_row_order)) total = home_row_order(order);
+    for (int i = 0; i < total; i++) {
+        int k = order[i], known = 0;
+        for (int j = 0; j < N; j++) known |= def[j] == k;
+        if (known && (home_row_on(k) || (k == RK_LANGUAGE_STREAMS && !pref_is_set(PREF_pref_show_language_row)))) out[n++] = k;
+    }
+    return n;
+}
 
 /* ---- loaders (worker) ---- */
 
@@ -324,6 +356,60 @@ static int past_broadcasts(const TapiOpts *o, const HomeLoadCtx *c, ItemList *ou
     return 0;
 }
 
+static int by_start(const void *a, const void *b)
+{
+    const Item *x = a, *y = b;
+    if (x->started_ms != y->started_ms) return x->started_ms < y->started_ms ? -1 : 1;
+    return strcmp(x->login, y->login);
+}
+
+/* "Live soon": the favourites that plan a stream within the next 24 hours, by time. One request
+ * per channel, one after another; tw_schedule.c keeps the answers, so a reload asks nothing. After UPCOMING_RUN requests
+ * the job ends with a cursor and home.c submits it again: other idle jobs (notify) get their turn. No answer ends the
+ * round (-1); the next one goes on with the channels still missing. */
+#define UPCOMING_MS (24 * 3600000LL)
+enum { UPCOMING_RUN = 8 };
+
+static int upcoming(const HomeLoadCtx *c, ItemList *out)
+{
+    static int asked;             /* of the whole round, for the log line; only one JP_IDLE job runs at a time */
+    static Uint32 busy;
+    Uint32 t0 = now_ms();
+    int before = tw_schedule_requests(), rc = 0;
+    for (int i = 0; i < c->n_ids && i < 100 && !rc; i++) {
+        SchedNext p;
+        int has = 0;
+        if (tw_schedule_requests() - before >= UPCOMING_RUN) rc = 1;
+        else if (jobs_cancelled() || (has = tw_schedule_next(c->ids[i], &p)) < 0) rc = -1;
+        if (rc || !has || p.start_ms > wall_ms() + UPCOMING_MS) continue;
+        Item *it = items_add(out);
+        if (!it) break;
+        it->kind = IT_CHANNEL;
+        cp(it->id, sizeof it->id, c->ids[i]);
+        cp(it->user_id, sizeof it->user_id, c->ids[i]);
+        cp(it->login, sizeof it->login, p.login);
+        cp(it->name, sizeof it->name, p.name);
+        cp(it->title, sizeof it->title, p.title);
+        cp(it->game_id, sizeof it->game_id, p.game_id);
+        cp(it->game, sizeof it->game, p.game);
+        it->started_ms = p.start_ms;
+    }
+    asked += tw_schedule_requests() - before;
+    busy += now_ms() - t0;
+    if (rc) return rc;
+    qsort(out->v, (size_t)out->n, sizeof *out->v, by_start);
+    filter_apply(out);
+    TapiOpts o = { NETP_BACKGROUND, 3000, 0 };
+    tapi_users_fill(&o, out);
+    if (asked) LOGAI(LA_NAV, "home: live soon: %d of %d favourites, %d requests in %u ms", out->n, c->n_ids, asked,
+                     (unsigned)busy);
+    asked = 0;
+    busy = 0;
+    return 0;
+}
+
+int home_upcoming_over(const Item *it) { return it->started_ms <= wall_ms() - SCHED_LATE_MS; }
+
 int home_load_row(int k, const HomeLoadCtx *c, ItemList *out)
 {
     TapiOpts o = opts();
@@ -335,6 +421,11 @@ int home_load_row(int k, const HomeLoadCtx *c, ItemList *out)
         if (!rc) filter_apply(out);
         /* "Favourites before the followed streams": before, only zapping honoured it */
         if (!rc && pref_bool(PREF_pref_favorites_in_front_of_followed)) tw_favourites_front(out);
+        break;
+    case RK_UPCOMING:
+        out->cursor[0] = 0;
+        rc = upcoming(c, out);
+        if (rc > 0) { items_free(out); cp(out->cursor, sizeof out->cursor, "more"); return 0; }
         break;
     case RK_LIVE_HISTORY: rc = live_history(&o, c, out); break;
     case RK_FOLLOWED_CHANNELS: rc = tw_followed_channels(&o, out); break;
@@ -356,10 +447,15 @@ int home_load_row(int k, const HomeLoadCtx *c, ItemList *out)
     case RK_FOLLOWED_CATEGORIES: rc = followed_categories(&o, c, out); break;
     case RK_PAST_BROADCASTS: rc = past_broadcasts(&o, c, out); break;
     case RK_TOP_CATEGORIES: rc = top_categories(&o, out); break;
-    case RK_TOP_STREAMS: rc = streams(&o, "streams?&first=100", ROW_TOP_STREAMS, 1, out); break;
+    /* signed out Helix gives no streams: the directory over GQL, viewers first (30 streams, avatars included) */
+    case RK_TOP_STREAMS:
+        rc = acc_signed_in() ? streams(&o, "streams?&first=100", ROW_TOP_STREAMS, 1, out)
+                             : twb_streams_sorted(NULL, NULL, TWB_SORT_VIEWERS, NULL, out);
+        break;
     case RK_LANGUAGE_STREAMS:
         snprintf(path, sizeof path, "streams?&first=100&language=%s", c->lang[0] ? c->lang : "en");
-        rc = streams(&o, path, ROW_LANGUAGE_STREAMS, 1, out);
+        rc = acc_signed_in() ? streams(&o, path, ROW_LANGUAGE_STREAMS, 1, out)
+                             : twb_streams_sorted(NULL, c->lang, TWB_SORT_VIEWERS, NULL, out);
         break;
     default: break;                 /* RK_CONTINUE is local: home_continue_items */
     }

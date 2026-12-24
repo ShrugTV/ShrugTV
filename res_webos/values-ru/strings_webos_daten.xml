@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">Не удалось сохранить: память заполнена или заблокирована. ShrugTV продолжит попытки.</string>
+    <string name="webos_backup_title">Сохранение и восстановление данных</string>
+    <string name="webos_backup_summary">Файлом на телефоне: подключите его и откройте там «Настройки». В файле настройки, избранное, история, статистика и свои темы, но не вход.</string>
+    <string name="webos_privacy_h_copy">Вторая копия</string>
+    <string name="webos_privacy_copy">Приложение хранит вторую копию этих данных (вместе со входом) и использует её, если файл пропал или повреждён: в Windows в папке %LOCALAPPDATA%\\ShrugTV\\backup (портативная версия: data\\copy), на Android TV в собственном хранилище приложения, недоступном другим приложениям. Программа удаления Windows стирает её вместе с вашими данными, Android вместе с приложением.</string>
+    <string name="webos_privacy_h_file">Файл с вашими данными</string>
+    <string name="webos_privacy_file">«Сохранить данные» на странице телефона записывает настройки, избранное, прогресс просмотра, историю, статистику и свои темы в файл на том телефоне или компьютере, где вы это нажали. Входа в нём нет. ShrugTV никуда не отправляет этот файл.</string>
+    <string name="webos_live_history_auto">Запоминать просмотренные каналы</string>
+    <string name="webos_live_history_auto_summary">После минуты просмотра эфир стоит первым здесь и в переключателе каналов. Один убирается в меню его карточки, все — «Очистить историю».</string>
+    <string name="webos_past_broadcasts_week">Только последние семь дней</string>
+    <string name="webos_vods_seen_summary">Просмотрено на 90 % и более или хотя бы наполовину в эфире; на странице канала и в рядах на главном экране</string>
+</resources>

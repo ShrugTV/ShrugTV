@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_updcard_windows">설치됨: %1$s. ShrugTV가 GitHub에서 새 버전을 받아 서명과 체크섬을 확인하고, 설치를 위해 닫혔다가 다시 열립니다.</string>
+    <string name="webos_updcard_android">설치됨: %1$s. ShrugTV가 GitHub에서 새 버전을 받아 서명과 체크섬을 확인합니다. 그다음 시스템이 설치할지 묻습니다.</string>
+    <string name="webos_updcard_setup">확인했습니다. 설치를 시작합니다. ShrugTV가 닫혔다가 다시 열립니다.</string>
+    <string name="webos_updcard_system">확인했습니다. 시스템 창에서 설치를 승인한 뒤 ShrugTV를 다시 여세요.</string>
+    <string name="webos_updcard_no_file">이 릴리스에는 이 기기용 서명된 파일이 없습니다.</string>
+    <string name="webos_updcard_signature">이 릴리스의 서명이 올바르지 않습니다. 아무것도 설치되지 않았습니다.</string>
+    <string name="webos_updcard_disk">다운로드를 저장할 수 없습니다. 여유 공간이 충분한가요?</string>
+    <string name="webos_updcard_cancelled">설치가 취소되었습니다.</string>
+    <string name="webos_updcard_by_hand">릴리스 페이지에서도 새 버전을 받을 수 있습니다:</string>
+</resources>

@@ -16,6 +16,7 @@ typedef struct {
 } HealthVerdict;
 
 #define HEALTH_STALL_LIMIT_MS   10000LL
+#define HEALTH_LOST_LIMIT_MS    4000LL      /* buffering with the play lost (health_set_play_lost) */
 #define HEALTH_MAX_RELOADS      3
 #define HEALTH_MOVE_TOLERANCE   200LL
 #define HEALTH_HEALTHY_RESET_MS 60000LL
@@ -25,6 +26,7 @@ typedef struct {
     HealthKind stall_kind;
     long long stall_since, last_pos, last_move_at, healthy_since;
     int have_pos, reloads, gave_up, started;
+    int play_lost;
 } Health;
 
 void health_init(Health *h);
@@ -34,6 +36,9 @@ void health_reset(Health *h, int new_item);
 /* Once a second. wants: playWhenReady and nothing else holds the picture (paused, ps_set_hold, loading the recording);
  * buffering / ready: the pipeline's state; pos: playback position in ms. */
 HealthVerdict health_check(Health *h, long long now_ms, int wants, int buffering, int ready, long long pos);
+/* Before each check: the buffer is full again, but the pipeline took no "play", not even repeated
+ * ones. Waiting on is pointless: the reload comes after HEALTH_LOST_LIMIT_MS of the stall instead of 10 s. */
+void health_set_play_lost(Health *h, int lost);
 const char *health_kind_name(HealthKind k);
 
 /* Error retry: two retries with a fresh resolve after 2 s, then 4 s; then the error stands (ERROR + offer next). The
@@ -47,6 +52,8 @@ long retry_next(Retry *r);
 /* ---- media layer internals shared within P18 (media_webos.c and media_desktop.c implement them) ---- */
 /* Puts the pipeline into MEDIA_ERROR with that text (the watch gave up, the retries are used up). */
 void media_force_error(const char *why);
+/* TV only (media_webos.c): 1 = "bufferingEnd" came, but none of the repeated "play" calls led to "playing" */
+int  media__play_lost(void);
 
 /* ---- keeping the live edge after a stall ----
  * The offset behind the live edge is noted once a second while the picture plays; its lowest value since the start

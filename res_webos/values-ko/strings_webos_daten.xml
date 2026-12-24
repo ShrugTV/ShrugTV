@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data package: saving, second copy, backup file, live history. -->
+<resources>
+    <string name="webos_save_failed">저장할 수 없어요. 저장 공간이 가득 찼거나 잠겨 있어요. ShrugTV가 계속 다시 시도해요.</string>
+    <string name="webos_backup_title">데이터 저장 및 복원</string>
+    <string name="webos_backup_summary">휴대폰에 파일로 저장: 연결한 다음 휴대폰에서 “설정”을 여세요. 설정, 즐겨찾기, 기록, 통계, 나만의 스킨이 들어 있고 로그인 정보는 들어 있지 않아요.</string>
+    <string name="webos_privacy_h_copy">두 번째 사본</string>
+    <string name="webos_privacy_copy">앱은 이 데이터(로그인 포함)의 두 번째 사본을 보관하고, 파일이 없거나 손상되면 사용해요. Windows에서는 %LOCALAPPDATA%\\ShrugTV\\backup 폴더(포터블 버전: data\\copy), Android TV에서는 다른 앱이 읽을 수 없는 앱 전용 저장 공간에 있어요. Windows에서는 제거할 때 데이터와 함께, Android에서는 앱과 함께 삭제돼요.</string>
+    <string name="webos_privacy_h_file">내 데이터 파일</string>
+    <string name="webos_privacy_file">휴대폰 페이지의 “데이터 저장”은 설정, 즐겨찾기, 시청 위치, 기록, 통계, 나만의 스킨을 누른 휴대폰이나 컴퓨터의 파일에 저장해요. 로그인 정보는 들어 있지 않아요. ShrugTV는 이 파일을 어디에도 보내지 않아요.</string>
+    <string name="webos_live_history_auto">시청한 채널 기억하기</string>
+    <string name="webos_live_history_auto_summary">1분간 시청한 라이브가 여기와 채널 전환기의 맨 앞에 와요. 하나씩은 카드 메뉴에서, 전체는 “기록 삭제”로 지울 수 있어요.</string>
+    <string name="webos_past_broadcasts_week">최근 7일만</string>
+    <string name="webos_vods_seen_summary">90 % 이상 시청했거나 절반 이상을 라이브로 본 다시보기예요. 채널 페이지와 홈 행에 적용돼요</string>
+</resources>

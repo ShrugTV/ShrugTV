@@ -21,6 +21,7 @@
  *                                                 zap in), fixed (NAVF_ROW_FIXED, #637), open (0/1), cause (none,
  *                                                 network, geo, ...:
  *                                                 the error card's), cap (height cap),
+ *                                                 grow (the card's picture: 0 none, 1 grows or stands, 2 goes, #696),
  *                                                 volume (the listener's level), muted (0/1), media_volume (what
  *                                                 the player got), volume_sign (0/1)
  */
@@ -281,10 +282,12 @@ int td_player_is(const char *td_args_)
     else if (!strcmp(w, "qn_min2")) snprintf(have, sizeof have, "%d", pl.queue.n >= 2);
     else if (!strcmp(w, "fixed")) snprintf(have, sizeof have, "%d", pl.row_fixed);
     else if (!strcmp(w, "multi")) snprintf(have, sizeof have, "%d", pl_multi_on());
+    else if (!strcmp(w, "window1") || !strcmp(w, "window2")) pl_multi_window(w[6] == '2', have, sizeof have);
     else if (!strcmp(w, "heard")) snprintf(have, sizeof have, "%d", media_volume() ? 1 : 2);
     else if (!strcmp(w, "open")) snprintf(have, sizeof have, "%d", pl.open);
     else if (!strcmp(w, "cause")) snprintf(have, sizeof have, "%s", pl.perr ? perr_name((PerrCause)pl.perr) : "none");
     else if (!strcmp(w, "cap")) snprintf(have, sizeof have, "%d", pl_quality_cap());
+    else if (!strcmp(w, "grow")) snprintf(have, sizeof have, "%d", pl_grow_state());
     else if (!strcmp(w, "volume")) snprintf(have, sizeof have, "%d", vol_level());
     else if (!strcmp(w, "muted")) snprintf(have, sizeof have, "%d", vol_muted());
     else if (!strcmp(w, "media_volume")) snprintf(have, sizeof have, "%d", media_volume());

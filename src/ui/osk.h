@@ -30,5 +30,11 @@ int   osk_text(Osk *o, const char *utf8);              /* OSK_CHANGED when text 
  * puts the panel at (540, 1080 - osk_height). Returns the height. */
 float osk_draw(Osk *o, float x, float y, int focused);
 float osk_height(const Osk *o);
+/* v1 append. Every key is a pointer hit of its own, the panel between them none.
+ * osk_click_beside: k is the first arrow of a click beside the open keyboard (at its usual place): the caller hides
+ * the keyboard and swallows k, the click goes on from the field, which must then report its own hit rect.
+ * osk_paste: Ctrl+V of a PC keyboard puts the clipboard at the cursor (OSK_CHANGED; line breaks become spaces). */
+int   osk_click_beside(const Osk *o, const KeyEv *k);
+int   osk_paste(Osk *o, const KeyEv *k);
 
 #endif

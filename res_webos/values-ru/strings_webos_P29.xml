@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 или M: больше для выбранной карточки: страница канала, история, скрыть</string>
     <string name="webos_tour_key_back_pc">Esc, Backspace или правый щелчок по пустому месту: на шаг назад</string>
     <string name="webos_tour_key_bar_pc">Вниз или Enter: панель управления</string>
-    <string name="webos_tour_key_chat_pc">F5: чат вкл./выкл.</string>
     <string name="webos_tour_colours_title_pc">Быстрые клавиши</string>
     <string name="webos_tour_colours_intro_pc">F2–F5 делают то же, что цветные кнопки пульта телевизора.</string>
-    <string name="webos_tour_key_space_pc">Пауза и продолжение</string>
     <string name="webos_tour_key_mini_back_pc">Esc в прямом эфире спрашивает, смотреть ли дальше в углу; Enter — да</string>
     <string name="webos_tour_key_mini_play_pc">Пробел, F3 или карточка канала: обратно на весь экран</string>
     <string name="webos_tour_key_mini_close_pc">F2 или Esc на главной: закрыть окно</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">Красная или «Назад» на главной: закрыть окно</string>
     <string name="webos_tour_phone_title">Телефон как пульт</string>
     <string name="webos_tour_phone_intro">Без приложения: телефон открывает страницу, которую телевизор раздаёт в той же Wi-Fi.</string>
-    <string name="webos_tour_phone_step1">Настройки → Подключения → %1$s: включи «%2$s»</string>
+    <string name="webos_tour_phone_step1">Настройки → Телефон и Home Assistant → %1$s: включи «%2$s»</string>
     <string name="webos_tour_phone_step1b">Затем «%1$s»</string>
     <string name="webos_tour_phone_step2">Отсканируй QR-код камерой телефона</string>
     <string name="webos_tour_phone_step3">Теперь телефон показывает, что идёт, управляет телевизором и набирает поисковые запросы и сообщения в чат</string>
     <string name="webos_tour_done_title">Всё готово</string>
     <string name="webos_tour_done_intro">Приятного просмотра.</string>
     <string name="webos_tour_done_sign_in">Ещё не вошёл? «%1$s» вверху главной подключает твой аккаунт Twitch.</string>
-    <string name="webos_tour_done_again">Этот обзор снова: Настройки → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">Этот обзор снова: Настройки → Приложение → %1$s → %2$s</string>
     <string name="webos_tour_again_title">Обзор</string>
     <string name="webos_tour_again_text">OK снова показывает короткий обзор: пульт, плеер, мини-плеер, телефон и, если они есть на пульте, цветные кнопки.</string>
     <string name="webos_whatsnew_title">Новое в версии %1$s</string>

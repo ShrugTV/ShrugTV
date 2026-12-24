@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_updcard_windows">インストール済み: %1$s。ShrugTV が GitHub から新しいバージョンをダウンロードし、署名とチェックサムを確認します。インストールのために終了し、その後もう一度開きます。</string>
+    <string name="webos_updcard_android">インストール済み: %1$s。ShrugTV が GitHub から新しいバージョンをダウンロードし、署名とチェックサムを確認します。その後、インストールするかどうかをシステムが確認します。</string>
+    <string name="webos_updcard_setup">確認できました。インストールを始めます。ShrugTV は終了し、その後もう一度開きます。</string>
+    <string name="webos_updcard_system">確認できました。システムの画面でインストールを許可してから、ShrugTV をもう一度開いてください。</string>
+    <string name="webos_updcard_no_file">このリリースには、このデバイス用の署名済みファイルがありません。</string>
+    <string name="webos_updcard_signature">このリリースの署名は有効ではありません。何もインストールされていません。</string>
+    <string name="webos_updcard_disk">ダウンロードを保存できませんでした。空き容量は足りていますか？</string>
+    <string name="webos_updcard_cancelled">インストールはキャンセルされました。</string>
+    <string name="webos_updcard_by_hand">新しいバージョンはリリースページからも入手できます:</string>
+</resources>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <!-- card menu, after "Hide channel" / "Hide category": %1$s its name, then the way to undo it (page titles) -->
+    <string name="webos_ctx_hidden">“%1$s” is hidden now. To undo: Settings → %2$s → %3$s</string>
+    <!-- durations of the statistics page (StatsPrefs.kt formatDuration / formatShortDuration) -->
+    <string name="webos_stats_under_minute">&lt; 1 min</string>
+    <string name="webos_stats_minutes">%1$d min</string>
+    <string name="webos_stats_hours_minutes">%1$d h %2$02d min</string>
+    <string name="webos_stats_colon">%1$d:%2$02d h</string>
+    <string name="webos_stats_decimal">%1$.1f h</string>
+    <string name="webos_stats_seconds">%1$d s</string>
+    <!-- the search of the settings: the empty field, the line below it -->
+    <string name="webos_set_search_hint">Search the settings</string>
+    <string name="webos_set_search_tip">One word is enough, for example “font”, “clock” or “chat”.</string>
+    <!-- the state of a switch among the hits -->
+    <string name="webos_on">On</string>
+    <string name="webos_off">Off</string>
+    <!-- more words a row is found by: preference key, "|", words separated by spaces -->
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|font size bigger smaller readable zoom</item>
+        <item>prefs_chat_font_size|font size bigger smaller</item>
+        <item>pref_show_chat|captions subtitles</item>
+        <item>pref_app_language|language translation</item>
+        <item>pref_skin|theme design dark light mode</item>
+        <item>pref_theme_accent|colour color purple</item>
+        <item>pref_theme_animations|motion speed fast smooth</item>
+        <item>prefs_video_quality_v3|resolution 1080p 720p bitrate data</item>
+        <item>prefs_VOD_video_quality_v3|resolution vod 1080p 720p</item>
+        <item>pref_low_latency|delay buffer</item>
+        <item>pref_clock_time_format|time 24 hours 12 hours</item>
+        <item>pref_notification_on|notification alert toast push</item>
+        <item>pref_notification_quiet|do not disturb night silence</item>
+        <item>pref_mqtt_enabled|home assistant smart home</item>
+        <item>pref_companion_enabled|phone remote control mobile</item>
+        <item>pref_companion_pair|qr code connect</item>
+        <item>pref_player_burn_in|oled burn-in pixel</item>
+        <item>pref_player_rest_after|screensaver sleep</item>
+        <item>pref_clear_caches|storage memory delete pictures</item>
+        <item>pref_update_check|version new</item>
+        <item>pref_show_advanced|expert all hidden</item>
+        <item>pref_start_last_channel|autostart</item>
+        <item>pref_mainscreen_row_visibility|order sort rows</item>
+        <item>prefs_video_card_size|tiles thumbnails bigger smaller</item>
+        <item>pref_live_rewind|pause timeshift dvr</item>
+        <item>pref_player_vod_next|autoplay</item>
+        <item>pref_clips_autoplay|autoplay</item>
+        <item>pref_player_end_of_stream|autoplay raid offline</item>
+        <item>pref_chat_emotes_7tv|emoji smileys</item>
+        <item>pref_filter_users|block mute ignore</item>
+        <item>pref_filter_words|block mute ignore</item>
+        <item>pref_filtering_channels|block hide ignore</item>
+        <item>pref_verbose_log|debug error report</item>
+        <item>pref_watch_stats|watch time</item>
+        <item>pref_player_self_heal|freeze stuck hang</item>
+        <item>pref_player_controls_timeout|hide buttons seconds</item>
+        <item>pref_theme_font|typeface</item>
+        <item>pref_theme_reset|defaults factory</item>
+        <item>pref_clear_vod_history|continue watching</item>
+        <item>pref_win_ui_scale|zoom scale dpi</item>
+        <item>pref_splash_style|splash intro logo</item>
+    </string-array>
+    <!-- The pages and groups of the settings, -->
+    <string name="webos_set_page_home">Start &amp; home screen</string>
+    <string name="webos_set_page_playback">Playback</string>
+    <string name="webos_set_page_controls">Controls</string>
+    <string name="webos_set_page_clips_stats">Clips &amp; statistics</string>
+    <string name="webos_set_page_phone">Phone &amp; Home Assistant</string>
+    <string name="webos_set_page_hide">Hide channels &amp; categories</string>
+    <string name="webos_set_cat_keys">Keys</string>
+    <string name="webos_set_cat_bar">Control bar</string>
+    <string name="webos_set_cat_messages">Messages</string>
+    <string name="webos_set_cat_updates">Updates</string>
+    <string name="webos_set_cat_data">Delete data</string>
+    <string name="webos_set_cat_info">Info</string>
+    <!-- a row of "Rows" with the focus: its place on the home screen, and how to move it -->
+    <string name="webos_set_row_move">Place %1$d · ◀ ▶ moves the row</string>
+    <!-- added to the description of "Animations" in the Windows app (theme.c theme_system_still) -->
+    <string name="webos_theme_animations_windows">From the skin: as set in Windows.</string>
+</resources>

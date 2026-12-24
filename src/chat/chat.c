@@ -1,13 +1,12 @@
 /*
- * Live chat over anonymous IRC (chat.h, P17). The parser covers the IRC tags of chat.md 4.2
- * (chat-12); the ring keeps the last 200 messages for the 0.6.x view, the queue hands every event with its arrival
+ * Live chat over anonymous IRC (chat.h, P17); the encrypted line to the server is chatnet.c
+ *. The parser covers the IRC tags of chat.md 4.2 (chat-12); the ring keeps the last 200 messages for the 0.6.x view, the queue hands every event with its arrival
  * time to the chat view (chat delay, chatlines.h). Android rules applied here:
  *  - duplicate message ids among the last 200 are ignored (ChatViewModel.seenIds), ring and queue alike;
  *  - CLEARCHAT never marks notices, CLEARMSG may (chat-10);
- *  - a live "/me" loses CHAT_ACTION (EventSub never sets it, chat-v1); the chatter who is the channel is the
- *    broadcaster (LiveChatClient.kt:513);
- *  - history lines (chat_add_history) keep only what historicalMessage keeps, get CHAT_HISTORY, and are followed by
- *    the end marker (chat-15, chat-v2);
+ *  - the chatter who is the channel is the broadcaster (LiveChatClient.kt:513);
+ *  - history lines (chat_add_history) get CHAT_HISTORY and are followed by the end marker (chat-15). Unlike Android
+ *    (chat-v2) they keep reply, bits and highlight, and the ones a moderator removed say so;
  *  - "Connected to the chat" once per chat, "reconnecting" on the first attempt of an outage, backoff 1..16 s then
  *    30 s (LiveChatClient.kt:54-56, 297-305).
  * Name colours: the "color" tag when it is #RRGGBB and neither black nor white, else ChatColors.fallback of the display
@@ -17,6 +16,7 @@
 #include "chatcolor.h"
 #include "clock.h"
 #include "app.h"
+#include "chatnet.h"
 #include "events.h"
 #include "log.h"
 #include "netstat.h"
@@ -27,77 +27,23 @@
 #include <string.h>
 #include <time.h>
 
-/* Sockets, a lock and a thread on both systems; no SDL, so the unit test links without it. */
+/* A lock and a thread on both systems; no SDL, so the unit test links without it. */
 #ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <windows.h>
-/* Winsock is opened at run time like libcurl in net.c, so the PC build needs no extra import library
- * (clang in MinGW mode ignores #pragma comment(lib)). */
-#define WS_FUNCS(X) X(WSAStartup) X(WSACleanup) X(WSAGetLastError) X(socket) X(connect) X(send) X(recv) \
-    X(shutdown) X(closesocket) X(setsockopt) X(getaddrinfo) X(freeaddrinfo)
-#define WS_FIELD(f) __typeof__(&f) f;
-static struct { WS_FUNCS(WS_FIELD) } ws;
-static int ws_load(void)
-{
-    static int loaded;      /* only the connection threads call this, under the lock */
-    if (!loaded) {
-        HMODULE h = LoadLibraryA("ws2_32.dll");
-        if (!h)
-            return -1;
-#define WS_FIND(f) if (!(*(FARPROC *)&ws.f = GetProcAddress(h, #f))) return -1;
-        WS_FUNCS(WS_FIND)
-        loaded = 1;
-    }
-    return 0;
-}
-#define WSAStartup ws.WSAStartup
-#define WSACleanup ws.WSACleanup
-#define WSAGetLastError ws.WSAGetLastError
-#define socket ws.socket
-#define connect ws.connect
-#define send ws.send
-#define recv ws.recv
-#define shutdown ws.shutdown
-#define closesocket ws.closesocket
-#define setsockopt ws.setsockopt
-#define getaddrinfo ws.getaddrinfo
-#define freeaddrinfo ws.freeaddrinfo
-typedef SOCKET sock_t;
-#define BAD_SOCK INVALID_SOCKET
-#define MSG_NOSIGNAL 0
 static SRWLOCK lock_ = SRWLOCK_INIT;
 static void lock(void) { AcquireSRWLockExclusive(&lock_); }
 static void unlock(void) { ReleaseSRWLockExclusive(&lock_); }
-static void close_sock(sock_t s) { closesocket(s); }
 static void sleep_ms(int ms) { Sleep(ms); }
-static int timed_out(void)
-{
-    int e = WSAGetLastError();
-    return e == WSAETIMEDOUT || e == WSAEWOULDBLOCK || e == WSAEINTR;
-}
 #else
-#include <errno.h>
-#include <netdb.h>
 #include <pthread.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-typedef int sock_t;
-#define BAD_SOCK (-1)
 static pthread_mutex_t lock_ = PTHREAD_MUTEX_INITIALIZER;
 static void lock(void) { pthread_mutex_lock(&lock_); }
 static void unlock(void) { pthread_mutex_unlock(&lock_); }
-static void close_sock(sock_t s) { close(s); }
 static void sleep_ms(int ms) { struct timespec t = { ms / 1000, (ms % 1000) * 1000000L }; nanosleep(&t, NULL); }
-static int timed_out(void) { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
 #endif
 
-#define HOST "irc.chat.twitch.tv"
-/* Port 80 first: measured 2026-12-11, the home network refused 6667 and 6697 for the TV
- * ("Connection refused") while 80 and 443 went through; Twitch serves plain IRC on 80 as well. 6667 stays the
- * fallback for networks that block 80 to non-web hosts. */
-static const char *const PORTS[] = { "80", "6667" };
+int net_replaying(void);    /* net.h: the PC's test mode without a network */
+
 #define IDLE_SECONDS 400    /* Twitch pings about every 5 minutes; silence longer than this means a dead line */
 /* Our own PING: after PING_AFTER s without a byte the client asks, and a line that stays silent
  * PONG_WAIT s more is dead (a router restart or the nightly reconnect drop a line without a RST, and recv only times
@@ -106,12 +52,11 @@ static const char *const PORTS[] = { "80", "6667" };
 #define PONG_WAIT 10
 #define MAX_BACKOFF 30
 
-/* One connection; owned by its thread, which frees it once stop is set. All fields under the lock. */
+/* One connection; owned by its thread, which frees it once stop is set (seen within a second). Under the lock. */
 typedef struct {
     char login[32];
     int stop;
-    sock_t sock;
-    unsigned gen;
+    int plain_told;         /* its thread: the line "not encrypted" is out */
 } Conn;
 
 static Conn *cur;           /* the channel the UI follows, NULL = none */
@@ -124,6 +69,7 @@ static char seen[CHAT_MAX_MSGS][40];    /* ids of the last messages (ChatViewMod
 static int nseen, seen_head;
 static ChatRoom room;
 static int announced;       /* "Connected to the chat" posted for this channel */
+static int history_in;      /* the history of this channel is in: a second answer would add its end marker again */
 
 #define QUEUE_MAX 256
 static ChatEvent *queue;    /* allocated by the first chat_events call: only a consumer needs it */
@@ -292,6 +238,42 @@ static void split_emotes(ChatMsg *m, const char *emotes)
     add_frag(m, pos, len - pos, "");
 }
 
+/* The first GIF of the "gifs" tag ("0-33|<id>|https://media4.giphy.com/...", more behind a comma; code points). Only
+ * from Giphy over https: the tag says so, and no other server learns that this chat is read. */
+static void find_gif(ChatMsg *m, const char *v)
+{
+    char *e;
+    long from = strtol(v, &e, 10);
+    if (e == v || *e != '-')
+        return;
+    long to = strtol(e + 1, &e, 10);
+    const char *url = *e == '|' ? strchr(e + 1, '|') : NULL;
+    if (from < 0 || to < from || !url)
+        return;
+    size_t k = strlen(++url);
+    for (const char *c = url; (c = strchr(c, ',')) != NULL; c++) {     /* the next one: ",<from>-" */
+        size_t d = strspn(c + 1, "0123456789");
+        if (d && c[1 + d] == '-') {
+            k = (size_t)(c - url);
+            break;
+        }
+    }
+    if (k >= sizeof m->gif_url || strncmp(url, "https://", 8))
+        return;
+    size_t host = strcspn(url + 8, "/?#");
+    const char *end = url + 8 + host;
+    if (host + 8 > k || host < 9 || strncmp(end - 9, "giphy.com", 9) || (end[-10] != '.' && end[-10] != '/') ||
+        memchr(url + 8, '@', host))
+        return;
+    int len = (int)strlen(m->text), a = byte_of(m->text, len, (int)from), b = byte_of(m->text, len, (int)to + 1);
+    if (a < 0 || b <= a)
+        return;
+    memcpy(m->gif_url, url, k);
+    m->gif_url[k] = 0;
+    m->gif_start = a;
+    m->gif_len = b - a;
+}
+
 /* Splits an IRC line in place: tags, prefix, command, middle params, trailing. */
 typedef struct {
     char *tags, *prefix, *cmd, *trailing, *mid[4];
@@ -347,7 +329,35 @@ static void split_line(char *p, IrcLine *l)
         l->trailing = l->mid[--l->nmid];
 }
 
-static void parse_badges(ChatMsg *out, char *v)
+static int one_of(const char *s, const char *const *list)
+{
+    for (; *list; list++)
+        if (!strcmp(s, *list))
+            return 1;
+    return 0;
+}
+
+/* The type of a USERNOTICE: which filter it belongs to, and an announcement's colour */
+static void notice_kind(ChatMsg *out, const char *tags)
+{
+    static const char *const SUBS[] = { "sub", "resub", "giftpaidupgrade", "anongiftpaidupgrade", "primepaidupgrade", 0 };
+    static const char *const GIFTS[] = { "subgift", "submysterygift", "anonsubgift", "anonsubmysterygift",
+                                         "standardpayforward", "communitypayforward", 0 };
+    static const char *const COLORS[] = { "PRIMARY", "BLUE", "GREEN", "ORANGE", "PURPLE" };     /* CHAT_ANN_* - 1 */
+    /* a notice of a shared chat's other channel names its type apart; the filter let every sub of there through */
+    if (!strcmp(out->msg_id, "sharedchatnotice"))
+        tag(tags, "source-msg-id", out->msg_id, sizeof out->msg_id);
+    if (one_of(out->msg_id, SUBS)) out->notice_type = CHAT_SUB_NORMAL;
+    else if (one_of(out->msg_id, GIFTS)) out->notice_type = CHAT_SUB_GIFT;
+    if (strcmp(out->msg_id, "announcement")) return;
+    char v[16];
+    tag(tags, "msg-param-color", v, sizeof v);
+    out->announcement = CHAT_ANN_PRIMARY;
+    for (int i = 0; i < (int)(sizeof COLORS / sizeof COLORS[0]); i++)
+        if (!strcmp(v, COLORS[i])) out->announcement = CHAT_ANN_PRIMARY + i;
+}
+
+static void parse_badges(ChatMsg *out, char *v, int foreign)
 {
     for (char *b = v; *b && out->nbadges < CHAT_MAX_BADGES;) {
         char *comma = strchr(b, ',');
@@ -356,9 +366,12 @@ static void parse_badges(ChatMsg *out, char *v)
         char *slash = strchr(b, '/');
         if (slash && slash > b) {       /* IrcMessage.badges: i <= 0 -> skipped */
             *slash = 0;
+            if (foreign && (!strcmp(b, "subscriber") || !strcmp(b, "bits")))
+                goto next;              /* its picture is that channel's own, not known here */
             ChatBadge *bd = &out->badges[out->nbadges++];
             copy(bd->set, sizeof bd->set, b);
             copy(bd->version, sizeof bd->version, slash + 1);
+            if (foreign) goto next;
             if (!strcmp(b, "broadcaster")) out->flags |= CHAT_BROADCASTER;
             else if (!strcmp(b, "moderator")) out->flags |= CHAT_MOD;
             else if (!strcmp(b, "vip")) out->flags |= CHAT_VIP;
@@ -366,6 +379,7 @@ static void parse_badges(ChatMsg *out, char *v)
             else if (!strcmp(b, "partner")) out->flags |= CHAT_PARTNER;
             else if (!strcmp(b, "premium")) out->flags |= CHAT_PRIME;
         }
+    next:
         if (!comma)
             break;
         b = comma + 1;
@@ -415,12 +429,7 @@ int chat_parse_line(const char *line, ChatMsg *out)
         }
         tag(l.tags, "msg-id", out->msg_id, sizeof out->msg_id);
         if (notice) {
-            const char *t = out->msg_id;
-            if (!strcmp(t, "sub") || !strcmp(t, "resub"))
-                out->notice_type = CHAT_SUB_NORMAL;
-            else if (!strcmp(t, "subgift") || !strcmp(t, "submysterygift") || !strcmp(t, "anonsubgift") ||
-                     !strcmp(t, "anonsubmysterygift"))
-                out->notice_type = CHAT_SUB_GIFT;
+            notice_kind(out, l.tags);
         } else if (!strcmp(out->msg_id, "highlighted-message") || !strcmp(out->msg_id, "user-intro")) {
             out->flags |= CHAT_HIGHLIGHTED;
         }
@@ -435,6 +444,8 @@ int chat_parse_line(const char *line, ChatMsg *out)
             copy(out->name, sizeof out->name, out->user);
         tag(l.tags, "id", out->id, sizeof out->id);
         tag(l.tags, "user-id", out->user_id, sizeof out->user_id);
+        if (tag(l.tags, "rm-deleted", v, sizeof v) && v[0] == '1')
+            out->flags |= CHAT_DELETED;     /* the history service's mark for what a moderator removed since */
 
         unsigned c;
         if (tag(l.tags, "color", v, sizeof v))
@@ -452,7 +463,19 @@ int chat_parse_line(const char *line, ChatMsg *out)
             tag(l.tags, "reply-parent-msg-body", out->reply_body, sizeof out->reply_body);
         }
         if (tag(l.tags, "badges", v, sizeof v))
-            parse_badges(out, v);
+            parse_badges(out, v, 0);
+        char here[24];
+        if (tag(l.tags, "source-room-id", out->source_room, sizeof out->source_room) && out->source_room[0] &&
+            tag(l.tags, "room-id", here, sizeof here) && strcmp(here, out->source_room)) {
+            out->flags |= CHAT_FOREIGN;
+            out->nbadges = 0;
+            if (tag(l.tags, "source-badges", v, sizeof v))
+                parse_badges(out, v, 1);
+        } else {
+            out->source_room[0] = 0;
+        }
+        if (!notice && tag(l.tags, "first-msg", v, sizeof v) && v[0] == '1')
+            out->flags |= CHAT_FIRST;
 
         const char *text = l.trailing ? l.trailing : "";
         size_t tl = strlen(text);
@@ -470,6 +493,8 @@ int chat_parse_line(const char *line, ChatMsg *out)
             trim_partial(out->text, sizeof out->text - 1);
         tag(l.tags, "emotes", v, sizeof v);
         split_emotes(out, v);
+        if (tag(l.tags, "gifs", v, sizeof v))
+            find_gif(out, v);
     }
     free(buf);
     return kind;
@@ -578,18 +603,8 @@ static void ring_put(const ChatMsg *m)
 /* A live message as the Android app builds it from EventSub (dispatchChatMessage) */
 static void live_rules(ChatMsg *m)
 {
-    m->flags &= ~(unsigned)CHAT_ACTION;            /* EventSub never sets action (chat-v1) */
     if (!(m->flags & CHAT_NOTICE) && cur_login[0] && !strcasecmp_ascii(m->user, cur_login))
         m->flags |= CHAT_BROADCASTER;             /* LiveChatClient.kt:513 */
-}
-
-/* A history line as LiveChatClient.historicalMessage builds it (chat-v2) */
-static void history_rules(ChatMsg *m)
-{
-    m->flags |= CHAT_HISTORY;
-    m->flags &= ~(unsigned)(CHAT_HIGHLIGHTED | CHAT_PARTNER | CHAT_PRIME);
-    m->bits = 0;
-    m->reply_id[0] = m->reply_login[0] = m->reply_name[0] = m->reply_body[0] = 0;
 }
 
 /* Applies a parsed line to the ring and the queue; returns 1 when the consumer should be woken. */
@@ -670,8 +685,15 @@ void chat_add_history(const char *login, const char *const *lines, int n)
 {
     if (n <= 0)
         return;
-    ChatMsg *parsed = malloc((size_t)n * sizeof *parsed), *kept = malloc(sizeof ring);
-    int *kinds = malloc((size_t)n * sizeof *kinds);
+    /* Only the newest lines the ring can hold. The count is the history service's: on the 32-bit builds (LG, Android)
+     * a million empty lines made n * sizeof *parsed wrap around to 816 bytes, and the parser wrote past them
+     *. */
+    if (n > CHAT_MAX_MSGS) {
+        lines += n - CHAT_MAX_MSGS;
+        n = CHAT_MAX_MSGS;
+    }
+    ChatMsg *parsed = calloc((size_t)n, sizeof *parsed), *kept = malloc(sizeof ring);
+    int *kinds = calloc((size_t)n, sizeof *kinds);
     if (!parsed || !kept || !kinds) {
         free(parsed);
         free(kept);
@@ -684,14 +706,15 @@ void chat_add_history(const char *login, const char *const *lines, int n)
         if (kinds[i] != CHAT_LINE_MSG || (parsed[i].flags & CHAT_NOTICE))
             kinds[i] = CHAT_LINE_OTHER;
         else
-            history_rules(&parsed[i]);
+            parsed[i].flags |= CHAT_HISTORY;
     }
     long long wall = wall_ms();
     int wake = 0;
     unsigned g;
     lock();
     g = gen;
-    if (!login || (cur && !strcasecmp_ascii(cur->login, login))) {
+    if (!login || (cur && !strcasecmp_ascii(cur->login, login) && !history_in)) {
+        history_in = 1;
         /* the ring: history first, then what came live so far (a live copy of a history message is the same message
          * and kept once) */
         int nk = count, used = 0;
@@ -707,7 +730,7 @@ void chat_add_history(const char *login, const char *const *lines, int n)
             if (parsed[i].id[0])
                 remember_id(parsed[i].id);
             ring_put(&parsed[i]);
-            wake |= push(CHAT_LINE_MSG, &parsed[i], wall);
+            wake |= push(CHAT_LINE_MSG, &parsed[i], parsed[i].sent_ms > 0 ? parsed[i].sent_ms : wall);
         }
         for (int i = 0; i < nk; i++) {
             int dup = 0;
@@ -807,17 +830,17 @@ static void reset_channel(void)
     q_head = q_count = 0;
     q_signalled = 0;
     room_reset(&room);
-    announced = 0;
+    announced = history_in = 0;
     gen++;
     version++;
 }
 
 /* ---- Connection ----------------------------------------------------------------------------------------------- */
 
-static int stopped(Conn *c)
+static int stopped(void *conn)
 {
     lock();
-    int s = c->stop;
+    int s = ((Conn *)conn)->stop;
     unlock();
     return s;
 }
@@ -851,79 +874,17 @@ static void post_system(Conn *c, int sys)
         notify(g);
 }
 
-static int send_all(sock_t s, const char *text)
-{
-    size_t len = strlen(text);
-    while (len) {
-        int k = send(s, text, (int)len, MSG_NOSIGNAL);
-        if (k <= 0)
-            return -1;
-        text += k;
-        len -= (size_t)k;
-    }
-    return 0;
-}
-
-static sock_t dial_port(const char *port)
-{
-    struct addrinfo hints, *res = NULL;
-    memset(&hints, 0, sizeof hints);
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(HOST, port, &hints, &res) || !res)
-        return BAD_SOCK;
-    sock_t s = BAD_SOCK;
-    for (struct addrinfo *a = res; a; a = a->ai_next) {
-        s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-        if (s == BAD_SOCK)
-            continue;
-        if (!connect(s, a->ai_addr, (int)a->ai_addrlen))
-            break;
-        close_sock(s);
-        s = BAD_SOCK;
-    }
-    freeaddrinfo(res);
-    if (s != BAD_SOCK) {
-        /* recv wakes every second, so a stop is seen even on a quiet channel */
-#ifdef _WIN32
-        DWORD ms = 1000;
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&ms, sizeof ms);
-#else
-        struct timeval tv = { 1, 0 };
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-#endif
-    }
-    return s;
-}
-
-/* the last port that worked goes first next time */
-static int port_ok;
-
-static sock_t dial(void)
-{
-    int n = (int)(sizeof PORTS / sizeof PORTS[0]);
-    for (int i = 0; i < n; i++) {
-        int k = (port_ok + i) % n;
-        sock_t s = dial_port(PORTS[k]);
-        if (s != BAD_SOCK) {
-            if (k != port_ok) fprintf(stderr, "chat: connected on port %s\n", PORTS[k]);
-            port_ok = k;
-            return s;
-        }
-        fprintf(stderr, "chat: port %s failed\n", PORTS[k]);
-    }
-    return BAD_SOCK;
-}
-
-/* Reads lines until the line drops, the server asks to reconnect or the channel is left. 1 = the join worked. */
-static int session(Conn *c, sock_t s)
+/* Reads lines until the line drops, the server asks to reconnect or the channel is left. 1 = the join worked. t0: when
+ * the connection was started. */
+static int session(Conn *c, ChatNet *net, long long t0)
 {
     char nick[32], hello[160];
     snprintf(nick, sizeof nick, "justinfan%d", 10000 + rand() % 89999);
     snprintf(hello, sizeof hello, "CAP REQ :twitch.tv/tags twitch.tv/commands\r\nNICK %s\r\nJOIN #%s\r\n", nick,
              c->login);
-    if (send_all(s, hello))
+    if (chatnet_send(net, hello))
         return 0;
+    long long t_up = wall_ms();
     LOGAD(LA_CHAT, "joining #%s", c->login);   /* never a message's text */
 
     enum { BUF = 16384 };
@@ -937,8 +898,8 @@ static int session(Conn *c, sock_t s)
     int len = 0, joined = 0;
     time_t last = time(NULL), pinged = 0;
     while (!stopped(c)) {
-        int k = recv(s, buf + len, BUF - 1 - len, 0);
-        if (k < 0 && timed_out()) {
+        int k = chatnet_recv(net, buf + len, BUF - 1 - len, 1000);     /* so a stop is seen on a quiet channel too */
+        if (!k) {
             time_t now = time(NULL);
             if (now - last > IDLE_SECONDS)
                 break;
@@ -947,13 +908,13 @@ static int session(Conn *c, sock_t s)
                 break;
             }
             if (!pinged && now - last >= PING_AFTER) {
-                if (send_all(s, "PING :shrugtv\r\n"))
+                if (chatnet_send(net, "PING :shrugtv\r\n"))
                     break;
                 pinged = now;
             }
             continue;
         }
-        if (k <= 0)
+        if (k < 0)
             break;
         last = time(NULL);
         pinged = 0;
@@ -965,15 +926,20 @@ static int session(Conn *c, sock_t s)
             *nl = 0;
             if (!joined && strstr(line, " 366 ")) {     /* end of the names list: the JOIN went through */
                 joined = 1;
-                LOGAD(LA_CHAT, "joined #%s", c->login);
+                LOGAI(LA_CHAT, "chat: joined #%s after %lld ms (%s, port %d, connected after %lld ms)", c->login,
+                      wall_ms() - t0, chatnet_secure(net) ? "TLS" : "UNENCRYPTED", chatnet_port(net), t_up - t0);
                 set_state(c, CHAT_JOINED);
                 post_system(c, CHAT_SYS_CONNECTED);    /* once per chat (announcedConnected) */
+                if (!chatnet_secure(net) && !c->plain_told) {
+                    c->plain_told = 1;
+                    post_system(c, CHAT_SYS_UNENCRYPTED);
+                }
             }
             int kind = chat_parse_line(line, m);
             if (kind == CHAT_LINE_PING) {
                 char pong[600];
                 snprintf(pong, sizeof pong, "PONG :%.500s\r\n", m->text);
-                send_all(s, pong);
+                chatnet_send(net, pong);
             } else if (kind == CHAT_LINE_RECONNECT) {
                 quit = 1;
             } else {
@@ -996,46 +962,22 @@ static int session(Conn *c, sock_t s)
 
 static void run(Conn *c)
 {
-#ifdef _WIN32
-    lock();
-    int ok = !ws_load();
-    unlock();
-    WSADATA wsa;
-    if (!ok || WSAStartup(MAKEWORD(2, 2), &wsa)) {
-        lock();
-        if (c == cur) {
-            cur = NULL;
-            state = CHAT_IDLE;
-            version++;
-        }
-        unlock();
-        free(c);
-        return;
-    }
-#endif
     srand((unsigned)time(NULL) ^ (unsigned)(uintptr_t)c);
     int backoff = 1, attempt = 0;
+    while (net_replaying() && !stopped(c))
+        sleep_ms(100);      /* a drive script without a network feeds the chat itself (chat_line) */
     while (!stopped(c)) {
         set_state(c, CHAT_CONNECTING);
-        sock_t s = dial();
-        if (s != BAD_SOCK) {
-            lock();
-            int stop = c->stop;
-            if (!stop)
-                c->sock = s;
-            unlock();
-            if (stop) {
-                close_sock(s);
-                break;
-            }
-            if (session(c, s)) {
+        long long t0 = wall_ms();
+        ChatNet *net = chatnet_open(stopped, c);
+        if (net) {
+            if (session(c, net, t0)) {
                 backoff = 1;
                 attempt = 0;
+            } else if (!stopped(c)) {
+                chatnet_wrong_port(net);
             }
-            lock();
-            c->sock = BAD_SOCK;
-            unlock();
-            close_sock(s);
+            chatnet_close(net);
         }
         if (stopped(c))
             break;
@@ -1055,9 +997,6 @@ static void run(Conn *c)
         }
     }
     free(c);
-#ifdef _WIN32
-    WSACleanup();
-#endif
 }
 
 #ifdef _WIN32
@@ -1088,12 +1027,6 @@ static void drop_current(void)
     if (!cur)
         return;
     cur->stop = 1;
-    if (cur->sock != BAD_SOCK)
-#ifdef _WIN32
-        shutdown(cur->sock, SD_BOTH);
-#else
-        shutdown(cur->sock, SHUT_RDWR);
-#endif
     cur = NULL;
 }
 
@@ -1120,8 +1053,6 @@ void chat_join(const char *login)
     Conn *c = n ? calloc(1, sizeof *c) : NULL;
     if (c) {
         memcpy(c->login, name, n + 1);
-        c->sock = BAD_SOCK;
-        c->gen = gen;
         cur = c;
         state = CHAT_CONNECTING;
     }
@@ -1153,7 +1084,8 @@ void chat_leave(void)
 /* testdrive "chat_line <IRC line>": the line as if the server had sent it (ring and queue), for the drive scripts of
  * P17 and the chat view (tests/drive/P17/player_chat.td). A quoted line takes the escapes of testdrive's words (a
  * backslash before a character keeps the character, so "\\s" gives the IRC tag escape "\s"), plus "\a" for the CTCP
- * byte 0x01 of "/me". A script line ends at ';', so the tags are separated by '|' there; it becomes ';'. */
+ * byte 0x01 of "/me". A script line ends at ';', so the tags are separated by '|' there; it becomes ';' (and "\p" the
+ * '|' of the tag "gifs"). */
 REGISTER_TD("chat_line", td_chat_line);
 int td_chat_line(const char *td_args_)
 {
@@ -1170,7 +1102,7 @@ int td_chat_line(const char *td_args_)
         for (p++; *p && *p != '"'; p++) {
             if (*p == '\\' && p[1]) {
                 p++;
-                line[o++] = *p == 'a' ? (char)1 : *p;
+                line[o++] = *p == 'a' ? (char)1 : *p == 'p' ? (char)2 : *p;
             } else {
                 line[o++] = *p;
             }
@@ -1183,6 +1115,8 @@ int td_chat_line(const char *td_args_)
     for (char *q = line; *q; q++)
         if (*q == '|')
             *q = ';';
+        else if (*q == 2)
+            *q = '|';
     chat_feed_line(line);
     free(line);
     return 0;

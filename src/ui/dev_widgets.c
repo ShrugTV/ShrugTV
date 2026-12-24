@@ -5,7 +5,8 @@
  *   0  ref 27: the category header buttons (Follow focused, All languages selected, Clips) and the card LIVE badges
  *   1  ref 05: the hero buttons (primary with the play icon, two plain ones) and the hero LIVE badge
  *   2  ref 59: settings rows on the list panel (switch off/on, list value, page rows with icon, "● 1" and "›")
- *   3  ref 77: the entries of the app-language choice dialog (Deutsch selected and focused)
+ *   3  the list to pick from (picklist.h): a long one that scrolls (Deutsch checked and focused), one over the video
+ *      with icons and a disabled entry, a short one without a title
  *   4  ref 52: the statistics chips (selected and focused week tab, plain tabs, view chip, delete chip)
  *   5  everything else, no reference: button kinds and states, status notes, pills, progress, switches, swatches,
  *      colour dots, round buttons, row variants (focused description, disabled, check, colour row), QR codes.
@@ -18,7 +19,9 @@
 #include "icons_ids.h"
 #include "keys.h"
 #include "log.h"
+#include "picklist.h"
 #include "reg.h"
+#include "scale.h"
 #include "scr.h"
 #include "strings_ids.h"
 #include "text.h"
@@ -36,11 +39,11 @@ float w_status_note_ex(FocusId retry_id, NoteKind kind, const char *empty_text, 
                        Rectf box, int retry_focused, int retry_pressed);
 float w_list_row_height(const ListRow *r, float w, int focused);
 float w_color_row(FocusId id, const ListRow *r, const char *own_hex, Argb current, Rectf box, int focused);
-float w_choice_row(FocusId id, const char *label, int selected, Rectf box, int focused);
 void  w_qr_ex(const char *text, float x, float y, float size_px, int bitmap_px, int margin);
 
 typedef struct {
     int page, focus, pressed;
+    PickState pick[3];
 } WGallery;
 
 static int row_mismatch;          /* w_list_row_height disagreed with w_list_row (widgets_check fails) */
@@ -66,7 +69,7 @@ static void page_category(WGallery *st)
     for (int r = 0; r < 2; r++)
         for (int c = 0; c < 5; c++) {
             float cx = 160 + c * 338.5f, cy = r == 0 ? 282 : 544;
-            gfx_rrect(rectf(cx, cy, 300, 169), rad(10), T.c.placeholder);
+            gfx_rrect(rectf(cx, cy, 300, 169), rad(RAD_M), T.c.placeholder);
             w_live_badge(cx + dp(6), cy + dp(6), 0);
         }
 }
@@ -131,15 +134,43 @@ static void page_rows(WGallery *st)
     }
 }
 
-/* ---- page 3: ref 77, choice dialog (420 dp card at x 540, padding 16 dp, entries 2 dp apart) ---- */
-static void page_choice(WGallery *st)
+/* ---- page 3: the list to pick from (picklist.h) ---- */
+static void page_list(WGallery *st)
 {
-    gfx_rrect(rectf(540, -64, 840, 1200), rad(16), T.c.surfaceHigh);
+    static const IconId icons[4] = { IC_home_heart, IC_home_search, IC_ic_baseline_chat_24px, IC_NONE };
+    static const unsigned char off[4] = { 0, 1, 0, 0 };
+    const char *names[32];
     int n = tr_arr_len(A_app_language_names);
-    int f = st->focus < 0 ? 2 : st->focus;
-    float y = 91;
-    for (int i = 0; i < n && y < SCREEN_H; i++)
-        y += w_choice_row(fid(st, 3, i), tr_arr(A_app_language_names, i), i == 2, rectf(572, y, 776, 0), i == f) + dp(2);
+    if (n > 32) n = 32;
+    for (int i = 0; i < n; i++) names[i] = tr_arr(A_app_language_names, i);
+    PickList p;
+    memset(&p, 0, sizeof p);
+    p.title = tr(S_pref_title_app_language);
+    p.labels = names;
+    p.n = n;
+    p.selected = 2;
+    p.focus = st->focus;
+    p.scope = &st->pick[0];
+    p.w = picklist_w(&p, dp(420), dp(640));
+    picklist_draw(&p, &st->pick[0], 100, 100);
+    p.icons = icons;
+    p.disabled = off;
+    p.n = 4;
+    p.focus = st->focus < 4 ? st->focus : 3;
+    p.video = 1;
+    p.scope = &st->pick[1];
+    p.w = picklist_w(&p, dp(240), dp(420));
+    picklist_draw(&p, &st->pick[1], 1040, 100);
+    p.title = NULL;
+    p.icons = NULL;
+    p.disabled = NULL;
+    p.n = 3;
+    p.focus = st->focus < 3 ? st->focus : 2;
+    p.video = 0;
+    p.edge = 1;
+    p.scope = &st->pick[2];
+    p.w = picklist_w(&p, dp(240), dp(420));
+    picklist_draw(&p, &st->pick[2], 1040, 700);
 }
 
 /* ---- page 4: ref 52, statistics header chips (StatsActivity.kt: right-aligned at x 1824, 6 dp apart) and the delete
@@ -167,10 +198,10 @@ static void page_cards(WGallery *st)
                                             { "439", "43:29 h" } };
     for (int i = 0; i < 4; i++) {
         float cx = 508 + i * 348.0f, cy = 218, ch = 180;
-        gfx_rrect(rectf(cx, cy, 320, ch), rad(10), T.c.placeholder);
+        gfx_rrect(rectf(cx, cy, 320, ch), rad(RAD_M), T.c.placeholder);
         w_live_badge(cx + dp(6), cy + dp(6), 0);
         /* bottom-aligned: the pill's own height decides its top */
-        TextStyle ts = text_style(8, FW_SEMIBOLD);
+        TextStyle ts = text_style(FS_LABEL, FW_SEMIBOLD);
         float ph = text_line_height(&ts) + dp(4), px = cx + dp(6), py = cy + ch - dp(6) - ph;
         px += w_pill(pill[i][0], IC_NONE, px, py) + dp(4);
         w_pill(pill[i][1], IC_NONE, px, py);
@@ -273,8 +304,9 @@ static void page_misc(WGallery *st)
     r.toggle = -1;
     int own = f == k;             /* focused: an own colour is set */
     ry += w_color_row(fid(st, 5, 63), &r, own ? "#9147FF" : NULL, T.c.accent, rectf(996, ry, 868, 0), FOC()) + dp(2);
-    ry += w_choice_row(fid(st, 5, 64), tr_arr(A_display_splash_style, 0), 1, rectf(996, ry, 868, 0), FOC()) + dp(2);
-    w_choice_row(fid(st, 5, 65), tr_arr(A_display_splash_style, 2), 0, rectf(996, ry, 868, 0), FOC());
+    pick_row(fid(st, 5, 64), tr_arr(A_display_splash_style, 0), IC_NONE, 1, 0, rectf(996, ry, 868, dp(48)), FOC(), 0);
+    ry += dp(50);
+    pick_row(fid(st, 5, 65), tr_arr(A_display_splash_style, 2), IC_NONE, 0, 0, rectf(996, ry, 868, dp(48)), FOC(), 0);
 #undef FOC
     (void)k;
 }
@@ -284,7 +316,7 @@ static int focus_count(int page)
     switch (page) {
     case 0: case 1: return 3;
     case 2: return 6;
-    case 3: return 10;
+    case 3: return tr_arr_len(A_app_language_names);
     case 4: return 10;
     case 6: return 0;
     default: return N_FOCUS5;
@@ -328,7 +360,7 @@ static void wg_draw(Screen *s)
     case 0: page_category(st); break;
     case 1: page_hero(st); break;
     case 2: page_rows(st); break;
-    case 3: page_choice(st); break;
+    case 3: page_list(st); break;
     case 4: page_stats(st); break;
     case 6: page_cards(st); break;
     default: page_misc(st); break;
@@ -398,7 +430,7 @@ int td_widgets_check(const char *args)
      * 2 x 12 dp padding; the text column is the row minus 2 x 16 dp */
     r.icon = IC_NONE;
     r.desc = tr(S_settings_pref_start_last_channel_summary);
-    TextStyle ts = text_style(13, FW_SEMIBOLD), ds = text_style(10, FW_REGULAR);
+    TextStyle ts = text_style(13, FW_SEMIBOLD), ds = text_style(FS_NOTE, FW_REGULAR);
     ts.tracking = ds.tracking = 0.2f * 2 * T.s.textScale;
     TextBox db = { 728 - dp(32), 8, TXT_LEFT };
     int n = text_measure(r.desc, &ds, &db).lines;

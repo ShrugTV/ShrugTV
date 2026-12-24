@@ -9,6 +9,11 @@
 
 void     sha1(const void *d, size_t n, unsigned char out[20]);
 void     sha256(const void *d, size_t n, unsigned char out[32]);
+/* v1 append: the same in pieces, for a file that never lies in memory as a whole */
+typedef struct { uint32_t h[8]; uint64_t n; unsigned char buf[64]; } Sha256;
+void     sha256_init(Sha256 *s);
+void     sha256_add(Sha256 *s, const void *d, size_t n);
+void     sha256_end(Sha256 *s, unsigned char out[32]);
 uint32_t crc32_java(const void *d, size_t n);        /* java.util.zip.CRC32: the companion's ?v= and ETag values */
 /* Standard base64 with padding; returns the length written (excluding NUL) or -1 when cap is too small. */
 int      base64_enc(const void *d, size_t n, char *out, size_t cap);

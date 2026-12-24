@@ -311,7 +311,7 @@ static int rule2(const signed char *m, int w)
     int penalty = 0;
     for (int y = 0; y < w - 1; y++)
         for (int x = 0; x < w - 1; x++) {
-            int v = m[y * w + x];
+            signed char v = m[y * w + x];
             if (v == m[y * w + x + 1] && v == m[(y + 1) * w + x] && v == m[(y + 1) * w + x + 1]) penalty++;
         }
     return 3 * penalty;

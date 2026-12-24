@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the streaming schedule (src/twitch/tw_schedule.c) and of the search suggestions. -->
+<resources>
+    <string name="webos_plan_row">まもなくライブ配信</string>
+    <string name="webos_plan_row_summary">今後24時間以内に配信予定のあるお気に入り（⭐）</string>
+    <string name="webos_plan_next">次の配信: %1$s</string>
+    <string name="webos_plan_when">%1$s %2$s</string>
+    <string name="webos_search_recent">最近の検索</string>
+    <string name="webos_search_clear">履歴を消去</string>
+</resources>

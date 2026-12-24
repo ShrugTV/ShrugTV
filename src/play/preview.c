@@ -89,6 +89,8 @@ float preview_shown(unsigned owner)
     return tween_value(&pv.fade);
 }
 
+int preview_coming(unsigned owner) { return pv.has && pv.owner == owner && (pv.due || pv.running); }
+
 int preview_ended(unsigned owner)
 {
     if (pv.owner != owner || !pv.ended) return 0;

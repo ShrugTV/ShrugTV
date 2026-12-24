@@ -5,18 +5,23 @@
  * NAV_CTXMENU with NavArg.item = the card. Card pages open it on KA_LONG of K_OK and on KA_CLICK of K_MENU while a
  * card has the focus (docs/arch/P22.md). Android starts a translucent activity, so the page below stays visible and
  * keeps running: here an SCR_OVERLAY | SCR_MODAL screen that draws its own black 50 % scrim and the 800 px panel on
- * the right (surface, padding top 80 / sides 48): title (Inter ExtraBold 20 sp), subtitle (stream title and the
+ * the right (surface, padding top 80 / sides 48): title (ExtraBold 20 sp), subtitle (stream title and the
  * GQL info line "n followers · description", 11 sp, max 4 lines), the message line after a history action (11 sp
- * accentLight; both 17 sp line height instead of 24), then the list (tv-material3 ListItem:
- * 48/64 dp, 16 dp radius focus fill in the focus colour, black content, no scale - Android's 1.05 moved the text;
- * headline titleMedium 13 sp, supporting bodySmall 10 sp, a trailing Switch). "Remove from live history" is red
- * (W_DANGER text, focused a red fill with white content).
+ * accentLight; both 17 sp line height instead of 24), then the list (48/64 dp, no scale -
+ * Android's 1.05 moved the text; 14 sp Medium with a 10 sp second line and a trailing Switch). Font and focus are the
+ * design's: ink fill with background-coloured content (Android: Inter and the frame colour in
+ * every design). "Remove from live history" is red (W_DANGER text, focused a red fill with white content,
+ *).
  *
  * Entries: first, only on a recording with a saved position, "Play from the beginning" (webOS only,:
  * opens the player with start_ms 0 instead of the resume rule); then in Android's order: Follow (loading / Follow / Unfollow; opens NAV_FOLLOW_QR, whose Back result 36797
  * re-reads the follow state; a change invalidates the followed-channel cache and emits EV_FOLLOW), Channel profile,
- * favourite (only while follows == 1), live history add / remove, Use filters, Hide channel, Hide category, Hide
- * reruns. The follow state of a channel is only asked once the user profile is loaded (AppState.userProfileLoaded);
+ * favourite (only while follows == 1), the live history, Hide channel, Hide category. The live history fills itself
+ *, so a channel in it has one entry, "remove"; once pressed it says "add" and takes the channel
+ * back. Other channels have "add" only while pref_live_history_auto is off (Android always shows both).
+ * Hiding switches the filter on with it and says where to undo it: before, the switch lit up and nothing was hidden
+ * while "Use filters" was off; that switch and "Hide reruns" are not about the card and stand in
+ * the settings alone. The follow state of a channel is only asked once the user profile is loaded (AppState.userProfileLoaded);
  * a failed Helix answer leaves "Follow …" (FollowStatusChecker reports nothing). A category's state comes from the
  * GQL followedGames list (an error counts as "not followed", FollowedGames.getList; like there, a followed category
  * with 0 viewers or hidden by the active filter counts as "not followed" too).
@@ -35,8 +40,11 @@
 #include "prefs.h"
 #include "prefs_ids.h"
 #include "reg.h"
+#include "rise.h"
+#include "scale.h"
 #include "scr.h"
 #include "scroll.h"
+#include "settings_model.h"
 #include "sj.h"
 #include "store.h"
 #include "strings_ids.h"
@@ -59,8 +67,8 @@
 /* QrDialogs.kt FollowQrActivity.response: the follow state may have changed */
 #define FOLLOW_RESULT 36797
 
-typedef enum { E_FROM_START, E_FOLLOW, E_PROFILE, E_FAVORITE, E_HIST_ADD, E_HIST_REMOVE, E_FILTERS, E_HIDE_CHANNEL,
-               E_HIDE_CATEGORY, E_HIDE_RERUNS, E__N } EntryKind;
+typedef enum { E_FROM_START, E_FOLLOW, E_PROFILE, E_FAVORITE, E_HIST_ADD, E_HIST_REMOVE, E_HIDE_CHANNEL,
+               E_HIDE_CATEGORY, E__N } EntryKind;
 
 typedef struct {
     Item it;
@@ -69,14 +77,16 @@ typedef struct {
     int follows;                  /* -1 = not known yet ("Follow …"), 0, 1 */
     int favorite;
     char info[720];               /* "n followers · description" */
-    int filter_on, reruns, ch_filtered, cat_filtered;
+    int ch_filtered, cat_filtered;   /* hidden now: in the list, and the filter is on */
     StrId message;                /* 0 = none */
+    char note[300];               /* in its place after hiding: where to undo it, "" = none */
     EntryKind e[E__N];
     int n;
     ListNav nav;
     float list_top;               /* y of the list viewport (below the header) */
     int follow_reads;             /* loadFollow calls (testdrive) */
     int resumable;                /* a recording with a saved position: "Play from the beginning" */
+    int hist_entry, in_hist;      /* there is an entry of the live history; the channel is in it */
 } Ctx;
 
 extern const ScreenDef ctxmenu_def;
@@ -100,14 +110,11 @@ static void build_entries(Ctx *c)
     if (!c->game) {
         c->e[n++] = E_PROFILE;
         if (c->follows == 1) c->e[n++] = E_FAVORITE;
-        c->e[n++] = E_HIST_ADD;
-        c->e[n++] = E_HIST_REMOVE;
+        if (c->hist_entry) c->e[n++] = c->in_hist ? E_HIST_REMOVE : E_HIST_ADD;
     }
-    c->e[n++] = E_FILTERS;
     if (!c->game) c->e[n++] = E_HIDE_CHANNEL;
     int stream_or_vod = c->it.kind == IT_STREAM || c->it.kind == IT_VOD;
     if ((c->game || stream_or_vod) && c->game_name[0]) c->e[n++] = E_HIDE_CATEGORY;
-    if (stream_or_vod) c->e[n++] = E_HIDE_RERUNS;
     c->n = n;
     c->nav.n = n;
     /* The focus stays on its entry when one appears or goes above it. Android's LazyColumn keys
@@ -132,10 +139,8 @@ static const char *entry_title(const Ctx *c, EntryKind k)
     case E_FAVORITE: return tr(c->favorite ? S_dialog_menu_favorite_remove : S_dialog_menu_favorite_add);
     case E_HIST_ADD: return tr(S_dialog_menu_history_add);
     case E_HIST_REMOVE: return tr(S_dialog_menu_history_remove);
-    case E_FILTERS: return tr(S_dialog_menu_use_filters);
     case E_HIDE_CHANNEL: return tr(S_dialog_menu_hide_channel);
     case E_HIDE_CATEGORY: return tr(S_dialog_menu_hide_category);
-    case E_HIDE_RERUNS: return tr(S_dialog_menu_hide_reruns);
     default: return "";
     }
 }
@@ -152,10 +157,8 @@ static int entry_switch(const Ctx *c, EntryKind k)
 {
     switch (k) {
     case E_FAVORITE: return c->favorite;
-    case E_FILTERS: return c->filter_on;
     case E_HIDE_CHANNEL: return c->ch_filtered;
     case E_HIDE_CATEGORY: return c->cat_filtered;
-    case E_HIDE_RERUNS: return c->reruns;
     default: return -1;
     }
 }
@@ -344,10 +347,46 @@ static int cm_covers(void)
     return t && (t->def == &ctxmenu_def);
 }
 
+/* "Guzu hidden. Undo: Settings -> Start & home screen -> Hide channels & categories": the page's titles come from the
+ * settings tree, so the way stays right when the tree changes */
+static void hidden_note(Ctx *c, const char *name)
+{
+    int page = sm_find("pref_filtering_main"), up = page < 0 ? -1 : sm_node(page)->parent;
+    while (up >= 0 && sm_node(up)->kind != SN_SCREEN) up = sm_node(up)->parent;
+    if (up < 0) return;
+    TRF(c->note, sizeof c->note, S_webos_ctx_hidden, TA_S(name), TA_S(tr(sm_node(up)->title)),
+        TA_S(tr(sm_node(page)->title)));
+}
+
+/* the switches "Hide channel" and "Hide category": the name into the list and the filter on, one EV_PREFS for both */
+static void set_hidden(Ctx *c, int channel, int on)
+{
+    const char *name = channel ? c->it.name : c->game_name;
+    c->message = 0;
+    prefs_batch_begin();
+    if (on) {
+        if (channel) filter_add_channel(name); else filter_add_category(name);
+        pref_set_bool(PREF_pref_filtering_use_filtering, 1);
+        hidden_note(c, name);
+    } else {
+        if (channel) filter_remove_channel(name); else filter_remove_category(name);
+    }
+    prefs_batch_end();
+}
+
 static int cm_tick(Screen *s, Uint32 now)
 {
     (void)now;
     if (s == nav_top()) focus_cover(cm_covers);
+    return 0;
+}
+
+static int in_live_history(const char *user_id)
+{
+    char ids[100][24];
+    int n = livehist_list(ids, COUNT_OF(ids));
+    for (int i = 0; i < n; i++)
+        if (!strcmp(ids[i], user_id)) return 1;
     return 0;
 }
 
@@ -359,16 +398,19 @@ static void cm_enter(Screen *s, const void *arg)
     snprintf(c->game_name, sizeof c->game_name, "%s",
              c->game ? (c->it.game[0] ? c->it.game : c->it.name) : c->it.game);
     c->follows = -1;
-    c->filter_on = pref_bool(PREF_pref_filtering_use_filtering);
-    c->reruns = pref_bool(PREF_pref_filtering_reruns);
     c->ch_filtered = c->it.name[0] && filter_hides_channel(c->it.name);
     c->cat_filtered = c->game_name[0] && filter_hides_category(c->game_name);
-    if (!c->game) c->favorite = c->it.user_id[0] && fav_has(c->it.user_id);
+    if (!c->game) {
+        c->favorite = c->it.user_id[0] && fav_has(c->it.user_id);
+        c->in_hist = in_live_history(c->it.user_id);
+        c->hist_entry = c->in_hist || !pref_bool(PREF_pref_live_history_auto);
+    }
     /* a recording the user has watched part of (clips have no saved position) */
     if (c->it.kind == IT_VOD) {
         long long vid = c->it.vod_id > 0 ? c->it.vod_id : atoll(c->it.id);
         c->resumable = vid > 0 && progress_position_ms(vid) > 0;
     }
+    if (!pref_bool(PREF_pref_filtering_use_filtering)) c->ch_filtered = c->cat_filtered = 0;   /* listed, not hidden */
     c->nav.idx = 0;
     build_entries(c);
     load_follow(s, 0);
@@ -383,6 +425,7 @@ static void cm_enter(Screen *s, const void *arg)
 static void run_entry(Screen *s, EntryKind k)
 {
     Ctx *c = s->st;
+    c->note[0] = 0;
     switch (k) {
     case E_FROM_START: {
         Item it = c->it;          /* the menu's state goes with nav_pop */
@@ -418,29 +461,19 @@ static void run_entry(Screen *s, EntryKind k)
         break;
     case E_HIST_ADD:
         livehist_add(c->it.user_id);
+        c->in_hist = 1;
         c->message = S_dialog_menu_history_added;
         break;
     case E_HIST_REMOVE:
         livehist_remove(c->it.user_id);     /* LiveHistoryChannelRemovedEvent: EV_STORE ST_LIVE_HISTORY */
+        c->in_hist = 0;
         c->message = S_dialog_menu_history_removed;
         break;
-    case E_FILTERS:
-        c->filter_on = !c->filter_on;
-        pref_set_bool(PREF_pref_filtering_use_filtering, c->filter_on);
-        break;
     case E_HIDE_CHANNEL:
-        c->ch_filtered = !c->ch_filtered;
-        if (c->ch_filtered) filter_add_channel(c->it.name);
-        else filter_remove_channel(c->it.name);
+        set_hidden(c, 1, c->ch_filtered = !c->ch_filtered);
         break;
     case E_HIDE_CATEGORY:
-        c->cat_filtered = !c->cat_filtered;
-        if (c->cat_filtered) filter_add_category(c->game_name);
-        else filter_remove_category(c->game_name);
-        break;
-    case E_HIDE_RERUNS:
-        c->reruns = !c->reruns;
-        pref_set_bool(PREF_pref_filtering_reruns, c->reruns);
+        set_hidden(c, 0, c->cat_filtered = !c->cat_filtered);
         break;
     default: break;
     }
@@ -461,20 +494,19 @@ static void run_entry(Screen *s, EntryKind k)
 #define SWITCH_W dp(40)
 #define SWITCH_H dp(24)
 
-static TextStyle inter(float sp, int weight, float tracking_sp)
+static TextStyle spaced(float sp, int weight, float tracking_sp)
 {
     TextStyle t = text_style(sp, weight);
-    t.family = FONT_INTER;
     t.tracking = tracking_sp * 2.0f * T.s.textScale;
     return t;
 }
 
-/* Material 3 type scale as tv-material3 sets it: bodyLarge (Text default), titleMedium (ListItem headline),
- * bodySmall (ListItem supporting); the call sites only change size and family */
-static TextStyle st_title(void) { return inter(20, FW_EXTRABOLD, 0.5f); }
-static TextStyle st_sub(void) { return inter(11, FW_REGULAR, 0.5f); }
-static TextStyle st_head(void) { return inter(13, FW_REGULAR, 0.15f); }
-static TextStyle st_supp(void) { return inter(10, FW_REGULAR, 0.4f); }
+/* the theme's font (Android set Inter in every design); the entries like every list to pick from
+ * (picklist.h) */
+static TextStyle st_title(void) { return spaced(FS_TITLE, FW_EXTRABOLD, 0.5f); }
+static TextStyle st_sub(void) { return spaced(FS_NOTE, FW_REGULAR, 0.5f); }
+static TextStyle st_head(void) { return text_style(FS_SECTION, FW_MEDIUM); }
+static TextStyle st_supp(void) { return spaced(FS_SUB, FW_REGULAR, 0.4f); }
 
 /* A Compose text block (LineHeightStyle Trim.Both): one line = the natural box, n lines (n - 1) * lh + natural */
 static float block(const char *s, const TextStyle *st0, float line_h_sp, float max_w, int max_lines, float x, float y,
@@ -527,9 +559,9 @@ static float header(const Ctx *c, int draw, const char *subtitle)
         y += dp(6);
         y += block(subtitle, &ss, HEAD_LINE_SP, w, 4, x, y, T.c.textMuted, draw);
     }
-    if (c->message) {
+    if (c->note[0] || c->message) {
         y += dp(6);
-        y += block(tr(c->message), &ss, HEAD_LINE_SP, w, 0, x, y, T.c.accentLight, draw);
+        y += block(c->note[0] ? c->note : tr(c->message), &ss, HEAD_LINE_SP, w, 0, x, y, T.c.accentLight, draw);
     }
     return y;
 }
@@ -604,11 +636,10 @@ static void draw_item(const Ctx *c, int i, float x, float y, float w, int focuse
     /* an entry that removes something is red (like BTN_DANGER): red text, focused a red fill
      * with white content */
     int danger = k == E_HIST_REMOVE;
-    if (focused) gfx_rrect(r, dp(8), danger ? W_DANGER : T.c.focus);
-    /* black content on the focus fill (ListItem); the light skin's focus fill is dark, so its content takes the
-     * background colour there, or the focused entry is black on near-black (P40 parity sweep, contrast 1.14) */
-    Argb fg = danger ? (focused ? 0xFFFFFFFFu : W_DANGER) : focused ? (T.light ? T.c.background : 0xFF000000u) : T.c.text;
-    Argb sub_c = argb_fade(fg, 0.8f);       /* measured in ref 14: #C3C3C7 = text at 0.8 on the surface */
+    /* the fill and its content like every focus (buttons B), not the design's frame colour */
+    if (focused) gfx_rrect(r, rad(RAD_S), danger ? W_DANGER : T.c.ink);
+    Argb fg = danger ? (focused ? 0xFFFFFFFFu : w_danger_text()) : focused ? T.c.background : T.c.text;
+    Argb sub_c = danger ? fg : argb_fade(fg, 0.8f);   /* measured in ref 14: #C3C3C7 = text at 0.8 on the surface */
     TextStyle hs = st_head(), ss = st_supp();
     int sw = entry_switch(c, k);
     float tx = x + ITEM_PAD_H, tw = w - 2 * ITEM_PAD_H - (sw >= 0 ? SWITCH_W + TRAIL_GAP : 0);
@@ -627,9 +658,10 @@ static void cm_draw(Screen *s)
     Ctx *c = s->st;
     if (s == nav_top()) focus_cover_drawn();             /* from here on the focus is ours again */
     gfx_tag("ctxmenu");
-    /* the scrim stops at the opaque panel: same picture, one 800 x 1080 blend less per frame */
-    gfx_fill(rectf(0, 0, PANEL_X, SCREEN_H), 0x80000000u);
-    gfx_fill(rectf(PANEL_X, 0, dp(400), SCREEN_H), T.c.surface);
+    /* the scrim stops at the opaque panel: same picture, one 800 x 1080 blend less per frame. Both start above the screen:
+     * the menu rises while it comes in (rise.h) and must not uncover the page's first rows */
+    gfx_fill(rectf(0, -RISE_PX, PANEL_X, SCREEN_H + RISE_PX), 0x80000000u);
+    gfx_fill(rectf(PANEL_X, -RISE_PX, dp(400), SCREEN_H + RISE_PX), T.c.surface);
     static char subtitle[1400];
     make_subtitle(c, subtitle, sizeof subtitle);
     c->list_top = header(c, 1, subtitle);
@@ -651,7 +683,7 @@ static void cm_draw(Screen *s)
 }
 
 const ScreenDef ctxmenu_def = {
-    "ctxmenu", sizeof(Ctx), SCR_OVERLAY | SCR_MODAL, TRANS_NONE, TRANS_NONE,
+    "ctxmenu", sizeof(Ctx), SCR_OVERLAY | SCR_MODAL, TRANS_SLIDE_UP, TRANS_NONE,
     cm_enter, NULL, NULL, NULL, cm_key, NULL, cm_tick, cm_draw, NULL, cm_result
 };
 REGISTER_SCREEN(ctxmenu_def);
@@ -817,6 +849,19 @@ int td_ctxmenu_pref_empty(const char *args)
     const char *v = NULL;
     prefs_raw_get(args ? args : "", NULL, NULL, &v);
     if (v && *v) { td_fail("ctxmenu_pref_empty: %s is \"%s\"", args, v); return 1; }
+    return 0;
+}
+/* ctxmenu_message_has "<text>": the message line below the subtitle holds this text */
+REGISTER_TD("ctxmenu_message_has", td_ctxmenu_message_has);
+int td_ctxmenu_message_has(const char *args)
+{
+    char *av[1], buf[300];
+    Ctx *c = top_ctx();
+    const char *m = !c ? "no context menu" : c->note[0] ? c->note : c->message ? tr(c->message) : "";
+    if (td_args(args, av, 1, buf, sizeof buf) < 1 || !c || !strstr(m, av[0])) {
+        td_fail("ctxmenu_message_has: \"%s\", expected %s", m, args ? args : "");
+        return 1;
+    }
     return 0;
 }
 /* ctxmenu_follow_known: the follow state arrived (the first entry is no longer "Follow …") */

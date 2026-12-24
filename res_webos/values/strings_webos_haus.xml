@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the Home Assistant connection (src/services/mqtt.c mqtt_status_tr: one text per state,
+     in the settings row "Connection status", its hint and the phone page) and of the notice
+     when a favorite changes the category (src/services/notify.c). -->
+<resources>
+    <string name="webos_mqtt_off">Off</string>
+    <string name="webos_mqtt_no_address">No broker address entered yet</string>
+    <string name="webos_mqtt_connecting">Connecting …</string>
+    <string name="webos_mqtt_connected">Connected to %1$s</string>
+    <string name="webos_mqtt_login">Login refused – check the user name and password</string>
+    <string name="webos_mqtt_refused">The broker refuses the connection</string>
+    <string name="webos_mqtt_unreachable">Broker not reachable: %1$s</string>
+    <string name="webos_mqtt_host">Address not found: %1$s</string>
+    <string name="webos_mqtt_cert">The broker\'s certificate is not trusted</string>
+    <string name="webos_mqtt_tls">No encrypted connection to the broker</string>
+    <string name="webos_mqtt_lost">Connection lost, trying again …</string>
+    <string name="webos_mqtt_login_toast">Home Assistant: the broker refuses the login. Check the user name and password in the settings.</string>
+    <string name="settings_category_change">Category change of my favorites</string>
+    <string name="settings_category_change_summary">Shows a notice when a favorite switches to another category, at most every two minutes</string>
+    <string name="settings_category_only">Only for these categories</string>
+    <string name="settings_category_only_summary">Separated by commas, e.g. Minecraft, Dota 2. Empty: every change</string>
+    <string name="webos_category_card">%1$s switched category</string>
+    <string name="webos_category_toast">%1$s switched to %2$s</string>
+</resources>

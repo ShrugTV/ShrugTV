@@ -22,11 +22,10 @@ void ps_prepare_vod(const char *vod_id);
  * with an archive), and the token of the stream a launch link names, asked for before the window exists */
 void ps_refresh_vod(const char *vod_id);
 void ps_prepare_start(const char *login);
-void ps_prefetch_neighbour(const Item *it);   /* player: the neighbour to the right */
+void ps_prefetch_neighbour(const Item *it);   /* player: the neighbour the next zap goes to (pl_zap.c ahead) */
 int  ps_tick(Uint32 now);                     /* app.c; 1 = needs redraw */
 void ps_stop(void);
 int  ps_current_slot(void);
-Uint32 ps_last_start_ms(void);                /* key press to first picture (testdrive assert start_ms) */
 
 /* Hooks for later packages that must change start requests without editing playstart.c (P38 proxy option).
  * Registered from REGISTER_INIT (main thread); called on the play lane, so they must be fast and thread-safe. A hook that returns 0 leaves the request unchanged. Prepared URLs remember the hook results
@@ -114,5 +113,11 @@ void ps_set_quality_step(int (*step)(int dir, int cap, const char *login));
 /* The kept playback token of login is dropped, so the next start of it asks Twitch for a new one (the mini player's one
  * retry: the token may be what failed). Main thread. */
 void ps_forget_token(const char *login);
+
+/* ---- appended 2026-12-23 (append-only) ---- */
+/* The player's other likely next channels, which have no bridge: once the neighbour (ps_prefetch_neighbour) is prepared
+ * their token, master and media playlist are fetched ahead (TV build; elsewhere the token only). NULL forgets what is
+ * still to do; then at most two calls count. Main thread. */
+void ps_prepare_lists(const char *login);
 
 #endif

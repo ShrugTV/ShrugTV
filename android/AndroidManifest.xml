@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- "Install now" of the update notice (UpdateInstaller): Android asks the user once to allow
+         this app as a source and before every installation. Public edition only, build_android.py takes the line out of
+         the private one. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Only to remove the home screen rows of the Kotlin app after the update (OldAppImport) -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <application
@@ -48,5 +52,7 @@
                 <data android:scheme="channel" android:host="com.shrug.shrugtv" android:pathPrefix="/startstream" />
             </intent-filter>
         </activity>
+        <!-- The answers of Android's installer; closed to other apps -->
+        <receiver android:name="com.shrug.shrugtv.c.UpdateInstaller" android:exported="false" />
     </application>
 </manifest>

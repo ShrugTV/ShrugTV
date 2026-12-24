@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Assistant connection and category change of favorites. -->
+<resources>
+    <string name="webos_mqtt_off">Kapalı</string>
+    <string name="webos_mqtt_no_address">Henüz aracı adresi girilmedi</string>
+    <string name="webos_mqtt_connecting">Bağlanıyor …</string>
+    <string name="webos_mqtt_connected">%1$s ile bağlı</string>
+    <string name="webos_mqtt_login">Giriş reddedildi – kullanıcıyı ve parolayı kontrol et</string>
+    <string name="webos_mqtt_refused">Aracı bağlantıyı reddediyor</string>
+    <string name="webos_mqtt_unreachable">Aracıya ulaşılamıyor: %1$s</string>
+    <string name="webos_mqtt_host">Adres bulunamadı: %1$s</string>
+    <string name="webos_mqtt_cert">Aracının sertifikası güvenilir değil</string>
+    <string name="webos_mqtt_tls">Aracıyla şifreli bağlantı kurulamıyor</string>
+    <string name="webos_mqtt_lost">Bağlantı koptu, yeniden deneniyor …</string>
+    <string name="webos_mqtt_login_toast">Home Assistant: aracı girişi reddediyor. Ayarlarda kullanıcıyı ve parolayı kontrol et.</string>
+    <string name="settings_category_change">Favorilerimin kategori değişikliği</string>
+    <string name="settings_category_change_summary">Bir favori kategori değiştirince bildirim gösterir, en fazla iki dakikada bir</string>
+    <string name="settings_category_only">Yalnızca bu kategoriler</string>
+    <string name="settings_category_only_summary">Virgülle ayır, ör. Minecraft, Dota 2. Boş: her değişiklik</string>
+    <string name="webos_category_card">%1$s kategori değiştirdi</string>
+    <string name="webos_category_toast">%1$s şimdi %2$s kategorisinde</string>
+</resources>

@@ -7,13 +7,17 @@
  * Tags in the draw log tell tools/ref_render.py what to check: "ref:rr r=tl,tr,br,bl" and "ref:st r=R w=W" are
  * rendered by its Python reference and compared pixel by pixel (<= 1 LSB), "geo:x,y,w,h" is the expected rect in
  * frame px. Left/Right change the page, Back closes the gallery. Colours are fixed (no theme), so shots compare.
+ * testdrive "shot_diff <a> <b>": metric shot_diff, the pixels that differ between two shots of this run.
  */
 #include "gfx.h"
 #include "app.h"
 #include "reg.h"
 #include "scr.h"
+#include "testdrive.h"
 
+#include <SDL2/SDL_image.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 typedef struct { int page; } Gallery;
 
@@ -265,3 +269,35 @@ void gallery_gfx(int page)
     app_dirty();
 }
 REGISTER_GALLERY("gfx", gallery_gfx);
+
+static SDL_Surface *shot_read(const char *name)
+{
+    char path[700];
+    const char *dir = getenv("SHRUG_SHOT_DIR");
+    snprintf(path, sizeof path, "%s/%s.png", dir ? dir : ".", name);
+    SDL_Surface *s = IMG_Load(path);
+    SDL_Surface *c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0) : NULL;
+    SDL_FreeSurface(s);
+    return c;
+}
+
+REGISTER_TD("shot_diff", td_shot_diff);
+int td_shot_diff(const char *td_args_)
+{
+    char a[64], b[64];
+    if (!td_args_ || sscanf(td_args_, "%63s %63s", a, b) != 2) return -1;
+    SDL_Surface *x = shot_read(a), *y = shot_read(b);
+    int n = -1;
+    if (x && y && x->w == y->w && x->h == y->h) {
+        n = 0;
+        for (int r = 0; r < x->h; r++) {
+            const Uint32 *p = (const Uint32 *)((const Uint8 *)x->pixels + r * x->pitch);
+            const Uint32 *q = (const Uint32 *)((const Uint8 *)y->pixels + r * y->pitch);
+            for (int c = 0; c < x->w; c++) n += p[c] != q[c];
+        }
+    }
+    SDL_FreeSurface(x);
+    SDL_FreeSurface(y);
+    td_metric("shot_diff", n);
+    return n < 0 ? -1 : 0;
+}

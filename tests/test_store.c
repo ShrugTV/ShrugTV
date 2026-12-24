@@ -2,10 +2,11 @@
 /*
  * Unit test of src/data/store.c (P09): favourites (favorite_info), live history (LiveStreamHistory.kt, 100), clips
  * seen (ClipsSeen.kt, 500), the saved home screen, private files, the 500 ms debounce with the sequence guard,
- * unparsable files kept as .bad, the full-backup decision gate, and a kill during write (the file is always one
+ * unparsable files kept as .bad, the backup file (export, merge), and a kill during write (the file is always one
  * complete snapshot). Kernel fakes: tests/fixtures/P09/fakes.h.
  */
 #include "fixtures/P09/fakes.h"
+#include "jw.h"
 
 /* ---- favourites ---- */
 
@@ -209,10 +210,174 @@ static void test_machinery(void)
     CHECK(fs_exists(fs_join(p, sizeof p, data_dir, "vod.json.bad")));
     CHECK(fs_exists(fs_join(p, sizeof p, data_dir, "watch_stats.json.bad")));
     CHECK(!fs_exists(fs_join(p, sizeof p, data_dir, "vod.json")));
-    char rep[32] = "x";
-    CHECK(store_export_json(NULL, 0) == -2);
-    CHECK(store_import_json(NULL, 0, rep, sizeof rep) == -2);
-    CHECKS(rep, "unsupported");
+}
+
+/* ---- the backup file (data.md 7.3) ---- */
+
+static char *export_all(void)
+{
+    JsonW w;
+    jw_init(&w, 0);
+    jw_obj(&w);
+    CHECK(store_export_json(&w, 0) == 0);
+    jw_end(&w);
+    return jw_take(&w, NULL);
+}
+
+static int import_text(const char *text, unsigned what, char *rep, size_t n)
+{
+    Sj *root = sj_parse(text);
+    CHECK(root != NULL);
+    int taken = store_import_json(root, what, rep, n);
+    sj_free(root);
+    return taken;
+}
+
+static void test_backup_file(void)
+{
+    char rep[160];
+    use_dir("from");
+    boot();
+    fav_set("20", 1);
+    fav_set("10", 1);
+    livehist_add("7");
+    livehist_add("8");
+    clipsseen_mark("Old");
+    clipsseen_mark("New-1_x");
+    Item v;
+    memset(&v, 0, sizeof v);
+    v.kind = IT_VOD;
+    v.vod_id = 2310000000LL;
+    snprintf(v.name, sizeof v.name, "Name \"q\" \xC3\xA4");
+    snprintf(v.login, sizeof v.login, "login");
+    snprintf(v.user_id, sizeof v.user_id, "123");
+    snprintf(v.thumb, sizeof v.thumb, "https://x.test/t.jpg");
+    progress_save(&v, 1234000, 7200000);
+    WatchSession s = { .id = wall_ms() - 86400000, .channel_id = "123", .channel_login = "login", .channel_name = "Name",
+                       .category = "Chess", .played_sec = 1800, .hour = 18 };
+    struct tm tm;
+    local_time(s.id, &tm);
+    snprintf(s.day, sizeof s.day, "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    stats_upsert(&s);
+    char *file = export_all();
+    CHECK(strstr(file, "\"live_history\":[\"8\",\"7\"],\"favorites\":[\"10\",\"20\"],\"clips_seen\":[\"Old\",\"New-1_x\"]"));
+    CHECK(strstr(file, "\"broadcast_id\":2310000000,\"position\":1234") && strstr(file, "\"played_sec\":1800"));
+
+    /* onto an empty device: everything is there, and exporting again gives the same file */
+    use_dir("to");
+    livehist_clear();
+    boot();
+    CHECK(import_text(file, 0, rep, sizeof rep) == 8);
+    CHECKS(rep, "live_history 2, favorites 2, clips_seen 2, vod 1, watch_sessions 1");
+    char *again = export_all();
+    CHECKS(again, file);
+    free(again);
+    /* a second time nothing is new, and nothing is written */
+    settle();
+    unsigned before = store_version(ST_STATS) + store_version(ST_PROGRESS) + store_version(ST_FAVORITES);
+    CHECK(import_text(file, 0, rep, sizeof rep) == 0);
+    CHECK(store_version(ST_STATS) + store_version(ST_PROGRESS) + store_version(ST_FAVORITES) == before);
+    store_flush();
+    boot();                                             /* it is on the disk */
+    again = export_all();
+    CHECKS(again, file);
+    free(again);
+
+    /* onto a device in use: merged, the newer and the longer stays */
+    use_dir("used");
+    livehist_clear();
+    boot();
+    fav_set("10", 1);
+    fav_set("30", 1);
+    livehist_add("8");
+    livehist_add("9");
+    clipsseen_mark("Mine");
+    progress_save(&v, 2000000, 7200000);
+    s.played_sec = 2400;
+    stats_upsert(&s);
+    CHECK(import_text(file, 0, rep, sizeof rep) == 4);
+    CHECKS(rep, "live_history 1, favorites 1, clips_seen 2, vod 0, watch_sessions 0");
+    CHECKS(pref_str(pref_id("pref_live_stream_history_channel_ids")), "9,8,7");
+    again = export_all();
+    CHECK(strstr(again, "[\"10\",\"20\",\"30\"]") && strstr(again, "[\"Old\",\"New-1_x\",\"Mine\"]"));
+    CHECK(strstr(again, "\"position\":2000") && strstr(again, "\"played_sec\":2400"));
+    free(again);
+    CHECK(import_text(file, 1u << ST_FAVORITES, rep, sizeof rep) == 0);
+    CHECKS(rep, "favorites 0");
+    free(file);
+
+    /* entries that are none are left out, the rest is taken */
+    CHECK(import_text("{\"favorites\":[\"40\",\"a\",null,{},\"\",\"123456789012345678901\"],\"clips_seen\":[\"a,b\",\"ok\"],"
+                      "\"live_history\":\"5\",\"vod\":[5,{\"broadcast_id\":5,\"position\":1,\"last_access\":\"soon\"},"
+                      "{\"broadcast_id\":6,\"position\":1,\"last_access\":\"2026-01-01T00:00:00Z\",\"channel_name_english\":\"x\","
+                      "\"logo_image\":\"http://192.168.0.1/x\"}],\"watch_sessions\":[{\"id\":9,\"played_sec\":60,\"day\":\"x\"},"
+                      "{\"played_sec\":60,\"day\":\"2026-01-01\"}]}", 0, rep, sizeof rep) == 3);
+    CHECKS(rep, "favorites 1, clips_seen 1, vod 1, watch_sessions 0");
+    VodRow rows[4];
+    CHECK(vodhist_list(rows, 4) == 2 && rows[1].broadcast_id == 6 && !rows[1].logo_image[0]);
+    livehist_clear();
+}
+
+/* ---- a full disk, a folder that takes nothing ---- */
+
+extern long long fs__room;
+
+static int retry_pending(void)
+{
+    for (int i = 1; i <= MAX_TIMERS; i++) if (timers[i].fn && timers[i].ms == 60000) return 1;
+    return 0;
+}
+
+static void test_save_fails(void)
+{
+    use_dir("full");
+    boot();
+    fav_set("1", 1);
+    settle();
+    fs__room = 6;                                      /* ["1"] fits, more does not */
+    fav_set("2", 1);
+    settle();
+    char *t = read_in("favorites.json");
+    CHECKS(t, "[\"1\"]");                              /* the old file stays whole */
+    free(t);
+    CHECK(retry_pending());                            /* again in a minute */
+    settle();
+    CHECK(retry_pending());                            /* still full: and again */
+    priv_write("auth", "{\"token\":\"new\"}");
+    io_run_all();
+    CHECK(read_in("priv/auth.json") == NULL);
+    fs__room = -1;
+    settle();
+    t = read_in("favorites.json");
+    CHECKS(t, "[\"1\",\"2\"]");
+    free(t);
+    t = read_in("priv/auth.json");
+    CHECKS(t, "{\"token\":\"new\"}");
+    free(t);
+    CHECK(!retry_pending());
+
+    /* the app ends before the minute is over: written then */
+    fs__room = 0;
+    fav_set("3", 1);
+    priv_write("auth", "{\"token\":\"newer\"}");
+    settle();
+    fs__room = -1;
+    store_flush();
+    t = read_in("favorites.json");
+    CHECKS(t, "[\"1\",\"2\",\"3\"]");
+    free(t);
+    t = read_in("priv/auth.json");
+    CHECKS(t, "{\"token\":\"newer\"}");
+    free(t);
+
+    /* read-only: the data folder is no folder at all */
+    write_in("blocked", "a file");
+    strcat(data_dir, "blocked/");
+    boot();
+    fav_set("4", 1);
+    settle();
+    CHECK(fav_has("4") && retry_pending() && read_in("favorites.json") == NULL);
+    boot();
 }
 
 /* ---- kill during write ---- */
@@ -274,6 +439,8 @@ int main(int argc, char **argv)
     test_homecache();
     test_priv();
     test_machinery();
+    test_save_fails();
+    test_backup_file();
     char self[MAX_PATH];
     GetModuleFileNameA(NULL, self, sizeof self);
     test_kill(self);

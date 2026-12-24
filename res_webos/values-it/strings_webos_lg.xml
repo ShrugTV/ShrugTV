@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_perr_device">La TV non riproduce questo stream.</string>
+    <string name="webos_last_channel">Canale precedente</string>
+    <string name="webos_last_none">Ancora nessun canale precedente</string>
+    <string name="webos_tour_key_last">0, oppure Su e poi Sinistra: torna al canale di prima</string>
+    <string name="webos_tour_key_last_pad">Su e poi Sinistra: torna al canale di prima</string>
+    <string name="webos_tour_key_last_pc">Tab: torna al canale di prima</string>
+</resources>

@@ -3,8 +3,9 @@
  * Unit test of the screen stack and routes (src/app/scr.c, P00b): push/pop, unique gens and nav_alive, pause/resume
  * under opaque screens, key routing (modal, pass-unhandled), what ticks and what draws, results, close/replace/reset,
  * the job/image group drop on leave, routes (registered winner, "not ported yet", names) and a covering overlay
- * (nav_cover: frame 1 alone, then warm passes at most every 100 ms) and the page transitions
- * (snapshot before the change, fade over the new page, never with a video screen or the switch off).
+ * (nav_cover: frame 1 alone, then warm passes at most every 100 ms), the page transitions
+ * (snapshot before the change, fade over the new page, never with a video screen or the switch off)
+ * and dialogs coming in (TRANS_SLIDE_UP, rise.h).
  */
 #define SDL_MAIN_HANDLED   /* a plain main(), not SDL_main */
 #include "scr.h"
@@ -38,11 +39,14 @@ void gfx_punch(Rectf r) { (void)r; punches++; }
 static int left_out, defers;         /* shapes the next deferring pass leaves out, passes begun */
 void gfx_defer_begin(int us) { (void)us; defers++; }
 int gfx_defer_end(void) { int n = left_out; left_out = 0; return n; }
+static int spent = -1;
+void gfx_defer_spent(int us) { spent = us; }
 static char log_[2048];
 /* the snapshot of the page transitions (one cached layer): what was drawn into it, how often it was laid over a frame
  * and with what alpha; snap_lost = another layer took its slot */
 Theme T;
 static int snap_ok = 1, snap_lost, snap_takes, snap_draws, animating, anim_on = 1;
+static Uint64 perf_us;
 static unsigned snap_gen;
 static float snap_alpha;
 static int fake_layer;
@@ -54,6 +58,7 @@ int gfx_cached_begin(Layer *l, unsigned gen)
     snap_lost = 0;
     snap_gen = gen;
     snap_takes++;
+    perf_us += 7000;
     strcat(log_, "[snap ");
     return 1;
 }
@@ -63,10 +68,19 @@ void gfx_cached_free(Layer *l) { (void)l; }
 float preview_shown(unsigned owner) { (void)owner; return 0; }
 void gfx_fill(Rectf r, Argb c) { (void)r; (void)c; }
 int anim_enabled(void) { return anim_on; }
-Uint64 SDL_GetPerformanceCounter(void) { return 0; }
+static Uint32 tick_ms;               /* how long the next tick takes */
+Uint64 SDL_GetPerformanceCounter(void) { return perf_us; }
 Uint64 SDL_GetPerformanceFrequency(void) { return 1000000; }
 float ease(Ease e, float t) { (void)e; return t; }
 void app_animating(void) { animating++; }
+/* rise.h: how far in what came at `since` is, and what the drawing between begin and end gets */
+static Uint32 rise_since;
+static float rise_in = 0.5f, rise_alpha, rise_dy;
+float anim_rise(Uint32 since) { rise_since = since; return rise_in; }
+void gfx_push_alpha(float a) { rise_alpha = a; strcat(log_, "<"); }
+void gfx_push_translate(float dx, float dy) { (void)dx; rise_dy = dy; }
+void gfx_pop_translate(void) {}
+void gfx_pop_alpha(void) { strcat(log_, "> "); }
 
 /* ---- a log of callbacks (log_ above) ---- */
 static void L(const char *who, const char *what)
@@ -82,7 +96,13 @@ static void s_leave(Screen *s) { L(s->def->name, "leave"); }
 static void s_pause(Screen *s) { L(s->def->name, "pause"); }
 static void s_resume(Screen *s) { L(s->def->name, "resume"); }
 static int  s_key(Screen *s, const KeyEv *k) { (void)k; L(s->def->name, "key"); return ((St *)s->st)->consume; }
-static int  s_tick(Screen *s, Uint32 now) { (void)now; L(s->def->name, "tick"); return ++((St *)s->st)->ticks == 1; }
+static int  s_tick(Screen *s, Uint32 now)
+{
+    (void)now;
+    L(s->def->name, "tick");
+    perf_us += tick_ms * 1000;
+    return ++((St *)s->st)->ticks == 1;
+}
 static void s_draw(Screen *s) { L(s->def->name, "draw"); }
 static void s_event(Screen *s, int ev, int a, void *d) { (void)ev; (void)a; (void)d; L(s->def->name, "event"); }
 static int last_result = -99;
@@ -97,6 +117,8 @@ DEF(over_def, "over", SCR_OVERLAY | SCR_PASS_UNHANDLED | SCR_SCRIM);
 DEF(modal_def, "modal", SCR_OVERLAY | SCR_MODAL);
 DEF(video_def, "video", SCR_OPAQUE | SCR_VIDEO | SCR_TICK_BELOW);
 DEF(notported_def, "notported", SCR_OPAQUE);
+static const ScreenDef dialog_def = { "dialog", sizeof(St), SCR_OVERLAY | SCR_SCRIM, TRANS_SLIDE_UP, TRANS_NONE, s_enter,
+                                      s_leave, s_pause, s_resume, s_key, NULL, s_tick, s_draw, s_event, s_result };
 static const ScreenDef fpage_def = { "fpage", sizeof(St), SCR_OPAQUE, TRANS_FADE, TRANS_FADE, s_enter, s_leave, s_pause,
                                      s_resume, s_key, NULL, s_tick, s_draw, s_event, s_result };
 
@@ -232,6 +254,28 @@ static void test_cover(void)
     fake_now = 1234;
 }
 
+/* a dialog fades in and rises from its first frame on, the page under it stands; it takes no snapshot, going it has
+ * none of it */
+static void test_rise(void)
+{
+    nav_reset(&home_def, NULL);
+    log_[0] = 0;
+    snap_takes = 0;
+    fake_now = 5000;
+    nav_push(&dialog_def, NULL);
+    fake_now = 5040;
+    scrims = 0;
+    nav_draw();
+    LOGIS("dialog.enter home.draw <dialog.draw > ");
+    CHECK(rise_since == 5000 && rise_alpha == 0.5f && rise_dy == 6 && scrims == 1);
+    nav_pop();
+    LOGIS("dialog.leave ");
+    nav_draw();
+    LOGIS("home.draw ");
+    CHECK(snap_takes == 0);
+    fake_now = 1234;
+}
+
 /* page transitions */
 static void test_fade(void)
 {
@@ -242,10 +286,13 @@ static void test_fade(void)
     Screen *f = nav_push(&fpage_def, NULL);
     LOGIS("[snap home.draw ] home.pause fpage.enter ");
     CHECK(snap_takes == 1);
-    /* frame 0: the new page, then the snapshot over it, already one frame (16 of 160 ms) along */
+    /* frame 0: the new page, then the snapshot over it, already one frame (16 of 160 ms) along; the time the snapshot
+     * took is not there for new things */
+    spent = -1;
     nav_draw();
     LOGIS("fpage.draw ");
-    CHECK(snap_draws == 1 && animating == 1 && snap_alpha > 0.89f && snap_alpha < 0.91f);
+    CHECK(snap_draws == 1 && animating == 1 && snap_alpha > 0.89f && snap_alpha < 0.91f && spent == 7000);
+    spent = -1;
     /* keys go to the new page at once */
     KeyEv k;
     memset(&k, 0, sizeof k);
@@ -254,7 +301,7 @@ static void test_fade(void)
     LOGIS("fpage.key ");
     fake_now += 72;
     nav_draw();
-    CHECK(snap_draws == 2 && snap_alpha > 0.44f && snap_alpha < 0.46f);
+    CHECK(snap_draws == 2 && snap_alpha > 0.44f && snap_alpha < 0.46f && spent == -1);
     /* a second change while it runs keeps the snapshot and the clock */
     nav_pop();
     CHECK(snap_takes == 1);
@@ -334,11 +381,21 @@ int main(void)
     CHECK(nav_version() != v0);
     CHECK(nav_find(&home_def) == h && nav_find(&modal_def) == NULL);
 
-    /* the opaque top gets keys, ticks and draws alone */
+    /* the opaque top gets keys, ticks and draws alone; a slow tick is named, the first one from 10 ms on */
     nav_key(&k);
     LOGIS("page.key ");
+    tick_ms = 12;
     CHECK(nav_tick(0) == 1);
     LOGIS("page.tick ");
+    CHECK(!strcmp(log_last, "first tick of page: 12 ms"));
+    log_last[0] = 0;
+    nav_tick(0);
+    CHECK(!log_last[0]);
+    tick_ms = 50;
+    nav_tick(0);
+    CHECK(!strcmp(log_last, "tick of page: 50 ms"));
+    tick_ms = 0;
+    LOGIS("page.tick page.tick ");
     nav_draw();
     LOGIS("page.draw ");
 
@@ -410,6 +467,7 @@ int main(void)
 
     test_ok_on_down();
     test_cover();
+    test_rise();
     test_fade();
 
     if (fails) { printf("test_scr: %d failure(s)\n", fails); return 1; }

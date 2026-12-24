@@ -163,7 +163,7 @@ static void gate_tables(void)
     CHECKS(static__pick_language(" FR-ch ; q=1"), "fr");
 }
 
-/* ---- the generated page table against Java's CRC32 ---- */
+/* ---- the generated page table: Java's CRC32 where a file is still Android's ---- */
 
 static const CompAsset *asset(const char *name, const char *lang)
 {
@@ -173,38 +173,51 @@ static const CompAsset *asset(const char *name, const char *lang)
     return NULL;
 }
 
+static unsigned crc_of(const char *name)
+{
+    const CompAsset *a = asset(name, "en");
+    return a ? (unsigned)crc32_java(a->data, a->len) : 0;
+}
+
 static void assets_table(void)
 {
+    int same = 0;
     CHECKI(comp_n_assets, 21 + 12);                 /* 21 files + index.html in 12 languages */
     for (size_t i = 0; i < sizeof companion_crc / sizeof companion_crc[0]; i++) {
         const char *path = companion_crc[i].path;
         if (!strcmp(path, "index.html") || !strcmp(path, "app.css")) continue;      /* rewritten */
-        if (!strcmp(path, "app.js")) continue;      /* own since (numbers on import): checked below */
         const CompAsset *a = asset(path, "en");
         CHECK(a != NULL);
         if (!a) continue;
         char want[32];
+        snprintf(want, sizeof want, "\"%x\"", crc32_java(a->data, a->len));
+        CHECKS(a->etag, want);
+        if ((long)a->len != companion_crc[i].size) continue;      /* the page's code and texts are developed here */
         snprintf(want, sizeof want, "\"%s\"", companion_crc[i].v);
         CHECKS(a->etag, want);                       /* byte-identical: the ETag is Java's CRC of the raw file */
-        CHECKI((long long)a->len, companion_crc[i].size);
-        CHECK(crc32_java(a->data, a->len) == strtoul(companion_crc[i].v, NULL, 16));
+        same++;
     }
-    /* index.html names every rewritten file with the ?v= Android computes */
+    CHECK(same >= 6);                                /* at least the fonts and the icons */
+    /* index.html names every rewritten file with its ?v= */
     const CompAsset *de = asset("index.html", "de");
-    CHECK(de && strstr((const char *)de->data, "<script src=\"/i18n/en.js?v=37ef9996\"></script>\n<script src=\"/i18n/de.js?v=4c5ab515\"></script>"));
+    char tags[200];
+    snprintf(tags, sizeof tags, "<script src=\"/i18n/en.js?v=%x\"></script>\n<script src=\"/i18n/de.js?v=%x\"></script>",
+             crc_of("i18n/en.js"), crc_of("i18n/de.js"));
+    CHECK(de && strstr((const char *)de->data, tags));
     const CompAsset *js = asset("app.js", "");
     char jv[64];
-    snprintf(jv, sizeof jv, "\"/app.js?v=%x\"", js ? crc32_java(js->data, js->len) : 0);
+    snprintf(jv, sizeof jv, "\"/app.js?v=%x\"", crc_of("app.js"));
     CHECK(js && strstr((const char *)js->data, "typeof v === 'number' && Number.isFinite(v)"));
     CHECK(de && strstr((const char *)de->data, jv));
-    CHECK(de && strstr((const char *)de->data, "\"/theme.js?v=de650cf8\""));
+    snprintf(jv, sizeof jv, "\"/theme.js?v=%x\"", crc_of("theme.js"));
+    CHECK(de && strstr((const char *)de->data, jv));
     const CompAsset *css = asset("app.css", "");
     char v[64];
     snprintf(v, sizeof v, "\"/app.css?v=%x\"", css ? crc32_java(css->data, css->len) : 0);
     CHECK(de && strstr((const char *)de->data, v));
     CHECK(css && strstr((const char *)css->data, "/fonts/inter-400.woff2?v=8fbb9889)"));
     const CompAsset *en = asset("index.html", "en");
-    CHECK(en && !strstr((const char *)en->data, "/i18n/de.js") && strstr((const char *)en->data, "/i18n/en.js?v=37ef9996"));
+    CHECK(en && !strstr((const char *)en->data, "/i18n/de.js") && strstr((const char *)en->data, "/i18n/en.js?v="));
 }
 
 /* ---- the server ---- */
@@ -470,7 +483,7 @@ static void files(void)
     get(PORT, "/manifest.json", "", &r);
     CHECKS((char *)r.body,
            "{\"name\":\"ShrugTV\",\"short_name\":\"ShrugTV\",\"description\":\"Remote, chat and settings for ShrugTV\","
-           "\"id\":\"/\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"orientation\":\"portrait\","
+           "\"id\":\"/\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\",\"orientation\":\"any\","
            "\"background_color\":\"#123456\",\"theme_color\":\"#123456\",\"icons\":["
            "{\"src\":\"/favicon.png\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"any\"},"
            "{\"src\":\"/icon-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"any\"},"
@@ -620,7 +633,7 @@ static void bodies(void)
         send_all(s, head, strlen(head));
         CHECKI(read_res(s, &r), 0);
         CHECKI(r.code, 200);
-        CHECKI((long long)r.body_len, 443);
+        CHECKI((long long)r.body_len, asset("theme.js", "")->len);
         res_free(&r);
     }
     snprintf(head, sizeof head, "GET /theme.js HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n", PORT);

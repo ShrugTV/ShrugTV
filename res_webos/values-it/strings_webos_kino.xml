@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kino_layout">Layout della Home</string>
+    <string name="kino_layout_classic">Classico</string>
+    <string name="kino_layout_cinema">Cinema</string>
+    <string name="kino_layout_summary">Cinema: lo stream scelto riempie tutto lo schermo, sotto c\'è una riga di schede grandi.</string>
+    <string name="kino_rest_summary">Anche nella Home: si scurisce e compaiono immagini dei canali seguiti in diretta. OK avvia quello mostrato.</string>
+    <string-array name="display_home_layout">
+        <item>@string/kino_layout_classic</item>
+        <item>@string/kino_layout_cinema</item>
+    </string-array>
+</resources>

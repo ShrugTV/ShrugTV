@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 ya da M: seçili kart için daha fazlası: kanal sayfası, geçmiş, gizleme</string>
     <string name="webos_tour_key_back_pc">Esc, Geri silme ya da boş bir yere sağ tık: bir adım geri</string>
     <string name="webos_tour_key_bar_pc">Aşağı ya da Enter: kontrol çubuğu</string>
-    <string name="webos_tour_key_chat_pc">F5: sohbeti aç ya da kapat</string>
     <string name="webos_tour_colours_title_pc">Kısayol tuşları</string>
     <string name="webos_tour_colours_intro_pc">F2–F5, TV kumandasındaki renkli tuşların işini görür.</string>
-    <string name="webos_tour_key_space_pc">Duraklat ve sürdür</string>
     <string name="webos_tour_key_mini_back_pc">Canlı yayında Esc, köşede izlemeye devam edilip edilmeyeceğini sorar; Enter evet der</string>
     <string name="webos_tour_key_mini_play_pc">Boşluk, F3 ya da kanalın kartı: tam ekrana dön</string>
     <string name="webos_tour_key_mini_close_pc">F2 ya da Ana sayfada Esc: pencereyi kapat</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">Kırmızı ya da Ana sayfada Geri: pencereyi kapat</string>
     <string name="webos_tour_phone_title">Kumanda olarak telefonun</string>
     <string name="webos_tour_phone_intro">Uygulama gerekmez: telefon, TV\'nin aynı Wi-Fi\'de sunduğu bir sayfayı açar.</string>
-    <string name="webos_tour_phone_step1">Ayarlar → Bağlantılar → %1$s: \"%2$s\" seçeneğini aç</string>
+    <string name="webos_tour_phone_step1">Ayarlar → Telefon ve Home Assistant → %1$s: \"%2$s\" seçeneğini aç</string>
     <string name="webos_tour_phone_step1b">Sonra \"%1$s\"</string>
     <string name="webos_tour_phone_step2">QR kodunu telefonun kamerasıyla tara</string>
     <string name="webos_tour_phone_step3">Artık telefon neyin oynadığını gösterir, TV\'yi yönetir, arama sözcüklerini ve sohbet mesajlarını yazar</string>
     <string name="webos_tour_done_title">Her şey hazır</string>
     <string name="webos_tour_done_intro">İyi seyirler.</string>
     <string name="webos_tour_done_sign_in">Henüz giriş yapmadın mı? Ana sayfanın üstündeki \"%1$s\" Twitch hesabını bağlar.</string>
-    <string name="webos_tour_done_again">Bu tur yeniden: Ayarlar → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">Bu tur yeniden: Ayarlar → Uygulama → %1$s → %2$s</string>
     <string name="webos_tour_again_title">Tur</string>
     <string name="webos_tour_again_text">OK kısa turu yeniden gösterir: kumanda, oynatıcı, mini oynatıcı, telefon ve kumandada varsa renkli tuşlar.</string>
     <string name="webos_whatsnew_title">%1$s sürümünde yenilikler</string>

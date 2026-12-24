@@ -1,6 +1,7 @@
 /* CONTRACT v1 - owner: P00b, implemented by P08. Destination: src/ui/scroll.h.
  * TV bring-into-view scrolling and focus movement in rows, grids and lists (home.md 5.2, settings.md 2.2):
- * the focused item's start sits at `pivot` (0.3) of the viewport, clamped to the content; animated by a spring.
+ * the focused item's start sits at `pivot` (0.3) of the viewport, clamped to the content; animated by a spring (with
+ * "Animations: Off" the list jumps, anim.h).
  * Rows keep the right edge: Right at the last item does nothing (home-12). */
 #ifndef SHRUG_SCROLL_H
 #define SHRUG_SCROLL_H

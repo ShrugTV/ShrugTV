@@ -279,8 +279,8 @@ static void draw_card(const DeviceFlow *df)
     const char *code = df->user_code[0] ? df->user_code : "\xE2\x80\xA6";   /* "…" while there is no code */
     float h_letter = text_measure(code, &cs, &ONE_LINE).h;
     float h_box = h_letter + 2 * dp(6);
-    /* a wrapped Text is as wide as its longest line, start-aligned inside; the Column centres that box */
-    TextBox hb = { dp(CARD_TEXT_W), 0, TXT_LEFT };
+    /* every line centred under the code (Android starts them all at the left edge of the longest) */
+    TextBox hb = { dp(CARD_TEXT_W), 0, TXT_CENTER };
     TextMetrics hm = text_measure(tr(S_login_scan_hint), &hs, &hb);
     float h = dp(20) + h_box + dp(14) + dp(150) + dp(14) + hm.h + dp(20);
     float y = (SCREEN_H - h) / 2;
@@ -319,7 +319,7 @@ static void draw_card(const DeviceFlow *df)
         w_qr_ex(df->verification_uri, qx, qy, q, (int)q, 4);
         gfx_pop_clip();
     }
-    text_draw(tr(S_login_scan_hint), &hs, &hb, x + (w - hm.w) / 2, qy + q + dp(14), T.c.textMuted);
+    text_draw(tr(S_login_scan_hint), &hs, &hb, x + (w - hb.max_w) / 2, qy + q + dp(14), T.c.textMuted);
 }
 
 static void lg_draw(Screen *s)

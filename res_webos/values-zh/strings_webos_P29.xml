@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 或 M：选中卡片的更多选项：频道页、历史记录、隐藏</string>
     <string name="webos_tour_key_back_pc">Esc、退格键或在空白处右键单击：返回一步</string>
     <string name="webos_tour_key_bar_pc">下或回车：控制栏</string>
-    <string name="webos_tour_key_chat_pc">F5：开关聊天</string>
     <string name="webos_tour_colours_title_pc">快捷键</string>
     <string name="webos_tour_colours_intro_pc">F2 到 F5 相当于电视遥控器上的彩色键。</string>
-    <string name="webos_tour_key_space_pc">暂停和继续</string>
     <string name="webos_tour_key_mini_back_pc">直播中按 Esc 会询问是否在角落继续观看；回车表示是</string>
     <string name="webos_tour_key_mini_play_pc">空格、F3 或频道卡片：返回全屏</string>
     <string name="webos_tour_key_mini_close_pc">F2，或在首页按 Esc：关闭窗口</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">红色，或在首页按返回：关闭窗口</string>
     <string name="webos_tour_phone_title">把手机当作遥控器</string>
     <string name="webos_tour_phone_intro">无需应用：手机打开电视在同一 Wi-Fi 中提供的页面。</string>
-    <string name="webos_tour_phone_step1">设置 → 连接 → %1$s：打开“%2$s”</string>
+    <string name="webos_tour_phone_step1">设置 → 手机与 Home Assistant → %1$s：打开“%2$s”</string>
     <string name="webos_tour_phone_step1b">然后“%1$s”</string>
     <string name="webos_tour_phone_step2">用手机相机扫描二维码</string>
     <string name="webos_tour_phone_step3">现在手机会显示正在播放的内容，控制电视，并输入搜索词和聊天消息</string>
     <string name="webos_tour_done_title">一切就绪</string>
     <string name="webos_tour_done_intro">祝你观看愉快。</string>
     <string name="webos_tour_done_sign_in">还没有登录？首页顶部的“%1$s”可以连接你的 Twitch 账号。</string>
-    <string name="webos_tour_done_again">再看一次导览：设置 → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">再看一次导览：设置 → 应用 → %1$s → %2$s</string>
     <string name="webos_tour_again_title">导览</string>
     <string name="webos_tour_again_text">按确定再次显示简短导览：遥控器、播放器、迷你播放器、手机，以及遥控器上有的彩色键。</string>
     <string name="webos_whatsnew_title">版本 %1$s 的新内容</string>

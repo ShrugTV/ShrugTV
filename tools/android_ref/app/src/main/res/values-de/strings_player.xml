@@ -20,7 +20,7 @@
     <string name="player_more_chat_position">Chat anpassen</string>
     <string name="player_more_multiview">Multiview anpassen</string>
     <string name="player_more_video_size">Video und Chat nebeneinander</string>
-    <string name="player_more_save_vod">VOD sichern</string>
+    <string name="player_more_save_vod">Stelle merken</string>
     <string name="player_more_reload_emotes">Emotes neu laden</string>
     <string name="player_more_stats">Statistik</string>
 
@@ -43,7 +43,7 @@
     <string name="player_stats_title">Video-Statistiken</string>
     <string name="player_stats_resolution">Auflösung</string>
     <string name="player_stats_bitrate">Bitrate</string>
-    <string name="player_stats_dropped">Dropped Frames</string>
+    <string name="player_stats_dropped">Verworfene Bilder</string>
     <string name="player_stats_emotes">Animierte Emotes</string>
     <string name="player_stats_buffer">Puffer</string>
     <string name="player_stats_latency">Latenz zu Live</string>
@@ -144,7 +144,7 @@
     <string name="login_intro">Dann siehst du deine gefolgten Kanäle, deinen Verlauf und kannst im Chat schreiben.</string>
     <string name="login_step_1">twitch.tv/activate auf Handy oder PC öffnen</string>
     <string name="login_step_2">Den Code rechts eingeben</string>
-    <string name="login_step_3">Freigeben, der Fernseher meldet sich von selbst</string>
+    <string name="login_step_3">Freigeben, der Fernseher meldet sich von selbst an</string>
     <string name="login_open_browser">Im Browser öffnen</string>
     <string name="login_step_3_pc">Freigeben, ShrugTV meldet sich von selbst an</string>
     <string name="login_status_requesting">Code wird angefordert …</string>

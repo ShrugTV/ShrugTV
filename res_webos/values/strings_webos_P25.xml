@@ -1,15 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- webOS-only strings of P25 (statistics page). Android writes these as literals in Kotlin (StatsPrefs.kt
-     formatDuration, StatsActivity.kt, StatsStyles.kt), the same in every language, so they are not translatable here
-     either: every language shows what Android shows (docs/arch/P25.md). -->
+<!-- webOS-only strings of P25 (statistics page). Android writes these as literals in Kotlin (StatsActivity.kt,
+     StatsStyles.kt), the same in every language, so they are not translatable here either (docs/arch/P25.md). The
+     durations have units and are translated: strings_webos_einstell.xml. -->
 <resources>
-    <!-- formatDuration / formatShortDuration (StatsPrefs.kt:108-122) -->
-    <string name="webos_stats_under_minute" translatable="false">&lt; 1 min</string>
-    <string name="webos_stats_minutes" translatable="false">%1$d min</string>
-    <string name="webos_stats_hours_minutes" translatable="false">%1$d h %2$02d min</string>
-    <string name="webos_stats_colon" translatable="false">%1$d:%2$02d h</string>
-    <string name="webos_stats_decimal" translatable="false">%1$.1f h</string>
-    <string name="webos_stats_seconds" translatable="false">%1$d s</string>
     <!-- figures and joins of the page -->
     <string name="webos_stats_none" translatable="false">–</string>
     <string name="webos_stats_percent" translatable="false">%1$d %%</string>

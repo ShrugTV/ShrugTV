@@ -85,7 +85,7 @@ void rw_hud(const char *text, int ms)
     snprintf(rw.hud, sizeof rw.hud, "%s", text ? text : "");
     rw.hud_until = app_now() + (Uint32)ms;
     if (!rw.hud_until) rw.hud_until = 1;
-    tween_to(&rw.hud_fade, 1.0f, 300, EASE_OUT_CUBIC);
+    tween_to(&rw.hud_fade, 1.0f, ANIM_FAST, EASE_COME);
     app_dirty_at(rw.hud_until);
     app_dirty();
 }
@@ -746,7 +746,7 @@ static int rw_tick(Uint32 now)
     }
     if (rw.hud_until && (Sint32)(now - rw.hud_until) >= 0) {
         rw.hud_until = 0;
-        tween_to(&rw.hud_fade, 0.0f, 300, EASE_OUT_CUBIC);
+        tween_to(&rw.hud_fade, 0.0f, ANIM_FAST, EASE_GO);
         redraw = 1;
     }
     if (!tween_done(&rw.hud_fade)) redraw = 1;

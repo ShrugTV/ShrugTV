@@ -11,10 +11,8 @@
     <string name="webos_tour_key_ok_hold_pc">F1 o M: más sobre la tarjeta seleccionada: página del canal, historial, ocultarla</string>
     <string name="webos_tour_key_back_pc">Esc, Retroceso o clic derecho en un espacio vacío: un paso atrás</string>
     <string name="webos_tour_key_bar_pc">Abajo o Intro: la barra de control</string>
-    <string name="webos_tour_key_chat_pc">F5: activar o desactivar el chat</string>
     <string name="webos_tour_colours_title_pc">Teclas rápidas</string>
     <string name="webos_tour_colours_intro_pc">F2 a F5 hacen lo que las teclas de color del mando de la tele.</string>
-    <string name="webos_tour_key_space_pc">Pausar y seguir</string>
     <string name="webos_tour_key_mini_back_pc">Esc en un directo pregunta si seguir viéndolo en la esquina; Intro dice que sí</string>
     <string name="webos_tour_key_mini_play_pc">Espacio, F3 o la tarjeta del canal: volver a pantalla completa</string>
     <string name="webos_tour_key_mini_close_pc">F2, o Esc en Inicio: cerrar la ventana</string>
@@ -56,14 +54,14 @@
     <string name="webos_tour_key_mini_close">Rojo, o Atrás en Inicio: cerrar la ventana</string>
     <string name="webos_tour_phone_title">Tu móvil como mando</string>
     <string name="webos_tour_phone_intro">Sin app: el móvil abre una página que el televisor ofrece en la misma red wifi.</string>
-    <string name="webos_tour_phone_step1">Ajustes → Conexiones → %1$s: activa «%2$s»</string>
+    <string name="webos_tour_phone_step1">Ajustes → Móvil y Home Assistant → %1$s: activa «%2$s»</string>
     <string name="webos_tour_phone_step1b">Después «%1$s»</string>
     <string name="webos_tour_phone_step2">Escanea el código QR con la cámara del móvil</string>
     <string name="webos_tour_phone_step3">Ahora el móvil muestra lo que se reproduce, controla el televisor y escribe búsquedas y mensajes de chat</string>
     <string name="webos_tour_done_title">Todo listo</string>
     <string name="webos_tour_done_intro">¡Disfruta viendo!</string>
     <string name="webos_tour_done_sign_in">¿Aún no has iniciado sesión? «%1$s» arriba en Inicio conecta tu cuenta de Twitch.</string>
-    <string name="webos_tour_done_again">Esta guía otra vez: Ajustes → %1$s → %2$s</string>
+    <string name="webos_tour_done_again">Esta guía otra vez: Ajustes → App → %1$s → %2$s</string>
     <string name="webos_tour_again_title">Guía</string>
     <string name="webos_tour_again_text">OK muestra de nuevo la guía breve: el mando, el reproductor, el minirreproductor, el móvil y, si el mando las tiene, las teclas de color.</string>
     <string name="webos_whatsnew_title">Novedades de la versión %1$s</string>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home Assistant connection and category change of favorites. -->
+<resources>
+    <string name="webos_mqtt_off">关闭</string>
+    <string name="webos_mqtt_no_address">尚未填写代理地址</string>
+    <string name="webos_mqtt_connecting">正在连接…</string>
+    <string name="webos_mqtt_connected">已连接到 %1$s</string>
+    <string name="webos_mqtt_login">登录被拒绝，请检查用户名和密码</string>
+    <string name="webos_mqtt_refused">代理拒绝连接</string>
+    <string name="webos_mqtt_unreachable">无法连接代理：%1$s</string>
+    <string name="webos_mqtt_host">找不到地址：%1$s</string>
+    <string name="webos_mqtt_cert">代理的证书不受信任</string>
+    <string name="webos_mqtt_tls">无法与代理建立加密连接</string>
+    <string name="webos_mqtt_lost">连接中断，正在重试…</string>
+    <string name="webos_mqtt_login_toast">Home Assistant：代理拒绝登录。请在设置中检查用户名和密码。</string>
+    <string name="settings_category_change">收藏频道更换分类</string>
+    <string name="settings_category_change_summary">收藏的频道更换分类时显示通知，最多每两分钟一次</string>
+    <string name="settings_category_only">仅限这些分类</string>
+    <string name="settings_category_only_summary">用逗号分隔，例如 Minecraft, Dota 2。留空：每次更换</string>
+    <string name="webos_category_card">%1$s 更换了分类</string>
+    <string name="webos_category_toast">%1$s 切换到 %2$s</string>
+</resources>

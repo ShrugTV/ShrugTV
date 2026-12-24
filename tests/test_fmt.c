@@ -125,6 +125,28 @@ static void test_durations(void)
     fmt_uptime_short(now - 30 * 1000LL, now, buf, sizeof buf); CHECK_STR(buf, "0:00 h");
     fmt_uptime_short(now + 60000, now, buf, sizeof buf); CHECK_STR(buf, "0:00 h");
     fmt_uptime_short(0, now, buf, sizeof buf); CHECK_STR(buf, "");
+    /* the hour unit follows the language */
+    static const struct { Lang l; const char *want; } UNIT[] = {
+        { LANG_EN, "3:51 h" }, { LANG_PL, "3:51 h" }, { LANG_RU, "3:51 \xD1\x87" }, { LANG_JA, "3:51 \xE6\x99\x82\xE9\x96\x93" },
+        { LANG_KO, "3:51\xEC\x8B\x9C\xEA\xB0\x84" }, { LANG_ZH, "3:51 \xE5\xB0\x8F\xE6\x97\xB6" }, { LANG_TR, "3:51 sa" },
+    };
+    for (size_t i = 0; i < sizeof UNIT / sizeof UNIT[0]; i++) {
+        L(UNIT[i].l);
+        fmt_uptime_short(now - (3 * 3600 + 51 * 60) * 1000LL, now, buf, sizeof buf);
+        CHECK_STR(buf, UNIT[i].want);
+    }
+    /* the clock: "auto" is 12 hours in English and 24 everywhere else */
+    L(LANG_DE);
+    fmt_time_of_day(21, 5, "auto", buf, sizeof buf); CHECK_STR(buf, "21:05");
+    fmt_time_of_day(9, 5, "off", buf, sizeof buf); CHECK_STR(buf, "9:05");
+    fmt_time_of_day(9, 5, "HH:mm", buf, sizeof buf); CHECK_STR(buf, "09:05");
+    fmt_time_of_day(21, 5, "h:mm a", buf, sizeof buf); CHECK_STR(buf, "9:05 PM");
+    L(LANG_EN);
+    fmt_time_of_day(21, 5, "auto", buf, sizeof buf); CHECK_STR(buf, "9:05 PM");
+    fmt_time_of_day(0, 0, NULL, buf, sizeof buf); CHECK_STR(buf, "12:00 AM");
+    fmt_time_of_day(12, 30, "h:mm a", buf, sizeof buf); CHECK_STR(buf, "12:30 PM");
+    fmt_time_of_day(21, 5, "H:mm", buf, sizeof buf); CHECK_STR(buf, "21:05");
+    L(LANG_DE);
     fmt_uptime_hm(now - (1 * 3600 + 44 * 60) * 1000LL, now, buf, sizeof buf); CHECK_STR(buf, "01:44");   /* hero */
     fmt_uptime_hm(0, now, buf, sizeof buf); CHECK_STR(buf, "");
     void fmt_hmm(long sec, char *out, size_t n);
@@ -226,12 +248,36 @@ static void test_ago(void)
     }
 }
 
+/* fmt_when: the next planned stream */
+static void test_when(void)
+{
+    const int64_t D = 86400000LL, H = 3600000LL, MIN = 60000LL, now = 1796040000000LL;    /* 2026-11-30T12:00:00Z, a Monday */
+    static const struct { Lang l; int64_t min; const char *mode, *want; } W[] = {
+        { LANG_DE, 8 * 60, "H:mm", "Heute, 20:00" }, { LANG_DE, 21 * 60 + 5, "H:mm", "Morgen, 9:05" },
+        { LANG_DE, 21 * 60 + 5, "HH:mm", "Morgen, 09:05" }, { LANG_DE, 2 * 1440, "auto", "Mi., 12:00" },
+        { LANG_DE, 6 * 1440, "H:mm", "So., 12:00" }, { LANG_DE, 7 * 1440, "H:mm", "07.12.2026, 12:00" },
+        { LANG_DE, -20 * 60, "H:mm", "Gestern, 16:00" }, { LANG_DE, 8 * 60, "h:mm a", "Heute, 8:00 PM" },
+        { LANG_EN, 8 * 60, "auto", "Today, 8:00 PM" }, { LANG_EN, 8 * 60, "H:mm", "Today, 20:00" },
+        { LANG_EN, 12 * 60, "auto", "Tomorrow, 12:00 AM" }, { LANG_EN, 5 * 1440, "off", "Sat, 12:00 PM" },
+        { LANG_FR, 8 * 60, "auto", "Aujourd\xE2\x80\x99hui, 20:00" }, { LANG_JA, 8 * 60, "auto", "\xE4\xBB\x8A\xE6\x97\xA5 20:00" },
+    };
+    for (int i = 0; i < (int)(sizeof W / sizeof W[0]); i++) {
+        L(W[i].l);
+        fmt_when(now + W[i].min * MIN, now, W[i].mode, buf, sizeof buf);
+        CHECK_STR(buf, W[i].want);
+    }
+    L(LANG_DE);
+    fmt_when(now + 12 * H + 10 * MIN - D, now + 12 * H + 20 * MIN - D, "H:mm", buf, sizeof buf);
+    CHECK_STR(buf, "Heute, 0:10");
+}
+
 int main(void)
 {
     test_numbers();
     test_durations();
     test_dates();
     test_ago();
+    test_when();
     printf("test_fmt: %s (%d checks: %d NumberFormat, %d medium dates from Node ICU)\n", failures ? "FAILED" : "ok", checks,
            (int)(sizeof fmt_nf_cases / sizeof fmt_nf_cases[0]), (int)(sizeof fmt_medium_cases / sizeof fmt_medium_cases[0]));
     return failures != 0;

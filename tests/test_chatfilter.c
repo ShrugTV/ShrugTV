@@ -53,7 +53,7 @@ int main(void)
     CHECK(chat_split_list(NULL, &l) == 0);
 
     /* blocked words: whole words, ignoring case (ChatPrefsTest) */
-    char *words[] = { "spoiler", "c++", "gr\xc3\xb6\xc3\x9f" "e" };
+    char *words[] = { "spoiler", "c++", ("gr\xc3\xb6\xc3\x9f" "e") };
     CHECK(chat_find_words("no SPOILER please", words, 3, 0, NULL) >= 0);
     CHECK(chat_find_words("I like c++ a lot", words, 3, 0, NULL) >= 0);
     CHECK(chat_find_words("Gr\xc3\xb6\xc3\x9f" "e z\xc3\xa4hlt", words, 3, 0, NULL) >= 0);

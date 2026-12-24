@@ -3,14 +3,14 @@
  * L258-L262, L320-L411, HeroPreview.kt, NetImage.kt).
  *
  * The top 1920 x 680 px of the home screen: the hero stream's still picture (crop, placeholder #2A2340, 150 ms
- * cross-fade), the baked gradient (backdrop.c) and the info block at x 160 / y 72 with its four states (signed out,
- * Twitch not reachable, loading / nobody live, the hero stream with LIVE + stats, avatar, name, category, title and the
- * buttons Watch / Go to channel / Multiview).
+ * cross-fade; sharper after a rest where no live preview follows), the baked gradient (backdrop.c) and the info block at
+ * x 160 / y 72 with its four states (signed out, Twitch not reachable, loading / nobody live, the hero stream with
+ * LIVE + stats, avatar, name, category, title and the buttons Watch / Go to channel / Multiview).
  *
  * EMBEDDED, NOT PUSHED. The hero is part of the home screen (P20): its picture lies under the rows and its buttons are
  * one zone of home's focus model. There is no contract header between the two packages, so the hero is a ScreenDef
  * named "hero" that the home screen hosts through scr.h/reg.h only (no include of a P21 header), with the protocol
- * home wrote down in docs/arch/P20.md ("Hero plug-in", EV_PKG(20, k)); docs/arch/cr_P21.md repeats it:
+ * home wrote down in docs/arch/P20.md ("Hero plug-in", EV_PKG(20, k)); docs/arch/archive/cr_P21.md repeats it:
  *
  *     const ScreenDef *hd = reg_screen_by_name("hero");       // NULL: no hero in this build
  *     Screen hs = { hd, calloc(1, hd->state_size), home->gen, home->depth, app_now() };
@@ -20,7 +20,7 @@
  *     if (hero_has_focus && hd->key(&hs, k)) return 1;         // 0 = not used: Down / Left / Up are home's
  *
  * Inputs: HERO_STATE (phase, error text), HERO_ROWS (visible rows flattened, a = still loading), HERO_CARD (focused
- * card, a = list scrolling), HERO_SCROLL, HERO_FOCUS, HERO_ACTIVE. Outputs on the bus: HERO_RETRY ("Try again"),
+ * card, a = list scrolling), HERO_SCROLL, HERO_FOCUS, HERO_ACTIVE, HERO_LAYOUT. Outputs on the bus: HERO_RETRY ("Try again"),
  * HERO_FOCUSABLE (0 none, 1 a hero stream appeared = Android's focus request on Watch, 2 focusable without a request)
  * and this package's HERO_CHANGED (EV_PKG(21, 52), the new hero stream for P35's preview). dev_hero.c's host screen
  * "hero_host" is the reference embedding. The hero opens the player (Watch, Multiview), the channel page and the
@@ -30,6 +30,7 @@
  * minute of the uptime, not Android's 15 s ticker), pictures arrive through img.c, the cross-fade animates through it.
  */
 #include "accent.h"
+#include "account.h"
 #include "anim.h"
 #include "app.h"
 #include "backdrop.h"
@@ -72,6 +73,7 @@ enum {
     HERO_SCROLL = EV_PKG(20, 3),      /* a: 1 scrolling, 0 at rest */
     HERO_FOCUS = EV_PKG(20, 4),       /* a: 1 the hero gets the focus (first button), 0 it lost it */
     HERO_ACTIVE = EV_PKG(20, 5),      /* a: 1 home in front, 0 covered */
+    HERO_LAYOUT = EV_PKG(20, 6),      /* a: y where the rows start; data: const int *, 1 = the layout "Cinema" */
     HERO_RETRY = EV_PKG(20, 50),      /* out: "Try again" */
     HERO_FOCUSABLE = EV_PKG(20, 51),  /* out: a 0 nothing focusable, 1 a hero stream appeared (focus request),
                                          2 focusable without a request (Sign in, Try again) */
@@ -89,8 +91,18 @@ enum { HERO_LOADING = 0, HERO_SIGNED_IN = 1, HERO_SIGNED_OUT = 2, HERO_ERROR = 3
 #define BTN_GAP 28.0f                     /* 14 dp between the buttons: a lit one grows by 5 % a side (buttons B,
 ) and must not touch its neighbour */
 #define AVATAR 72.0f                      /* 36 dp circle */
+#define BTN_H 80.0f                       /* a button's height (widgets.c) */
+#define TITLE_GAP 28.0f                   /* title to buttons: more than between the texts */
+#define ROWS_Y 444                        /* where the rows start until the host says it (HERO_LAYOUT) */
+#define BROWSE_UP 72.0f                   /* "Or look around without an account": this far above the rows */
 #define PLACEHOLDER 0xFF2A2340u           /* HeroPreview.kt L122 */
 #define SELECT_MS 250                     /* HERO_IDLE_MS */
+#define FADE_MS 150                       /* cross-fade between two streams' pictures */
+#define CIN_SELECT_MS 300                 /* Cinema: the picture is the whole page, so it changes more calmly */
+#define CIN_FADE_MS 200
+#define CIN_GAP 28.0f                     /* Cinema: buttons to the rows' top edge */
+#define CIN_PIC_H 720                     /* Cinema: the picture's decoded height (16:9 at the frame's width) */
+#define SHARP_MS 800                      /* rest before the still picture's 1280x720 version, as the preview's */
 #define SCROLL_RETRY_MS 60                /* applyHero while the list scrolls */
 
 typedef enum { M_HERO, M_SIGN_IN, M_ERROR, M_EMPTY } Mode;
@@ -110,9 +122,13 @@ typedef struct {
     int btn;                      /* focused button */
     int pressed;                  /* OK held on the focused button */
     int active;
+    int rows_y;                   /* HERO_LAYOUT */
+    int cinema;                   /* the picture over the whole frame, the texts right above the rows */
     int rows_loading;             /* HERO_ROWS a = 1: "Loading ..." instead of "nobody live" */
     int focusable;                /* what home was told last (HERO_FOCUSABLE) */
     long shown_min;               /* uptime minute last drawn (-1 none) */
+    int sharp;                    /* this stream's still picture stays: its 1280x720 version is loaded and shown */
+    Uint32 since;                 /* app_now() when this stream became the hero */
     Uint32 card_t;                /* app_now() of the last stream card focus (testdrive: dwell) */
 } Hero;
 
@@ -145,6 +161,7 @@ static int buttons(const Hero *st)
 }
 
 static void free_item(void *p) { free(p); }
+static void wake(void *ud) { (void)ud; }
 
 static long uptime_min(const Hero *st);
 static void hero_dwell(Hero *st);
@@ -162,6 +179,11 @@ static void set_hero(Hero *st, const Item *it)
         st->has_hero = 0;
     }
     st->shown_min = it ? uptime_min(st) : -1;   /* the frame app_dirty() asks for shows this minute */
+    if (!same) {
+        st->sharp = 0;
+        st->since = app_now();
+        if (it) app_timer(SHARP_MS + 5, wake, NULL);      /* hero_tick looks then */
+    }
     if (!same && (had || it)) {
         Item *copy = NULL;
         if (it) {
@@ -201,6 +223,40 @@ static const Item *first_stream(const ItemList *l)
     return NULL;
 }
 
+/* h's channel in the rows; from h's own row when it is there, so zapping in the player goes on along that row */
+static const Item *same_channel(const ItemList *l, const Item *h)
+{
+    const Item *any = NULL;
+    for (int i = 0; i < l->n; i++) {
+        const Item *it = &l->v[i];
+        if (it->kind != IT_STREAM || strcmp(it->login, h->login)) continue;
+        if (it->row == h->row) return it;
+        if (!any) any = it;
+    }
+    return any;
+}
+
+/* The rows are new. The stream the user picked stays, with the fresh numbers, as long as a row has its channel. Gone
+ * from all of them (offline, hidden), the card waiting for its dwell takes over at once, else the first stream: the
+ * hero went on showing, and Watch went on opening, a channel no row had. No live stream in
+ * any row after a finished load: none. */
+static void rows_changed(Hero *st)
+{
+    const Item *to = st->selected && st->has_hero ? same_channel(&st->rows, &st->hero) : NULL;
+    const Item *next = st->has_pending ? same_channel(&st->rows, &st->pending) : NULL;
+    if (!to || !next) {                   /* nothing to wait for: it is the hero now, or gone as well */
+        st->has_pending = 0;
+        if (st->timer) app_timer_cancel(st->timer);
+        st->timer = 0;
+    }
+    if (!to) to = next;
+    if (!to) {
+        st->selected = 0;
+        to = first_stream(&st->rows);
+    }
+    if (to || !st->rows_loading) set_hero(st, to);
+}
+
 /* applyHero: wait while the row list scrolls (the hero change redraws texts and picture mid-animation) */
 static void on_select(void *ud)
 {
@@ -224,6 +280,7 @@ static void hero_enter(Screen *s, const void *arg)
     Hero *st = s->st;
     memset(st, 0, sizeof *st);
     st->active = 1;
+    st->rows_y = ROWS_Y;
     st->shown_min = -1;
 }
 
@@ -247,7 +304,7 @@ static void hero_event(Screen *s, int ev, int a, void *data)
     switch (ev) {
     case HERO_STATE:
         st->phase = a;
-        snprintf(st->err, sizeof st->err, "%s", a == HERO_ERROR && data ? (const char *)data : "");
+        snprintf(st->err, sizeof st->err, "%s", (a == HERO_ERROR || a == HERO_SIGNED_OUT) && data ? (const char *)data : "");
         /* LoggedOut / Error: HomeState(loginState) and hero = null (HomeActivity.kt L345-L351) */
         if (a == HERO_SIGNED_OUT || a == HERO_ERROR) {
             st->has_pending = 0;
@@ -262,11 +319,7 @@ static void hero_event(Screen *s, int ev, int a, void *data)
         st->rows_loading = a ? 1 : 0;
         items_free(&st->rows);
         if (l) items_copy(&st->rows, l);
-        /* without a selection a (re)load sets the first stream of the rows: firstStream(rows) ?: hero */
-        if (!st->selected && st->phase != HERO_SIGNED_OUT) {
-            const Item *f = first_stream(&st->rows);
-            if (f) set_hero(st, f);
-        }
+        if (st->phase != HERO_SIGNED_OUT) rows_changed(st);
         notify_focusable(st);
         app_dirty();
         break;
@@ -274,14 +327,15 @@ static void hero_event(Screen *s, int ev, int a, void *data)
     case HERO_CARD: {
         const Item *it = data;
         st->scrolling = a ? 1 : 0;
-        /* only stream cards report focus to the hero (Widgets.kt L96-L104, HomeScreen.kt L353-L356) */
-        if (!it || it->kind != IT_STREAM) break;
+        /* only stream cards report focus to the hero (Widgets.kt L96-L104, HomeScreen.kt L353-L356); signed out the
+         * sign-in block stays above the rows everybody sees */
+        if (!it || it->kind != IT_STREAM || st->phase == HERO_SIGNED_OUT) break;
         st->selected = 1;                 /* heroSelected is set at once, the hero after the rest */
         st->pending = *it;
         st->has_pending = 1;
         st->card_t = app_now();
         if (st->timer) app_timer_cancel(st->timer);
-        st->timer = app_timer(SELECT_MS, on_select, st);
+        st->timer = app_timer(st->cinema ? CIN_SELECT_MS : SELECT_MS, on_select, st);
         break;
     }
     case HERO_SCROLL:
@@ -296,6 +350,11 @@ static void hero_event(Screen *s, int ev, int a, void *data)
         break;
     case HERO_ACTIVE:
         st->active = a ? 1 : 0;
+        break;
+    case HERO_LAYOUT:
+        st->rows_y = a;
+        st->cinema = data && *(const int *)data;
+        app_dirty();
         break;
     default:
         break;
@@ -426,7 +485,7 @@ static long uptime_min(const Hero *st)
 static void draw_buttons(const Hero *st, float y)
 {
     ButtonSpec b[3];
-    float bx[3], x = INFO_X;
+    float bx[3] = { 0 }, x = INFO_X;
     static const StrId labels[3] = { S_home_watch, S_home_to_channel, S_home_multiview };
     int n = buttons(st);
     for (int i = 0; i < n; i++) {
@@ -451,16 +510,25 @@ static void draw_buttons(const Hero *st, float y)
  * is 27 px (27.4 measured), the avatar row 89 (89.6), a one-line title 31 (31.5): the column advances by the floor. */
 static float px_h(float h) { return floorf(h); }
 
+/* Where the info block of height h starts: in Cinema it ends CIN_GAP above the rows and grows upwards */
+static float info_y(const Hero *st, float h) { return st->cinema ? floorf(st->rows_y - CIN_GAP - h) : INFO_Y; }
+
 static void draw_info_hero(Screen *s, const Hero *st)
 {
     const Item *h = &st->hero;
-    float y = INFO_Y;
+    TextStyle ts = text_style(13, FW_REGULAR);
+    TextBox tb = { INFO_W, 2, TXT_LEFT };
+    TextStyle ns = text_style(26, FW_EXTRABOLD);
+    TextStyle cs = text_style(11, FW_SEMIBOLD);
+    float nh = text_line_height(&ns), ch = text_line_height(&cs);
     /* 1. LIVE badge + "10.978 viewers · live for 03:57 h", centred, gap 6 dp */
-    TextStyle bs = text_style(8, FW_BOLD);
-    float badge_h = text_line_height(&bs) + dp(4);
+    float badge_h = w_live_badge_h();
     TextStyle ss = text_style(10, FW_REGULAR);
     float ss_h = text_line_height(&ss);
     float row1 = px_h(badge_h > ss_h ? badge_h : ss_h);
+    float col = nh + ch, row2 = px_h(col > AVATAR ? col : AVATAR);
+    float y = info_y(st, st->cinema ? row1 + GAP + row2 + GAP + px_h(text_measure(h->title, &ts, &tb).h) + TITLE_GAP + BTN_H
+                                    : 0);
     float bw = w_live_badge(INFO_X, y + roundf((row1 - badge_h) / 2), 0);
     char viewers[32], up[16], stats[160];
     fmt_int_nf(h->viewers, viewers, sizeof viewers);
@@ -469,10 +537,6 @@ static void draw_info_hero(Screen *s, const Hero *st)
     text_draw(stats, &ss, NULL, INFO_X + bw + dp(6), y + roundf((row1 - ss_h) / 2), T.c.textMedium);
     y += row1 + GAP;
     /* 2. avatar 36 dp + column (name 26 sp ExtraBold, category 11 sp SemiBold accentLight), centred, gap 10 dp */
-    TextStyle ns = text_style(26, FW_EXTRABOLD);
-    TextStyle cs = text_style(11, FW_SEMIBOLD);
-    float nh = text_line_height(&ns), ch = text_line_height(&cs);
-    float col = nh + ch, row2 = px_h(col > AVATAR ? col : AVATAR);
     ImgReq ar;
     memset(&ar, 0, sizeof ar);
     ar.w = (int)AVATAR;
@@ -492,12 +556,10 @@ static void draw_info_hero(Screen *s, const Hero *st)
     y += row2 + GAP;
     /* 3. title 13 sp textMedium, at most 2 lines, ellipsis. The row always keeps room for both lines so the buttons
        stay where they are when the hero changes between a one- and a two-line title (31 px jump,
-       H11) */
-    TextStyle ts = text_style(13, FW_REGULAR);
-    TextBox tb = { INFO_W, 2, TXT_LEFT };
+       H11). Cinema fixes the buttons from below and needs no room for a second line. */
     TextMetrics tm = text_draw(h->title, &ts, &tb, INFO_X, y, T.c.textMedium);
-    float two = 2 * text_line_height(&ts);
-    y += px_h(tm.h > two ? tm.h : two) + GAP;
+    float two = st->cinema ? 0 : 2 * text_line_height(&ts);
+    y += px_h(tm.h > two ? tm.h : two) + TITLE_GAP;
     /* 4. Watch / Go to channel / Multiview */
     draw_buttons(st, y);
 }
@@ -506,27 +568,37 @@ static void draw_info(Screen *s, Hero *st)
 {
     switch (mode(st)) {
     case M_SIGN_IN: {
-        float y = INFO_Y;
-        TextStyle t1 = text_style(26, FW_EXTRABOLD);
+        /* signed out, or Twitch ended the sign-in: then it says what happened and what is kept */
+        int dead = acc_login_dead();
+        const char *head = tr(dead ? S_webos_signin_expired_title : S_home_sign_in_title);
+        const char *why = tr(dead ? S_webos_signin_expired_text : S_home_sign_in_hint);
+        /* right above the first row: the rows below need no account, or why there are none */
+        const char *below = st->rows.n ? tr(S_webos_signin_browse) : st->err;
+        TextStyle t1 = text_style(26, FW_EXTRABOLD), t2 = text_style(13, FW_REGULAR);
         TextBox box = { INFO_W, 0, TXT_LEFT };
-        y += px_h(text_draw(tr(S_home_sign_in_title), &t1, &box, INFO_X, y, T.c.text).h) + GAP;
-        TextStyle t2 = text_style(13, FW_REGULAR);
-        y += px_h(text_draw(tr(S_home_sign_in_hint), &t2, &box, INFO_X, y, T.c.textMedium).h) + GAP;
+        float y = info_y(st, st->cinema ? px_h(text_measure(head, &t1, &box).h) + GAP + px_h(text_measure(why, &t2, &box).h)
+                                          + TITLE_GAP + BTN_H + (*below ? BROWSE_UP : 0) : 0);
+        y += px_h(text_draw(head, &t1, &box, INFO_X, y, T.c.text).h) + GAP;
+        y += px_h(text_draw(why, &t2, &box, INFO_X, y, T.c.textMedium).h) + TITLE_GAP;
         ButtonSpec b;
         memset(&b, 0, sizeof b);
-        b.label = tr(S_home_sign_in);
+        b.label = tr(dead ? S_webos_signin_again : S_home_sign_in);
         b.icon = IC_NONE;
         b.kind = BTN_PRIMARY;
         b.bold = 1;
         w_button(fid(st, 2, 0), &b, INFO_X, y, st->focused, st->focused && st->pressed && keys_ok_down());
+        if (*below) {
+            TextStyle t3 = text_style(13, FW_REGULAR);
+            text_draw(below, &t3, NULL, INFO_X, st->rows_y - BROWSE_UP, T.c.textMuted);
+        }
         break;
     }
     case M_ERROR: {
-        /* the shared empty/error state (reload symbol, heading, "Try again") from the top of the info column instead
-           of a start-aligned line and button: the same look as the clips, categories and statistics pages; it fits
-           above the rows (H17). errorText = loginState.text.ifBlank { null } */
+        /* the shared empty/error state (reload symbol, heading, "Try again"; H17), centred on
+           the page like on the clips, categories and statistics pages: home cleared its rows, nothing else is on it
+. errorText = loginState.text.ifBlank { null } */
         EmptyState e = { NOTE_ERROR, IC_NONE, NULL, st->err[0] ? st->err : NULL, NULL, 0 };
-        w_empty_state(fid(st, 3, 0), &e, rectf(INFO_X, INFO_Y, INFO_W, 0), st->focused,
+        w_empty_state(fid(st, 3, 0), &e, rectf(INFO_X, 0, SCREEN_W - INFO_X - dp(48), SCREEN_H), st->focused,
                       st->focused && st->pressed && keys_ok_down(), NULL);
         break;
     }
@@ -534,7 +606,8 @@ static void draw_info(Screen *s, Hero *st)
         TextStyle t = text_style(22, FW_BOLD);
         TextBox box = { INFO_W, 0, TXT_LEFT };
         StrId id = st->phase == HERO_LOADING || st->rows_loading ? S_home_loading : S_home_nobody_live;
-        text_draw(tr(id), &t, &box, INFO_X, INFO_Y, T.c.text);
+        float y = info_y(st, st->cinema ? text_measure(tr(id), &t, &box).h : 0);
+        text_draw(tr(id), &t, &box, INFO_X, y, T.c.text);
         break;
     }
     case M_HERO:
@@ -543,13 +616,22 @@ static void draw_info(Screen *s, Hero *st)
     }
 }
 
+/* where the stream's picture lies: the top of the page, or the whole of it */
+static Rectf pic_box(const Hero *st) { return rectf(0, 0, HERO_W, st->cinema ? (float)SCREEN_H : HERO_H); }
+
 static void draw_background(Screen *s, Hero *st)
 {
-    Rectf box = rectf(0, 0, HERO_W, HERO_H);
+    Rectf box = pic_box(st);
     /* the muted live preview runs under a hole in the page; the still picture fades out over it (HeroPreview.kt) */
     float live = preview_shown(s->gen);
     if (live > 0) gfx_punch(box);
-    char url[sizeof st->hero.thumb + 16];
+    else if (mode(st) == M_ERROR) {
+        /* the page itself: an empty picture area behind the error looked like a crash */
+        if (T.s.background != BG_SOLID) gfx_page_part(rectf(0, 0, SCREEN_W, SCREEN_H), box);
+        return;
+    }
+    char url[sizeof st->hero.thumb + 16], big[sizeof url];
+    const char *pic = url;
     url[0] = 0;
     ImgReq rq;
     memset(&rq, 0, sizeof rq);
@@ -557,13 +639,25 @@ static void draw_background(Screen *s, Hero *st)
      * (crossfade_ms 1 with them off: the old picture stays until the new one is there, then an instant switch) */
     if (st->has_hero && st->hero.thumb[0]) {
         item_pic_url(st->hero.thumb, 800, 450, url, sizeof url);
-        rq.w = (int)HERO_W;
-        rq.h = (int)HERO_H;
-        rq.crossfade_ms = anim_enabled() ? 150 : 1;
+        /* Cinema draws it 1.5 times as large as it is decoded: 3.7 MB instead of 8.3, and Twitch has no larger one */
+        rq.w = st->cinema ? SCREEN_W * CIN_PIC_H / SCREEN_H : (int)HERO_W;
+        rq.h = st->cinema ? CIN_PIC_H : (int)HERO_H;
+        rq.crossfade_ms = !anim_enabled() ? 1 : st->cinema ? CIN_FADE_MS : FADE_MS;
         rq.group = s->gen;
         rq.visible = 1;
+        /* No preview will cover it (hero_tick): 800 x 450 is 2.4 times too small for the hero, so 1280 x 720 loads
+         * behind it and fades in when it is there. Twitch has none (a redirect), or it fails: the small one stays
+         *. Asked without a cross-fade: that site belongs to the picture on show. */
+        if (st->sharp && live < 1) {
+            ImgReq b = rq;
+            b.crossfade_ms = 0;
+            b.no_redirect = 1;
+            item_pic_url(st->hero.thumb, 1280, 720, big, sizeof big);
+            if (img_get(big, &b).state == IMG_READY) pic = big;
+        }
 #ifdef SHRUG_DESKTOP
-        ImgView v = img_get(url, &rq);
+        td_metric("hero_sharp", pic == big);
+        ImgView v = img_get(pic, &rq);
         /* testdrive: the cross-fade's run time (hero_fading while it runs, hero_fade_ms when it ended) */
         if (v.fade < 1) {
             if (!td_fade_t0) td_fade_t0 = app_now() ? app_now() : 1;
@@ -577,9 +671,21 @@ static void draw_background(Screen *s, Hero *st)
     }
     if (url[0]) accent_learn(st->hero.login, url, &rq, 1);   /* the avatar's colour first, this one if it has none */
     if (live >= 1) { /* only the video */ }
-    else if (url[0]) img_draw(url, &rq, box, PLACEHOLDER, 1 - live);
+    else if (url[0]) img_draw(pic, &rq, box, PLACEHOLDER, 1 - live);
     else gfx_fill(box, argb_fade(PLACEHOLDER, 1 - live));
-    backdrop_gradient(0, 0);
+    if (st->cinema) backdrop_full();
+    else backdrop_gradient(0, 0);
+}
+
+/* The uptime text changes on its own minute: one frame then, none in between and none while another screen covers the
+ * hero (app_redraw_at). */
+static void next_minute(const Hero *st)
+{
+    if (!st->has_hero || mode(st) != M_HERO || st->hero.started_ms <= 0) return;
+    int64_t wait = st->hero.started_ms + (int64_t)(uptime_min(st) + 1) * 60000 - wall_ms();
+    if (wait < 0) wait = 0;
+    if (wait > 60000) wait = 60000;
+    app_redraw_at(app_now() + (Uint32)wait);
 }
 
 static void hero_draw(Screen *s)
@@ -592,29 +698,31 @@ static void hero_draw(Screen *s)
     draw_background(s, st);
     accent_follow(s->gen, mode(st) == M_HERO ? st->hero.login : "");   /* before the buttons */
     draw_info(s, st);
+    next_minute(st);
     gfx_tag(NULL);
 }
 
-/* The uptime text changes on its own minute: one frame then (app_dirty_at), none in between. */
 static int hero_tick(Screen *s, Uint32 now)
 {
     Hero *st = s->st;
-    (void)now;
-    /* the 16:9 picture fills the hero's width; its middle 680 of 1080 px show, the page covers the rest */
+    /* the 16:9 picture fills the hero's width; its middle 680 of 1080 px show, the page covers the rest (Cinema: all) */
+    const float ph = st->cinema ? SCREEN_H : HERO_H;
     preview_want(s->gen, st->active && mode(st) == M_HERO && st->hero.kind == IT_STREAM ? &st->hero : NULL,
-                 rectf(0, (HERO_H - SCREEN_W * 9 / 16) / 2, SCREEN_W, SCREEN_W * 9 / 16), 1);
-    if (backdrop_bake()) return 1;      /* once per skin; draw() never rasterises */
+                 rectf(0, (ph - SCREEN_W * 9 / 16) / 2, SCREEN_W, SCREEN_W * 9 / 16), 1);
+    /* nothing will move here (the preview is off, failed or ended unwatched): after a rest, and once the rest of the
+     * page has its pictures, the still one gets sharp (draw_background) */
+    if (!st->sharp && st->active && mode(st) == M_HERO && (Sint32)(now - st->since) >= SHARP_MS &&
+        img_is_live_preview(st->hero.thumb) && !preview_coming(s->gen) && !img_waiting()) {
+        st->sharp = 1;
+        return 1;
+    }
+    if (st->cinema ? backdrop_full_bake() : backdrop_bake()) return 1;      /* once per skin; draw() never rasterises */
     if (!st->has_hero || mode(st) != M_HERO || st->hero.started_ms <= 0) return 0;
     long m = uptime_min(st);
     if (m != st->shown_min) {
         st->shown_min = m;        /* tick keeps the state, draw() only reads it (scr.h) */
         return 1;
     }
-    int64_t next = st->hero.started_ms + (int64_t)(m + 1) * 60000;
-    int64_t wait = next - wall_ms();
-    if (wait < 0) wait = 0;
-    if (wait > 60000) wait = 60000;
-    app_dirty_at(app_now() + (Uint32)wait);
     return 0;
 }
 

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the data package: saving, second copy, backup file, live history (
+). -->
+<resources>
+    <!-- hint, once per run: a file of the data folder could not be written (src/services/savewarn.c) -->
+    <string name="webos_save_failed">Could not save: storage is full or locked. ShrugTV keeps trying.</string>
+    <!-- row on the phone page of the settings: shows the QR code; the file itself is saved and loaded on the phone page -->
+    <string name="webos_backup_title">Save and restore data</string>
+    <string name="webos_backup_summary">As a file on the phone: connect it, then open Settings there. The file holds settings, favorites, history, statistics and own skins, not the sign-in.</string>
+    <!-- privacy page, Windows and Android TV (LG has its own text, strings_webos_P29.xml) -->
+    <string name="webos_privacy_h_copy">Second copy</string>
+    <string name="webos_privacy_copy">The app keeps a second copy of this data (with the sign-in) and uses it when a file is missing or damaged: on Windows in the folder %LOCALAPPDATA%\\ShrugTV\\backup (portable copy: data\\copy), on Android TV in the app\'s own storage, where other apps cannot read it. The Windows uninstaller deletes it together with your data, Android together with the app.</string>
+    <!-- privacy page, all devices: "Save data" on the phone page -->
+    <string name="webos_privacy_h_file">File with your data</string>
+    <string name="webos_privacy_file">“Save data” on the phone page writes settings, favorites, watch progress, history, statistics and own skins to a file on the phone or computer you tap it on. The sign-in is not in it. ShrugTV sends the file nowhere.</string>
+    <!-- settings > home screen > rows: "Recently watched live" fills itself -->
+    <string name="webos_live_history_auto">Remember watched channels</string>
+    <string name="webos_live_history_auto_summary">After a minute of watching, a live stream comes first here and in the channel switcher. Remove one in its card\'s menu, all with “Clear History”.</string>
+    <!-- settings > home screen > rows > "Past broadcasts" -->
+    <string name="webos_past_broadcasts_week">Only the last seven days</string>
+    <!-- settings > home screen: what counts as watched -->
+    <string name="webos_vods_seen_summary">Watched to 90 % or more, or at least half of it live; on the channel page and in the home rows</string>
+</resources>

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings of the settings rework. -->
+<resources>
+    <string name="webos_ctx_hidden">«%1$s» ora è nascosto. Per annullare: Impostazioni → %2$s → %3$s</string>
+    <string name="webos_stats_under_minute">&lt; 1 min</string>
+    <string name="webos_stats_minutes">%1$d min</string>
+    <string name="webos_stats_hours_minutes">%1$d h %2$02d min</string>
+    <string name="webos_stats_colon">%1$d:%2$02d h</string>
+    <string name="webos_stats_decimal">%1$.1f h</string>
+    <string name="webos_stats_seconds">%1$d s</string>
+    <string name="webos_set_search_hint">Cerca nelle impostazioni</string>
+    <string name="webos_set_search_tip">Basta una parola, ad esempio «carattere», «orologio» o «chat».</string>
+    <string name="webos_on">Attivo</string>
+    <string name="webos_off">Disattivato</string>
+    <string-array name="webos_set_search_words">
+        <item>pref_theme_text_scale|dimensione carattere più grande zoom</item>
+        <item>prefs_chat_font_size|dimensione carattere più grande</item>
+        <item>pref_show_chat|sottotitoli</item>
+        <item>pref_app_language|lingua traduzione</item>
+        <item>pref_skin|tema design scuro chiaro</item>
+        <item>pref_theme_accent|colore viola</item>
+        <item>pref_theme_animations|movimento veloce effetti</item>
+        <item>prefs_video_quality_v3|risoluzione 1080p 720p dati</item>
+        <item>prefs_VOD_video_quality_v3|risoluzione 1080p 720p vod</item>
+        <item>pref_low_latency|ritardo buffer</item>
+        <item>pref_clock_time_format|ora 24 ore</item>
+        <item>pref_notification_on|notifica avviso</item>
+        <item>pref_notification_quiet|non disturbare notte silenzio</item>
+        <item>pref_mqtt_enabled|casa smart</item>
+        <item>pref_companion_enabled|telefono telecomando</item>
+        <item>pref_companion_pair|codice qr collegare</item>
+        <item>pref_player_burn_in|oled burn-in</item>
+        <item>pref_player_rest_after|salvaschermo</item>
+        <item>pref_clear_caches|memoria spazio cancellare</item>
+        <item>pref_update_check|versione nuova</item>
+        <item>pref_show_advanced|esperto tutto</item>
+        <item>pref_start_last_channel|avvio automatico</item>
+        <item>pref_mainscreen_row_visibility|ordine ordinare</item>
+        <item>prefs_video_card_size|miniature più grande</item>
+        <item>pref_live_rewind|pausa riavvolgere</item>
+        <item>pref_player_vod_next|riproduzione automatica</item>
+        <item>pref_clips_autoplay|riproduzione automatica</item>
+        <item>pref_player_end_of_stream|riproduzione automatica raid</item>
+        <item>pref_chat_emotes_7tv|emoji</item>
+        <item>pref_filter_users|bloccare silenziare ignorare</item>
+        <item>pref_filter_words|bloccare silenziare ignorare</item>
+        <item>pref_filtering_channels|bloccare nascondere</item>
+        <item>pref_verbose_log|errore debug rapporto</item>
+        <item>pref_watch_stats|tempo guardato</item>
+        <item>pref_player_self_heal|bloccato fermo</item>
+        <item>pref_player_controls_timeout|nascondere pulsanti</item>
+        <item>pref_theme_font|font tipo di carattere</item>
+        <item>pref_theme_reset|ripristinare predefinito</item>
+        <item>pref_clear_vod_history|continua a guardare</item>
+        <item>pref_win_ui_scale|zoom scala</item>
+        <item>pref_splash_style|logo intro</item>
+    </string-array>
+    <string name="webos_set_page_home">Avvio e Home</string>
+    <string name="webos_set_page_playback">Riproduzione</string>
+    <string name="webos_set_page_controls">Comandi</string>
+    <string name="webos_set_page_clips_stats">Clip e statistiche</string>
+    <string name="webos_set_page_phone">Telefono e Home Assistant</string>
+    <string name="webos_set_page_hide">Nascondi canali e categorie</string>
+    <string name="webos_set_cat_keys">Tasti</string>
+    <string name="webos_set_cat_bar">Barra dei comandi</string>
+    <string name="webos_set_cat_messages">Messaggi</string>
+    <string name="webos_set_cat_updates">Aggiornamenti</string>
+    <string name="webos_set_cat_data">Cancella dati</string>
+    <string name="webos_set_cat_info">Informazioni</string>
+    <string name="webos_set_row_move">Posto %1$d · ◀ ▶ sposta la riga</string>
+    <string name="webos_theme_animations_windows">Dal tema: come impostato in Windows.</string>
+</resources>

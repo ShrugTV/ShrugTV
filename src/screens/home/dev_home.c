@@ -10,9 +10,12 @@
  *   home_row_alpha <row-id> <op> <v>                                 the row's alpha in the last frame (row_alpha;
  *                                                                    -1 = not drawn at all), op < <= = >= >
  *   home_age <ms>                                                    the data on screen are that much older
+ *   home_retry_ms <ms>                                               the wait before the one automatic reload of a
+ *                                                                    failed load (30 s)
  *   home_loads_mark                                                  remember the count of full network loads
  *   home_loads_is <n>                                                full loads that went to the network since the
  *                                                                    mark
+ *   home_plan_asked_is <n>                                           schedule requests so far
  *   home_perf [mark]                                                 mark: remember the PerfStats counters; without:
  *                                                                    log what rose since the mark (the work of a key)
  */
@@ -21,6 +24,7 @@
 
 #include "reg.h"
 #include "testdrive.h"
+#include "tw_schedule.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -32,6 +36,7 @@ int home_dbg_rows(char *out, size_t n);
 int home_dbg_state(char *out, size_t n);
 extern int home_dbg_no_hero;
 extern int home_dbg_net_loads;
+extern Uint32 home_retry_ms;
 int home_dbg_age(Uint32 ms);
 
 static int expect(const char *what, const char *got, const char *want)
@@ -49,6 +54,16 @@ int td_home_focus_is(const char *args)
     return expect("home focus", got, args);
 }
 
+/* home_rest_is <0|1|2> [login]: home at rest (home_rest.h: awake, dark, pictures) and the channel shown */
+REGISTER_TD("home_rest_is", td_home_rest_is);
+int td_home_rest_is(const char *args)
+{
+    char got[96];
+    if (home_dbg_rest(got, sizeof got)) { td_fail("home_rest_is: no home screen"); return 0; }
+    if (!args || strncmp(got, args, strchr(args, ' ') ? sizeof got : 1)) td_fail("home_rest_is: %s, expected %s", got, args ? args : "");
+    return 0;
+}
+
 REGISTER_TD("home_rows_is", td_home_rows_is);
 int td_home_rows_is(const char *args)
 {
@@ -61,6 +76,23 @@ REGISTER_TD("home_age", td_home_age);
 int td_home_age(const char *args)
 {
     if (home_dbg_age((Uint32)strtoul(args, NULL, 10))) td_fail("home_age: no home screen");
+    return 0;
+}
+
+/* home_rest_ms <ms>: home rests after this time instead of the setting's minutes (0 = these again), so that a script
+ * repeated in real time does not take an hour */
+extern Uint32 home_rest_ms;
+REGISTER_TD("home_rest_ms", td_home_rest_ms);
+int td_home_rest_ms(const char *args)
+{
+    home_rest_ms = (Uint32)strtoul(args ? args : "0", NULL, 10);
+    return 0;
+}
+
+REGISTER_TD("home_retry_ms", td_home_retry_ms);
+int td_home_retry_ms(const char *args)
+{
+    home_retry_ms = (Uint32)strtoul(args, NULL, 10);
     return 0;
 }
 
@@ -80,6 +112,14 @@ int td_home_loads_is(const char *args)
     char got[16];
     snprintf(got, sizeof got, "%d", home_dbg_net_loads - loads_mark);
     return expect("home network loads", got, args);
+}
+
+REGISTER_TD("home_plan_asked_is", td_home_plan_asked_is);
+int td_home_plan_asked_is(const char *args)
+{
+    char got[16];
+    snprintf(got, sizeof got, "%d", tw_schedule_requests());
+    return expect("schedule requests", got, args);
 }
 
 REGISTER_TD("home_state", td_home_state);

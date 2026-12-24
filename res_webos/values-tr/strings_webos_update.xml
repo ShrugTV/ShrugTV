@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="webos_updcard_windows">Yüklü: %1$s. ShrugTV yeni sürümü GitHub’dan indirir, imzayı ve sağlama toplamını denetler, kurulum için kapanır ve sonra yeniden açılır.</string>
+    <string name="webos_updcard_android">Yüklü: %1$s. ShrugTV yeni sürümü GitHub’dan indirir, imzayı ve sağlama toplamını denetler. Ardından sistem, yüklenip yüklenmeyeceğini sorar.</string>
+    <string name="webos_updcard_setup">Denetlendi. Kurulum başlıyor, ShrugTV kapanıp yeniden açılacak.</string>
+    <string name="webos_updcard_system">Denetlendi. Kurulumu sistemin penceresinde onayla, sonra ShrugTV’yi yeniden aç.</string>
+    <string name="webos_updcard_no_file">Bu sürümde bu cihaz için imzalı bir dosya yok.</string>
+    <string name="webos_updcard_signature">Bu sürümün imzası geçerli değil. Hiçbir şey yüklenmedi.</string>
+    <string name="webos_updcard_disk">İndirilen dosya kaydedilemedi. Yeterli boş alan var mı?</string>
+    <string name="webos_updcard_cancelled">Kurulum iptal edildi.</string>
+    <string name="webos_updcard_by_hand">Yeni sürümü sürüm sayfasından da alabilirsin:</string>
+</resources>

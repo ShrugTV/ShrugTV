@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- webOS-only strings of the chat, part two (package chat2). -->
+<resources>
+    <!-- the bar button that holds the chat to read back (pl_bar.c) -->
+    <string name="webos_chat_read">채팅 읽기</string>
+    <!-- the pill under the held chat; %1$d = lines that came since (chatpanel.c) -->
+    <string name="webos_chat_paused">일시 정지됨</string>
+    <string name="webos_chat_paused_new">일시 정지됨 · 새 메시지 %1$d개</string>
+    <!-- what the keys do while reading, side by side in a narrow line; %1$s = the key -->
+    <string name="webos_chat_key_reply">%1$s: 답장</string>
+    <string name="webos_chat_key_live">%1$s: 계속</string>
+    <string name="webos_chat_key_back">뒤로</string>
+    <!-- over the text of an answer; %1$s = who it answers, the message follows after a colon (chatsend.c) -->
+    <string name="webos_chat_reply_to">%1$s님에게 답장</string>
+    <!-- the head line of a message (chatview.c) -->
+    <string name="webos_chat_first">첫 메시지</string>
+    <string name="webos_set_chat_first_message">첫 메시지 표시</string>
+    <string name="webos_set_chat_first_message_summary">이 채팅에 처음으로 글을 쓴 사람을 표시합니다</string>
+    <!-- the GIFs Twitch lets people send -->
+    <string name="webos_set_chat_gifs">GIF 표시</string>
+    <string name="webos_set_chat_gifs_summary">메시지의 GIF는 Giphy에서 불러옵니다. 끄면 텍스트가 표시됩니다</string>
+</resources>

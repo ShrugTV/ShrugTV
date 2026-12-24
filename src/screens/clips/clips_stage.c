@@ -1,9 +1,10 @@
 /*
  * Clips layout STAGE "Stage with rows" (P24; browse-12; Android ui/tv/clips/ClipsStageScreen.kt; browse.md 4.5).
  * Solid background; the focused clip (else the first) as a 680 x 382 dp backdrop top right, faded into the page to
- * the left and the bottom; header "CLIPS" + the 5 period chips, the source and sort menus (value only); an info block
- * (rank, length, views, age, title, channel, hint); rows: Top 10 with outlined numbers, new since yesterday, short ones,
- * the 3 biggest categories, all clips (with paging). OK plays the clip and then the rest of its row.
+ * the left and the bottom; the common header (cu_head_draw); an info block (rank, length, views, age, title, channel,
+ * hint); rows: Top 10 with outlined numbers, new since yesterday, short ones, the 3 biggest categories (only with all
+ * categories chosen), all clips (with paging). OK plays the clip and then the rest of its row. The tiles are home's
+ * cards (320 px, scale.h;; 300 px with 9 sp titles before).
  */
 #include "clips_page.h"
 
@@ -21,67 +22,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define X0 160.0f                     /* Android 56 dp; 160 px make room for home's icon rail */
-#define RIGHT (SCREEN_W - 80.0f)      /* 1840 on the TV */
-#define HEAD_Y 44.0f
 #define INFO_W 800.0f
 #define INFO_H 300.0f
-#define TILE_W 300.0f
-#define ROW_GAP 28.0f                 /* 14 dp */
+#define TILE_W 320.0f                 /* home's card */
+#define TILE_GAP SPACE(4)
+#define ROW_GAP SPACE(5)
+#define TITLE_GAP SPACE(2)            /* a tile and its title */
+#define FOCUS_PAD dp(6)               /* room for a focused tile's growth above and below a lane */
 #define LIST_PAD_B 120.0f
+#define NUM_SP 74                     /* the outlined places: a picture, no text step */
 
 enum { SR_TOP, SR_NEW, SR_SHORT, SR_GAME, SR_ALL };
 
 static float tile_h(void) { return floorf(TILE_W * 9.0f / 16.0f + 0.5f); }
-static float info_y(void) { return HEAD_Y + CU_BTN_H + 44.0f; }
-static float rows_y(void) { return info_y() + INFO_H; }
-
-/* the title block of every layout (cu_title_draw); the count only when the chips still end before the menus */
-static void title_sub(const ClipsPage *P, char *c, size_t n)
-{
-    c[0] = 0;
-    if (P->n_shown <= 0) return;
-    TRF(c, n, S_clips_count, TA_D(P->n_shown));
-    float chips = 0;
-    for (int p = 0; p < CP__N; p++) chips += cu_chip_width(P, p) + dp(4);
-    float menus = cu_menu_width(P, MK_SOURCE, 0, 0) + dp(8) + cu_menu_width(P, MK_SORT, 0, 0);
-    if (X0 + cu_title_width(tr(S_clips_title_short), c) + dp(16) + chips + dp(12) > RIGHT - menus) c[0] = 0;
-}
-
-static int head_items(const ClipsPage *P, HItem *h)
-{
-    char c[64];
-    title_sub(P, c, sizeof c);
-    float x = X0 + cu_title_width(tr(S_clips_title_short), c) + dp(16);
-    int n = 0;
-    for (int p = 0; p < CP__N; p++) {
-        h[n].type = H_CHIP;
-        h[n].idx = p;
-        h[n].labelled = 0;
-        h[n].x = x;
-        h[n].y = HEAD_Y;
-        h[n].w = cu_chip_width(P, p);
-        h[n].h = CU_BTN_H;
-        x += h[n].w + dp(4);
-        n++;
-    }
-    float w1 = cu_menu_width(P, MK_SOURCE, 0, 0), w2 = cu_menu_width(P, MK_SORT, 0, 0);
-    float mx = RIGHT - w1 - dp(8) - w2;
-    int kinds[2] = { MK_SOURCE, MK_SORT };
-    float ws[2] = { w1, w2 };
-    for (int i = 0; i < 2; i++) {
-        h[n].type = H_MENU;
-        h[n].idx = kinds[i];
-        h[n].labelled = 0;
-        h[n].x = mx;
-        h[n].y = HEAD_Y;
-        h[n].w = ws[i];
-        h[n].h = CU_BTN_H;
-        mx += ws[i] + dp(8);
-        n++;
-    }
-    return n;
-}
+static float rows_y(void) { return cu_body_y() + INFO_H; }
 
 /* ---- rows ---- */
 
@@ -101,19 +55,19 @@ static float num_w(int i)
 {
     char s[8];
     snprintf(s, sizeof s, "%d", i + 1);
-    TextStyle t = text_style(74, FW_EXTRABOLD);
+    TextStyle t = text_style(NUM_SP, FW_EXTRABOLD);
     return ceilf(text_measure(s, &t, NULL).w);
 }
 
 static float item_x(const ClipsPage *P, int r, int c, float *tile_x)   /* left of item c in its lane (lane start 0) */
 {
     const StageRow *row = &P->stage.rows[r];
-    if (!row->numbered) {                                             /* plain items: 300 px, 12 dp apart */
-        *tile_x = c * (TILE_W + dp(12));
+    if (!row->numbered) {
+        *tile_x = c * (TILE_W + TILE_GAP);
         return *tile_x;
     }
     float x = 0;                                                      /* at most 10 numbered items */
-    for (int k = 0; k < c; k++) x += num_w(k) + TILE_W + dp(4);
+    for (int k = 0; k < c; k++) x += num_w(k) + TILE_W + SPACE(1);
     *tile_x = x + num_w(c);
     return x;
 }
@@ -127,28 +81,20 @@ static float lane_end(const ClipsPage *P, int r)                     /* right ed
     return tx + TILE_W;
 }
 
-/* The number's Text is as tall as Inter's natural line box at 74 sp (179 px), taller than the 169 px tile (ref 43: the
- * tiles of "Top 10" sit 10 px lower than title + spacing + padding), even with lineHeight 60 sp. */
-static float num_box_h(void)
-{
-    TextStyle t = text_style(74, FW_EXTRABOLD);
-    return text_line_height(&t);
-}
-
 static float lane_h(const StageRow *row)
 {
-    if (row->numbered) return num_box_h() > tile_h() ? num_box_h() : tile_h();
-    TextStyle t = text_style(9, FW_BOLD);
-    return tile_h() + dp(5) + text_line_height(&t);
+    if (row->numbered) return tile_h();
+    TextStyle t = text_style(FS_TEXT, FW_BOLD);
+    return tile_h() + TITLE_GAP + text_line_height(&t);
 }
 
 static float title_h(void)
 {
-    TextStyle t = text_style(13, FW_EXTRABOLD);
+    TextStyle t = text_style(FS_SECTION, FW_EXTRABOLD);
     return text_line_height(&t);
 }
 
-static float row_h(const StageRow *row) { return title_h() + dp(8) + dp(6) + lane_h(row) + dp(6); }
+static float row_h(const StageRow *row) { return title_h() + SPACE(2) + FOCUS_PAD + lane_h(row) + FOCUS_PAD; }
 
 static float row_top(const ClipsPage *P, int r)
 {
@@ -232,7 +178,7 @@ static void stage_list_changed(ClipsPage *P)
         int len = P->stage.rows[r].n;
         if (n->col[r] >= len) n->col[r] = len > 0 ? len - 1 : 0;
         n->horiz[r].viewport = SCREEN_W;                             /* LazyRow over the whole width, padding 56/40 dp */
-        n->horiz[r].content = X0 + lane_end(P, r) + dp(40);
+        n->horiz[r].content = CU_X0 + lane_end(P, r) + dp(40);
     }
     if (n->row >= n->n_rows) n->row = n->n_rows > 0 ? n->n_rows - 1 : 0;
     Scroller *v = &P->stage.vert;
@@ -262,12 +208,12 @@ static void on_focus(ClipsPage *P)
     int r = n->row, c = n->col[r];
     float tx;
     float ix = item_x(P, r, c, &tx);
-    scroller_focus(&n->horiz[r], X0 + ix, tx - ix + TILE_W, PIVOT_DEFAULT);
+    scroller_focus(&n->horiz[r], CU_X0 + ix, tx - ix + TILE_W, PIVOT_DEFAULT);
     scroller_focus(&P->stage.vert, row_top(P, r), row_h(&P->stage.rows[r]), PIVOT_DEFAULT);
     const StageRow *row = &P->stage.rows[r];
     if (row->watched) {
         /* composed: the items up to the right edge of the lane */
-        float right = n->horiz[r].s.target + n->horiz[r].viewport - X0;
+        float right = n->horiz[r].s.target + n->horiz[r].viewport - CU_X0;
         int last = c;
         while (last + 1 < row->n && item_x(P, r, last + 1, &tx) < right) last++;
         cp_watch(P, last);
@@ -285,8 +231,6 @@ static void stage_focus_first(ClipsPage *P)
 
 static int stage_key(ClipsPage *P, const KeyEv *k)
 {
-    HItem h[HEAD_MAX];
-    int nh = head_items(P, h);
     int moving = k->act == KA_DOWN || k->act == KA_REPEAT;
     if (P->zone == Z_HEAD) {
         if (k->code == K_DOWN && moving) {
@@ -304,10 +248,10 @@ static int stage_key(ClipsPage *P, const KeyEv *k)
             }
             return 1;
         }
-        return cu_head_key(P, h, nh, k);
+        return cu_head_key(P, k);
     }
     if (P->zone == Z_RETRY) {
-        if (k->code == K_UP && moving && nh > 0) cu_head_focus(P, &h[0]);
+        if (k->code == K_UP && moving) cu_head_enter(P, 0);
         return 1;
     }
     if (P->zone != Z_BODY) return 0;
@@ -319,16 +263,15 @@ static int stage_key(ClipsPage *P, const KeyEv *k)
         const Item *q[40];
         int nq = 0;
         for (int i = c; i < row->n; i++) q[nq++] = cp_shown(P, row->idx[i]);   /* the rest of its row */
-        cp_play(P, q[0], q, nq);
+        if (nq) cp_play(P, q[0], q, nq);
         return 1;
     }
     NavResult r = rowsnav_key(n, k, row_len, P);
     if (r == NAVR_MOVED) { on_focus(P); return 1; }
-    if (r == NAVR_EDGE_UP && nh > 0) {
+    if (r == NAVR_EDGE_UP) {
         float tx;
         item_x(P, n->row, n->col[n->row], &tx);
-        float cx = X0 + tx - scroller_offset(&n->horiz[n->row]) + TILE_W / 2;
-        cu_head_focus(P, &h[cu_head_nearest(h, nh, cx)]);
+        cu_head_enter(P, CU_X0 + tx - scroller_offset(&n->horiz[n->row]) + TILE_W / 2);
         return 1;
     }
     return r != NAVR_NONE;
@@ -349,13 +292,13 @@ static const Item *hero_of(const ClipsPage *P)
 
 static void draw_info(ClipsPage *P, const Item *hero)
 {
-    float x = X0, y = info_y();
+    float x = CU_X0, y = cu_body_y();
     char meta[200], dur[24], views[64], ago[64];
     clips_duration(hero->duration_s, dur, sizeof dur);
     cu_views(hero, views, sizeof views);
     cu_ago(hero, ago, sizeof ago);
     clips_join(meta, sizeof meta, dur, views, ago);
-    TextStyle ms = text_style(10, FW_REGULAR), bs = text_style(9, FW_EXTRABOLD);
+    TextStyle ms = text_style(FS_TEXT, FW_REGULAR), bs = text_style(FS_LABEL, FW_EXTRABOLD);
     float rowh = text_line_height(&ms), bh = text_line_height(&bs) + dp(4);
     if (bh > rowh) rowh = bh;
     float mx = x;
@@ -365,15 +308,15 @@ static void draw_info(ClipsPage *P, const Item *hero)
         TRF(r, sizeof r, S_clips_rank, TA_D(rank));
         cu_upper(r, up, sizeof up);
         float bw = ceilf(text_measure(up, &bs, NULL).w) + dp(14);
-        gfx_rrect(rectf(x, y + (rowh - bh) / 2, bw, bh), rad(4), T.c.accent);
+        gfx_rrect(rectf(x, y + (rowh - bh) / 2, bw, bh), rad(RAD_XS), T.c.accent);
         text_draw(up, &bs, NULL, x + dp(7), y + (rowh - bh) / 2 + dp(2), T.c.onAccent);
-        mx += bw + dp(8);
+        mx += bw + SPACE(2);
     }
     text_draw(meta, &ms, NULL, mx, y + (rowh - text_line_height(&ms)) / 2, T.c.textMedium);
-    y += rowh + dp(7);
-    y += cu_text(hero->title, 24, FW_EXTRABOLD, 28, INFO_W, 2, x, y, T.c.text, 1) + dp(7);
-    y += cu_channel_line(P, hero, x, y, dp(18), 11, "", INFO_W, T.c.textMuted) + dp(7);
-    TextStyle hs = text_style(9, FW_REGULAR);
+    y += rowh + dp(6);
+    y += cu_text(hero->title, FS_HEADLINE, FW_EXTRABOLD, INFO_W, 2, x, y, T.c.text, 1) + dp(6);
+    y += cu_channel_line(P, hero, x, y, dp(20), FS_TEXT, "", INFO_W, T.c.textMuted) + dp(6);
+    TextStyle hs = text_style(FS_NOTE, FW_REGULAR);
     text_draw(tr(S_clips_play_hint), &hs, NULL, x, y, T.c.textMuted);
 }
 
@@ -387,19 +330,18 @@ static void draw_item(ClipsPage *P, int r, int c, float lane_x, float lane_y, fl
     float th = tile_h();
     int layered;
     if (row->numbered) {
-        float ty = lane_y + lh - th;                                  /* bottom-aligned */
-        cu_dim_begin(rectf(ix - 24, ty - 60, tx - ix + TILE_W + 48, th + 84), it->dimmed, &layered);
-        /* the number: line box 60 sp, bottom-aligned, drawn shifted by (10, 8) dp under the tile */
-        TextStyle ns = text_style(74, FW_EXTRABOLD);
+        cu_dim_begin(rectf(ix - 24, lane_y - 60, tx - ix + TILE_W + 48, th + 84), it->dimmed, &layered);
+        /* the number: a line box of 60 sp that ends 3 dp under the tile, 10 dp in, so the tile covers its right edge */
+        TextStyle ns = text_style(NUM_SP, FW_EXTRABOLD);
         float nlh = (float)text_px(&ns) * 60.0f / 74.0f;
-        card_rank(c + 1, ix + dp(10), lane_y + th - nlh + dp(8), 0, 1);   /* measured in ref 43: as on a 169 px row */
-        cu_tile(P, fid(P, 's', r * 4096 + c), it, rectf(tx, ty, TILE_W, th), rad(10), 0, 0, 1, focused);
+        card_rank(c + 1, ix + dp(10), lane_y + th - nlh + dp(3), 0, 1);
+        cu_tile(P, fid(P, 's', r * 4096 + c), it, rectf(tx, lane_y, TILE_W, th), 0, focused);
     } else {
         cu_dim_begin(rectf(ix - 24, lane_y - 24, TILE_W + 48, lh + 48), it->dimmed, &layered);
-        cu_tile(P, fid(P, 's', r * 4096 + c), it, rectf(ix, lane_y, TILE_W, th), rad(10), 0, 0, 1, focused);
-        TextStyle ts = text_style(9, FW_BOLD);
+        cu_tile(P, fid(P, 's', r * 4096 + c), it, rectf(ix, lane_y, TILE_W, th), 0, focused);
+        TextStyle ts = text_style(FS_TEXT, FW_BOLD);
         TextBox one = { TILE_W - dp(2), 1, TXT_LEFT };
-        text_draw(it->title, &ts, &one, ix + dp(2), lane_y + th + dp(5), T.c.textMedium);
+        text_draw(it->title, &ts, &one, ix + dp(2), lane_y + th + TITLE_GAP, T.c.textMedium);
     }
     cu_dim_end(it->dimmed, layered);
 }
@@ -434,36 +376,28 @@ static void stage_draw(ClipsPage *P)
         gfx_shade(b, &vs);
         gfx_pop_clip();
     }
-    /* header */
-    HItem h[HEAD_MAX];
-    int nh = head_items(P, h);
-    {
-        char c[64];
-        title_sub(P, c, sizeof c);
-        cu_title_draw(tr(S_clips_title_short), c, X0, HEAD_Y, CU_BTN_H, 0);
-    }
     if (hero) draw_info(P, hero);
 
     float top = rows_y();
     if (P->n_shown == 0) {
-        cu_note(P, X0, top, INFO_W);
+        cu_note(P);
     } else {
         float voff = scroller_offset(&P->stage.vert);
         /* the lanes end 12 dp left of the first tile (room for its focus growth) instead of running under the icon
          * rail, and a scrolled lane fades out there like home's rows (cardrow.c H4, H2) */
-        float left = X0 - dp(12);
+        float left = CU_X0 - dp(12);
         gfx_push_clip(rectf(left, top, SCREEN_W - left, SCREEN_H - top));
         int fr = -1, fc = -1;
         float fy = 0, flh = 0, fx = 0;
-        TextStyle rt = text_style(13, FW_EXTRABOLD);
+        TextStyle rt = text_style(FS_SECTION, FW_EXTRABOLD);
         for (int r = 0; r < P->stage.n_rows; r++) {
             const StageRow *row = &P->stage.rows[r];
             float y = top + row_top(P, r) - voff;
             float rh = row_h(row);
             if (y > SCREEN_H || y + rh < top) continue;
-            text_draw(row->title, &rt, NULL, X0, y, T.c.text);
-            float lane_y = y + title_h() + dp(8) + dp(6), lh = lane_h(row);
-            float lane_x = X0 - scroller_offset(&P->stage.nav.horiz[r]);
+            text_draw(row->title, &rt, NULL, CU_X0, y, T.c.text);
+            float lane_y = y + title_h() + SPACE(2) + FOCUS_PAD, lh = lane_h(row);
+            float lane_x = CU_X0 - scroller_offset(&P->stage.nav.horiz[r]);
             int focus_c = P->zone == Z_BODY && !P->menu_open && P->stage.nav.row == r ? P->stage.nav.col[r] : -1;
             for (int c = 0; c < row->n; c++) {
                 float tx;
@@ -490,7 +424,9 @@ static void stage_draw(ClipsPage *P)
         if (fr >= 0) draw_item(P, fr, fc, fx, fy, flh, 1);
         gfx_pop_clip();
     }
-    cu_head_draw(P, h, nh);
+    char count[64];
+    cu_count(P, count, sizeof count);
+    cu_head_draw(P, count, 0);
 }
 
 const ClipsLayoutOps clips_stage_ops = { stage_reset, stage_list_changed, stage_focus_first, stage_key,

@@ -3,8 +3,9 @@
  *   tour_marker <seen> [<tour>] writes priv/tour.json ("none" = an empty marker: counts as a first start)
  *   tour_marker_is <seen>       the marker's "seen" version
  *                               (in both words "current" stands for the running version, tour_version())
+ *   tour_fits                   every card's text fits above Back/Next, in this language, text size and input profile
  *   tour_is <state...>          the top screen's state: "tour <card>", "whatsnew <points> <focus>" or "none"
- *   tour_open                   opens the tour (as Settings -> About -> Tour)
+ *   tour_open                   opens the tour (as Settings -> App -> About -> Tour)
  *   tour_version <v|newest|off> the version the rule takes as the running one (the PC build is "dev"; newest = the
  *                               changelog's newest version) */
 #include "tour_int.h"
@@ -13,12 +14,14 @@
 #include "sj.h"
 #include "store.h"
 #include "testdrive.h"
+#include "tr.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 int tour_state(char *out, size_t n);
+float tour_overflow(float *line_sp);
 void tour_set_version(const char *v);
 
 REGISTER_TD("tour_check", td_tour_check);
@@ -77,6 +80,16 @@ int td_tour_is(const char *args)
     size_t l = strlen(want);
     while (l && (want[l - 1] == ' ' || want[l - 1] == '\r')) want[--l] = 0;
     if (strcmp(st, want)) { td_fail("tour_is: \"%s\", expected \"%s\"", st, want); return 1; }
+    return 0;
+}
+
+REGISTER_TD("tour_fits", td_tour_fits);
+int td_tour_fits(const char *args)
+{
+    (void)args;
+    float sp, over = tour_overflow(&sp);
+    td_log("tour: %s, smallest lines %.1f sp, %.0f px to spare", tr_lang_code(tr_lang()), sp, -over);
+    if (over > 0) { td_fail("tour_fits: %s runs %.0f px past the column", tr_lang_code(tr_lang()), over); return 1; }
     return 0;
 }
 
